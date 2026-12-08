@@ -1,6 +1,6 @@
 # Wayfinder local tracker
 
-No git / issue tracker in this repo, so wayfinding lives here as markdown.
+Wayfinding lives here as markdown, not in GitHub issues.
 
 - `map.md` — the map (label `wayfinder:map`).
 - `tickets/NNNN-slug.md` — child tickets. Frontmatter carries identity and state:
