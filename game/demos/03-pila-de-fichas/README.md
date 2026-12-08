@@ -24,6 +24,7 @@ Abrir `/demos/03-pila-de-fichas/`. Agregar `?seed=N` a la dirección repite la m
 
 ## Reglas actuales
 
+- **Pila:** abajo a la derecha. Arriba flota la ficha que toca ahora, girada como se va a apoyar. Debajo está la pila: las tres siguientes tienen los costados pintados con el color de sus bordes (el agua siempre queda a la vista) y el resto son fichas lisas. El ícono entre los botones de giro muestra los seis bordes de la ficha actual.
 - **Fichas:** pradera, bosque, caserío, montaña, río recto, río curvo y laguna.
   - Probabilidad de salida: pradera y bosque 9 cada una, montaña 5, caserío 4, río recto y río curvo 4 cada uno, laguna 2.
   - Pila de 40 fichas. La partida arranca con una pradera en el centro.
@@ -51,6 +52,7 @@ Abrir `/demos/03-pila-de-fichas/`. Agregar `?seed=N` a la dirección repite la m
 | `rules.ts` | Fichas, pila, tablero, evaluación de bordes y zonas. No usa three.js. |
 | `kit.ts` | Carga los GLB y dibuja los contornos de los huecos, las barras de borde y el ícono del HUD. |
 | `main.ts` | Escena, cámara, entrada, HUD y bucle. |
+| `pile.ts` | Pila 3D: ficha actual flotando arriba, siguientes y resto del mazo debajo. Tiene su propio renderer y comparte geometría y materiales con el tablero. |
 
 ## Assets
 
