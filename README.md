@@ -4,7 +4,11 @@ Juego de navegador sobre una grilla hexagonal, ambientado en paisajes patagónic
 
 **Estado (diciembre de 2026):** hay un motor visual en prototipo y un primer prototipo de mecánica, en el que se colocan fichas haciendo coincidir sus bordes. El género y el gameplay definitivos todavía no están decididos.
 
-**Demo en vivo:** <https://franpiaggio.github.io/hexagonal-game/>
+### ▶ [Ver las demos en vivo](https://franpiaggio.github.io/hexagonal-game/)
+
+- [Pila de fichas](https://franpiaggio.github.io/hexagonal-game/demos/03-pila-de-fichas/): prototipo de mecánica.
+- [Patagonia · generador](https://franpiaggio.github.io/hexagonal-game/demos/01-patagonia-generador/): paisajes procedurales con tilt-shift.
+- [Inspector de piezas](https://franpiaggio.github.io/hexagonal-game/demos/04-inspector/): las fichas y casas del kit, una por una.
 
 ![Atlas patagónico, demo web](docs/previews/atlas-web-refinado.jpg)
 
