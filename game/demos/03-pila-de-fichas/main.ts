@@ -5,6 +5,7 @@ import { axialToWorld, key, type Axial } from '../../src/shared/hex'
 import { createRng } from '../../src/shared/random'
 import { Board, EDGE_TYPES, makeDeck, makeTile, tileOf, type TileDef } from './rules'
 import { HEX_R, PALETTE, drawTileIcon, edgeMarkers, loadKit, slotOutline, tileObject } from './kit'
+import { Pile } from './pile'
 
 const DECK_SIZE = 40
 const NAMES = { pradera: 'Pradera', bosque: 'Bosque', caserio: 'Caserío', montana: 'Montaña', agua: 'Agua' }
@@ -54,6 +55,8 @@ ground.rotation.x = -Math.PI / 2
 ground.position.y = -0.13
 ground.receiveShadow = true
 scene.add(ground)
+
+const pile = new Pile($<HTMLCanvasElement>('pile'))
 
 // ---------- game state ----------
 type Drop = { group: THREE.Group; t: number }
@@ -107,6 +110,7 @@ function newGame(newSeed = Math.floor(Math.random() * 1e6)) {
 
   tilesGroup.clear()
   drops.length = 0
+  pile.reset()
   deckRng = createRng(seed)
   deck = makeDeck(deckRng, DECK_SIZE + 1)
   nextId = deck.length
@@ -200,14 +204,9 @@ function refresh() {
   $<HTMLElement>('left').textContent = String(deck.length + (current ? 1 : 0))
 
   const cur = ctxOf('current')
-  if (current) drawTileIcon(cur, current, rot, 60)
+  if (current) drawTileIcon(cur, current, rot, 28)
   else cur.clearRect(0, 0, cur.canvas.width, cur.canvas.height)
-  const n1 = ctxOf('next1')
-  const n2 = ctxOf('next2')
-  if (deck[0]) drawTileIcon(n1, deck[0], 0, 26)
-  else n1.clearRect(0, 0, 64, 64)
-  if (deck[1]) drawTileIcon(n2, deck[1], 0, 26)
-  else n2.clearRect(0, 0, 64, 64)
+  pile.sync(current, deck)
 
   const zones = board.largestZones()
   $<HTMLElement>('zones').innerHTML =
@@ -297,6 +296,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight
   camera.updateProjectionMatrix()
   renderer.setSize(window.innerWidth, window.innerHeight)
+  pile.resize()
 })
 
 // ---------- loop ----------
@@ -330,6 +330,7 @@ renderer.setAnimationLoop(() => {
   sun.target.position.copy(t)
 
   renderer.render(scene, camera)
+  pile.update(dt, shownAngle)
 })
 
 await loadKit(new URL('../../assets/fichas/', window.location.href).href)

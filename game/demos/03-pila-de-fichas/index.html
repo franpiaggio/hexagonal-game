@@ -16,13 +16,10 @@
     <div class="hud zones" id="zones"></div>
 
     <div class="hud stack">
-      <div class="next-row">
-        <canvas id="next2" width="64" height="64" aria-hidden="true"></canvas>
-        <canvas id="next1" width="64" height="64" aria-hidden="true"></canvas>
-      </div>
-      <canvas id="current" width="140" height="140" aria-label="Ficha actual"></canvas>
+      <canvas id="pile" aria-label="Pila de fichas: la actual adelante y las siguientes detrás"></canvas>
       <div class="buttons">
         <button id="ccw" type="button" aria-label="Girar a la izquierda (Q)">⟲</button>
+        <canvas id="current" width="64" height="64" aria-label="Bordes de la ficha actual"></canvas>
         <button id="cw" type="button" aria-label="Girar a la derecha (E)">⟳</button>
       </div>
     </div>
