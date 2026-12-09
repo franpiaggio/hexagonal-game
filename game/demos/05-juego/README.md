@@ -1,13 +1,13 @@
 # 05 · Juego de fichas
 
-Juego de colocación de fichas. Cada turno se dan vuelta tres fichas de la pila: elegís una, la girás y la apoyás. Las otras dos se descartan. La partida termina cuando la pila se vacía o cuando cumplís los tres objetivos del mapa.
+Juego de colocación de fichas. Cada turno se ofrecen tres fichas: elegís una, la girás y la apoyás. Las otras dos se descartan. El número de abajo a la derecha son las fichas que te quedan por apoyar: cada ficha apoyada resta una y las recompensas suman. La partida termina cuando llega a cero o cuando cumplís los tres objetivos del mapa.
 
 El paisaje usa la estética de la [demo 01](../01-patagonia-generador/README.md), sin tilt-shift: terreno continuo entre fichas, agua con orilla y reflejos, bloque de tierra estratificado, AO y la luz de sus climas.
 
 ```bash
 cd game
 pnpm dev            # abrir /demos/05-juego/
-pnpm test:juego   # reglas
+pnpm test:juego     # reglas
 ```
 
 ## Controles
@@ -25,18 +25,21 @@ pnpm test:juego   # reglas
 **Bordes.** Cada borde es pradera, bosque, montaña, lago, río o camino.
 
 - Pradera, bosque y montaña pueden quedar enfrentados con cualquier tierra; no coincidir no da nada.
-- El río solo sigue en río o lago. El camino solo sigue en camino. El lago puede dar a tierra (orilla).
-- **Encaje perfecto:** al menos tres vecinos y todos coinciden: +1 ficha.
+- El agua sigue en agua: un borde de lago o de río solo puede dar a lago o río (el río desemboca en el lago). El camino solo sigue en camino. Así no quedan lagunas cortadas por una pradera ni caminos que terminan en el campo.
+- El agua y los caminos crecen desde lo que ya hay: una ficha con agua tiene que tocar agua (solo una naciente empieza un río nuevo) y una ficha con camino tiene que tocar un camino (solo un pueblo o un mirador empiezan uno).
+- **Encaje perfecto:** al menos cuatro vecinos y todos coinciden: +1 ficha.
 
-**Ríos.** Un río nace en una ficha de naciente y tiene que llegar a un lago sin dejar extremos abiertos. Al cerrarse el recorrido: +2 fichas y +1 cada tres fichas del recorrido.
+**La mano.** Las tres fichas siempre entran en algún lado. Si hay agua o un camino que sale del tablero sin terminar, la primera ficha puede seguirlo.
+
+**Ríos.** Un río nace en una ficha de naciente y tiene que llegar a un lago sin dejar extremos abiertos. Al cerrarse el recorrido: +2 fichas.
 
 **Pueblos.** Cada pueblo pide algo con un ícono sobre el mapa: agua cerca, leña (dos fichas de bosque vecinas), pasto (tres bordes de pradera mirándolo) o un camino a otro pueblo o mirador. Cuando lo consigue crece un nivel (aparecen casas), da +2 fichas y pide otra cosa. Llega a nivel 3.
 
-**Bosques.** Las fichas de bosque se unen cuando dos bordes de bosque quedan enfrentados, y el bosque sigue de una ficha a la otra. Cada vez que un bosque suma tres fichas más: +1 ficha.
+**Bosques.** Las fichas de bosque se unen cuando dos bordes de bosque quedan enfrentados, y el bosque sigue de una ficha a la otra. Cada vez que un bosque suma cuatro fichas más: +1 ficha.
 
 **Caminos.** Unir pueblos y miradores: cada destino que queda unido a otro da +1 ficha. Donde un camino cruza un río hay una ficha de puente.
 
-**Mapas.** Cada mapa trae fichas iniciales, su mezcla de fichas en la pila y tres objetivos. Cada objetivo cumplido es una estrella; la mejor marca se guarda en el navegador.
+**Mapas.** Cada mapa trae fichas iniciales, su mezcla de fichas, la cantidad de turnos y tres objetivos. La mezcla y los turnos están medidos con una simulación de partidas: jugando hacia los objetivos se consiguen dos o tres estrellas, y jugando al azar, menos de una en promedio. Cada objetivo cumplido es una estrella; la mejor marca se guarda en el navegador.
 
 | Mapa | Luz | Objetivos |
 | --- | --- | --- |

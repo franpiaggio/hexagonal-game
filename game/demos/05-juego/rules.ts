@@ -2,8 +2,13 @@
 //
 // A tile has six edges. Edge k points at 60°·k (src/shared/hex.ts) and is one of:
 // pradera, bosque, montana (soft land: may face any land, matching only counts for bonuses),
-// lago (may face land as a shore), rio (must continue into rio or lago) and
-// camino (must continue into camino). A tile may also hold something at its centre:
+// lago and rio (water: must continue into water, a river runs into a lake) and
+// camino (must continue into camino). Water and roads never stop at a tile's edge, so the
+// board never shows a lake cut off by a meadow or a road ending in a field.
+//
+// Water and roads also grow only from what is already there: a tile with water has to touch
+// water (only a naciente starts a new river), and a tile with road has to touch a road (only a
+// pueblo or a mirador starts one). No stray lagoons, no roads from nowhere. A tile may also hold something at its centre:
 // a pueblo, the naciente (spring) of a river, a mirador, or a puente where a road crosses a river.
 
 import { key, mod6, neighbor, AXIAL_DIRS, type Axial } from '../../src/shared/hex.ts'
@@ -27,6 +32,8 @@ export const CATALOG = {
   pie: { edges: 'MMMPPP', center: 'none' },
   faldeo: { edges: 'MMMBBB', center: 'none' },
   lago: { edges: 'LLLLLL', center: 'none' },
+  lago5: { edges: 'LLLLLP', center: 'none' },
+  lago4: { edges: 'LLLLPP', center: 'none' },
   orilla: { edges: 'LLLPPP', center: 'none' },
   costa: { edges: 'LLPPPP', center: 'none' },
   ribera: { edges: 'LLLBBB', center: 'none' },
@@ -62,11 +69,11 @@ export const hasEdge = (def: TileDef, e: Edge) => def.edges.includes(e)
 const LAND = new Set<Edge>(['pradera', 'bosque', 'montana'])
 
 /** May these two edges face each other? */
+const WATER = new Set<Edge>(['lago', 'rio'])
+
 export function compatible(a: Edge, b: Edge) {
-  if (a === 'rio') return b === 'rio' || b === 'lago'
-  if (b === 'rio') return a === 'lago'
+  if (WATER.has(a) || WATER.has(b)) return WATER.has(a) && WATER.has(b)
   if (a === 'camino' || b === 'camino') return a === b
-  if (a === 'lago' || b === 'lago') return true
   return LAND.has(a) && LAND.has(b)
 }
 
@@ -97,7 +104,7 @@ export type Outcome = {
 
 const NEEDS: Need[] = ['agua', 'lena', 'pasto', 'camino']
 /** A forest pays one tile every time it grows by this many tiles. */
-export const FOREST_STEP = 3
+export const FOREST_STEP = 4
 
 export class Board {
   readonly cells = new Map<string, Placed>()
@@ -114,6 +121,18 @@ export class Board {
 
   constructor(rng: Rng) {
     this.rng = rng
+  }
+
+  /** An independent copy, to try a move without making it. */
+  clone(): Board {
+    const b = new Board(this.rng)
+    for (const [id, p] of this.cells) b.cells.set(id, p)
+    for (const [id, v] of this.villages) b.villages.set(id, { ...v, asked: [...v.asked] })
+    for (const s of this.closedSprings) b.closedSprings.add(s)
+    for (const s of this.linked) b.linked.add(s)
+    b.closedBasins = this.closedBasins
+    b.forestSteps = this.forestSteps
+    return b
   }
 
   get(c: Axial) {
@@ -161,8 +180,31 @@ export class Board {
         all = false
       }
     }
+    // Growing from what is there: water touches water, roads touch roads.
+    const joins = (mine: Edge[], theirs: Edge[]) =>
+      [0, 1, 2, 3, 4, 5].some((k) => {
+        const other = this.get(neighbor(cell, k))
+        return !!other && mine.includes(edgeOf(def, rot, k)) && theirs.includes(edgeOf(other.def, other.rot, k + 3))
+      })
+    const wet = def.edges.some((e) => WATER.has(e)) && def.center !== 'naciente'
+    const paved = def.edges.includes('camino') && def.center !== 'pueblo' && def.center !== 'mirador'
+    // A bridge carries both: either one is enough.
+    const rooted =
+      def.center === 'puente'
+        ? joins(['rio'], ['rio', 'lago']) || joins(['camino'], ['camino'])
+        : (!wet || joins(['rio', 'lago'], ['rio', 'lago'])) && (!paved || joins(['camino'], ['camino']))
+    if (!rooted) {
+      ok = false
+      all = false
+      // Show where the water or the road would hang loose.
+      for (let k = 0; k < 6; k++) {
+        const e = edgeOf(def, rot, k)
+        if (edges[k] === null && ((wet && WATER.has(e)) || (paved && e === 'camino'))) edges[k] = 'blocked'
+      }
+    }
     const valid = ok && neighbors > 0
-    return { edges, valid, neighbors, perfect: valid && all && neighbors >= 3 }
+    // Perfect: closed in on at least four sides, and every side continues the landscape.
+    return { edges, valid, neighbors, perfect: valid && all && neighbors >= 4 }
   }
 
   fitsAnywhere(def: TileDef) {
@@ -201,7 +243,7 @@ export class Board {
       fresh.forEach((s) => this.closedSprings.add(s))
       this.closedBasins++
       out.basins.push(basin.cells)
-      out.tiles += 2 + Math.floor(basin.cells.length / 3)
+      out.tiles += 2
     }
 
     for (const net of this.roads()) {
@@ -395,13 +437,33 @@ export class Board {
 
   /** Open river ends: where the water still has to go. */
   openRiverEnds(): { cell: Axial; k: number }[] {
+    return this.looseEnds(['rio'])
+  }
+
+  /** Edges of these kinds that run off the board, with the tile they belong to. */
+  looseEnds(kinds: Edge[]): { cell: Axial; k: number }[] {
     const out: { cell: Axial; k: number }[] = []
     for (const p of this.cells.values()) {
       for (let k = 0; k < 6; k++) {
-        if (edgeOf(p.def, p.rot, k) === 'rio' && !this.get(neighbor(p.cell, k))) out.push({ cell: p.cell, k })
+        if (kinds.includes(edgeOf(p.def, p.rot, k)) && !this.get(neighbor(p.cell, k))) out.push({ cell: p.cell, k })
       }
     }
     return out
+  }
+
+  /** Cells where water or a road runs off the board and has to be continued. */
+  frontier(): Axial[] {
+    const out = new Map<string, Axial>()
+    for (const { cell, k } of this.looseEnds(['rio', 'lago', 'camino'])) {
+      const n = neighbor(cell, k)
+      out.set(key(n.q, n.r), n)
+    }
+    return [...out.values()]
+  }
+
+  /** Can `def` go somewhere among `cells`, in any rotation? */
+  fitsAt(def: TileDef, cells: Axial[]) {
+    return cells.some((c) => [0, 1, 2, 3, 4, 5].some((r) => this.fit(def, r, c).valid))
   }
 
   progress(goal: MapGoal): number {
@@ -428,4 +490,30 @@ export function makeDraw(rng: Rng, kinds: Partial<Record<Kind, number>>) {
   const kindWeights = kindList.map((k) => kinds[k]!)
   let id = 0
   return () => tileOf(rng.weighted(kindList, kindWeights), id++)
+}
+
+/**
+ * The tiles offered for one turn. Every one of them fits somewhere, and while water or a road
+ * runs off the board, the first one can continue it: loose ends get closed instead of piling up.
+ * Empty only if nothing in the map's mix fits anywhere.
+ */
+export function offer(board: Board, draw: () => TileDef, n = 3): TileDef[] {
+  const open = board.open()
+  const frontier = board.frontier()
+  const hand: TileDef[] = []
+  for (let i = 0; i < n; i++) {
+    const cells = i === 0 && frontier.length ? frontier : open
+    let tile: TileDef | undefined
+    for (let tries = 0; tries < 60 && !tile; tries++) {
+      const t = draw()
+      if (board.fitsAt(t, cells) && !hand.some((h) => h.kind === t.kind)) tile = t
+    }
+    // Nothing continues the loose ends: settle for anything that fits.
+    for (let tries = 0; tries < 60 && !tile; tries++) {
+      const t = draw()
+      if (board.fitsAt(t, open)) tile = t
+    }
+    if (tile) hand.push(tile)
+  }
+  return hand
 }

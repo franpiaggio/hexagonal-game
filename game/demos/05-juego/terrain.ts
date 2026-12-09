@@ -101,6 +101,14 @@ function shapesOf(def: TileDef): Shapes {
     s.lakes.push({ x: cx + dx * APOTHEM, z: cz + dz * APOTHEM, r: R * 0.42 })
     s.lakes.push({ x: cx + dx * APOTHEM * 0.45, z: cz + dz * APOTHEM * 0.45, r: R * 0.5 })
   }
+  // Two lake edges side by side: the corner between them is open water too, so a lake running
+  // across several tiles has no spit of land at the seams.
+  for (const k of lakes) {
+    if (!lakes.includes((k + 1) % 6)) continue
+    // Corner i sits between edges i and i+1 (cornerOf uses 60°·i + 30°).
+    const [x, z] = cornerOf(k)
+    s.lakes.push({ x: cx + x, z: cz + z, r: R * 0.36 })
+  }
   if (lakes.length >= 3) s.lakes.push({ x: cx, z: cz, r: R * (lakes.length >= 5 ? 0.95 : 0.62) })
 
   const rivers = of('rio')
