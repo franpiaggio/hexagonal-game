@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "assets:patagonia": "./scripts/build-patagonia-assets.sh",
     "assets:atlas": "bash scripts/build-atlas-assets.sh",
-    "test:atlas": "node --experimental-strip-types --test scripts/atlas-generator.test.ts"
+    "test:atlas": "node --experimental-strip-types --test scripts/atlas-generator.test.ts",
+    "test:juego": "node --experimental-strip-types --test scripts/juego-rules.test.ts"
   },
   "devDependencies": {
     "@gltf-transform/cli": "^4.5.1",

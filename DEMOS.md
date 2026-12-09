@@ -12,6 +12,7 @@ pnpm build          # dist/ con todas las demos (sitio estático)
 
 | # | Demo | Fecha | Tag | Qué prueba |
 |---|------|-------|-----|------------|
+| 05 | [Juego de fichas](game/demos/05-juego/README.md) | 2026-12-09 | — | Juego: elegir 1 ficha de 3, terreno procedural continuo con la estética de la 01, ríos de la naciente al lago, pueblos que crecen, bosques que se unen, caminos y tres mapas con objetivos. |
 | 04 | [Inspector de piezas](game/demos/04-inspector/README.md) | 2026-11-25 | — | Debugger: cada ficha y casa por separado, objetos por material, aislar, wireframe, tipos de borde y giro. |
 | 03 | [Pila de fichas](game/demos/03-pila-de-fichas/README.md) | 2026-11-25 | — | Prototipo de mecánica: pila de fichas del kit, giro, bordes que coinciden, agua solo con agua, bonus de fichas y zonas. |
 | 02 | [Atlas patagónico · pequeños mundos](game/demos/02-atlas-patagonico/README.md) | 2026-11-03 | — | Generador independiente con seis familias, caseríos pequeños, bosque de ramas texturizadas, relieve y suelo por capas, fundido óptico, cámara orbital, tilt-shift y calidad adaptativa. |
