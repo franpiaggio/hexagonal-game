@@ -106,6 +106,26 @@ test('la mano ofrece fichas que entran y sigue el agua suelta', () => {
   }
 })
 
+test('con un lago abierto, la segunda ficha de la mano lo puede cerrar', () => {
+  const map = MAPS[0]
+  const board = setup(map)
+  const draw = makeDraw(createRng(4), map.kinds)
+  let checked = 0
+  for (let turn = 0; turn < 10; turn++) {
+    const shores = board.looseEnds(['lago']).map(({ cell, k }) => neighbor(cell, k))
+    const hand = offer(board, draw)
+    const closable = (Object.keys(map.kinds) as Kind[]).some((k) => board.closesAt(tileOf(k, 9000), shores))
+    if (shores.length && closable) {
+      assert.ok(board.closesAt(hand[1], shores), `turno ${turn}: ${hand[1].kind} no cierra el lago`)
+      checked++
+    }
+    const t = hand[0]
+    const at = [...board.frontier(), ...board.open()].flatMap((c) => [0, 1, 2, 3, 4, 5].map((r) => ({ c, r }))).find(({ c, r }) => board.fit(t, r, c).valid)!
+    board.place(t, at.r, at.c)
+  }
+  assert.ok(checked > 0)
+})
+
 test('los pueblos crecen hasta nivel 3 cuando reciben lo que piden', () => {
   const board = new Board(createRng(5))
   board.put(tileOf('pueblo', 0), 0, { q: 0, r: 0 })

@@ -34,6 +34,7 @@ export const CATALOG = {
   lago: { edges: 'LLLLLL', center: 'none' },
   lago5: { edges: 'LLLLLP', center: 'none' },
   lago4: { edges: 'LLLLPP', center: 'none' },
+  lago1: { edges: 'LPPPPP', center: 'none' },
   orilla: { edges: 'LLLPPP', center: 'none' },
   costa: { edges: 'LLPPPP', center: 'none' },
   ribera: { edges: 'LLLBBB', center: 'none' },
@@ -466,6 +467,18 @@ export class Board {
     return cells.some((c) => [0, 1, 2, 3, 4, 5].some((r) => this.fit(def, r, c).valid))
   }
 
+  /** Can `def` go somewhere among `cells`, take in the lake there and open no more lake? A river may leave. */
+  closesAt(def: TileDef, cells: Axial[]) {
+    return cells.some((c) =>
+      [0, 1, 2, 3, 4, 5].some(
+        (r) =>
+          this.fit(def, r, c).valid &&
+          [0, 1, 2, 3, 4, 5].some((k) => edgeOf(def, r, k) === 'lago' && this.get(neighbor(c, k))) &&
+          [0, 1, 2, 3, 4, 5].every((k) => edgeOf(def, r, k) !== 'lago' || this.get(neighbor(c, k))),
+      ),
+    )
+  }
+
   progress(goal: MapGoal): number {
     switch (goal.type) {
       case 'cuenca':
@@ -495,15 +508,24 @@ export function makeDraw(rng: Rng, kinds: Partial<Record<Kind, number>>) {
 /**
  * The tiles offered for one turn. Every one of them fits somewhere, and while water or a road
  * runs off the board, the first one can continue it: loose ends get closed instead of piling up.
- * Empty only if nothing in the map's mix fits anywhere.
+ * While a lake runs off, the second one tries to close it: it takes the lake in without opening
+ * more, so a lake can always be finished. Empty only if nothing in the map's mix fits anywhere.
  */
 export function offer(board: Board, draw: () => TileDef, n = 3): TileDef[] {
   const open = board.open()
   const frontier = board.frontier()
+  // Cells a lake runs into: where the lake can be finished.
+  const shores = board.looseEnds(['lago']).map(({ cell, k }) => neighbor(cell, k))
   const hand: TileDef[] = []
   for (let i = 0; i < n; i++) {
     const cells = i === 0 && frontier.length ? frontier : open
     let tile: TileDef | undefined
+    if (i === 1 && shores.length) {
+      for (let tries = 0; tries < 60 && !tile; tries++) {
+        const t = draw()
+        if (board.closesAt(t, shores) && !hand.some((h) => h.kind === t.kind)) tile = t
+      }
+    }
     for (let tries = 0; tries < 60 && !tile; tries++) {
       const t = draw()
       if (board.fitsAt(t, cells) && !hand.some((h) => h.kind === t.kind)) tile = t

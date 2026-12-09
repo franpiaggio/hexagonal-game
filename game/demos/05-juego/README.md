@@ -29,7 +29,7 @@ pnpm test:juego     # reglas
 - El agua y los caminos crecen desde lo que ya hay: una ficha con agua tiene que tocar agua (solo una naciente empieza un río nuevo) y una ficha con camino tiene que tocar un camino (solo un pueblo o un mirador empiezan uno).
 - **Encaje perfecto:** al menos cuatro vecinos y todos coinciden: +1 ficha.
 
-**La mano.** Las tres fichas siempre entran en algún lado. Si hay agua o un camino que sale del tablero sin terminar, la primera ficha puede seguirlo.
+**La mano.** Las tres fichas siempre entran en algún lado. Si hay agua o un camino que sale del tablero sin terminar, la primera ficha puede seguirlo. Si un lago queda abierto, la segunda puede cerrarlo: recibe el lago sin abrir más lago (un río sí puede salir). Para eso están las fichas con un solo borde de lago.
 
 **Ríos.** Un río nace en una ficha de naciente y tiene que llegar a un lago sin dejar extremos abiertos. Al cerrarse el recorrido: +2 fichas.
 
@@ -53,7 +53,7 @@ pnpm test:juego     # reglas
 | --- | --- |
 | `rules.ts` | Catálogo de fichas, bordes, tablero, ríos, bosques, caminos, pueblos y objetivos. Sin three.js. |
 | `maps.ts` | Los tres mapas. |
-| `terrain.ts` | Cada ficha se convierte en formas (lagos, ríos, caminos, picos, sectores de bosque) en su propio marco, con ruido propio: la ficha se ve igual en la mano, en la vista previa y en el tablero. Solo una franja fina del borde se funde con las vecinas para que el paisaje siga. |
+| `terrain.ts` | Cada ficha se convierte en formas (costas, ríos, caminos, picos, sectores de bosque) en su propio marco, con ruido propio: la ficha se ve igual en la mano, en la vista previa y en el tablero. Solo una franja fina del borde se funde con las vecinas para que el paisaje siga. La costa de un lago es una sola curva por cada tramo de tierra, que entra a los bordes de lago a la misma distancia de la esquina en todas las fichas. |
 | `kit.ts` | Separa la ficha de bosque del kit (`assets/patagonia/bosque.glb`) en árboles sueltos: coníferas y lengas. |
 | `flora.ts` | Rocas, mirador y puente procedurales. |
 | `village.ts` | Las cinco casas de `models/casas_5`, fusionadas por color (adaptado de la demo 01). |

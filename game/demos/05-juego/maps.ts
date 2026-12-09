@@ -32,7 +32,7 @@ export const MAPS: MapDef[] = [
       { type: 'cuenca', n: 1 },
     ],
     kinds: {
-      pradera: 6, bosque: 4, linde: 4, soto: 3, orilla: 4, costa: 3, ribera: 4, rio: 4, recodo: 3,
+      pradera: 6, bosque: 4, linde: 4, soto: 3, orilla: 4, costa: 3, ribera: 4, lago1: 2, rio: 4, recodo: 3,
       galeria: 2, desembocadura: 2, naciente: 2, pie: 2, cumbre: 1, camino: 2, curva: 2, pueblo: 1,
     },
   },
@@ -55,7 +55,7 @@ export const MAPS: MapDef[] = [
       { type: 'cuenca', n: 1 },
     ],
     kinds: {
-      pradera: 5, bosque: 5, linde: 4, soto: 3, pie: 4, faldeo: 4, cumbre: 2, costa: 2, orilla: 2,
+      pradera: 5, bosque: 5, linde: 4, soto: 3, pie: 4, faldeo: 4, cumbre: 2, costa: 2, orilla: 2, lago1: 2,
       rio: 3, recodo: 3, galeria: 2, desembocadura: 2, naciente: 3, camino: 4, curva: 4, senda: 2, puente: 2,
     },
   },
@@ -78,7 +78,7 @@ export const MAPS: MapDef[] = [
       { type: 'camino', n: 1 },
     ],
     kinds: {
-      pradera: 5, bosque: 5, linde: 3, soto: 3, pie: 4, faldeo: 4, cumbre: 3, monte: 1, costa: 2, orilla: 2,
+      pradera: 5, bosque: 5, linde: 3, soto: 3, pie: 4, faldeo: 4, cumbre: 3, monte: 1, costa: 2, orilla: 2, lago1: 1,
       rio: 2, recodo: 2, desembocadura: 1, naciente: 2, camino: 4, curva: 4, senda: 2, puente: 1,
     },
   },
