@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Juego de fichas</title>
+  </head>
+  <body>
+    <canvas id="game" tabindex="0" aria-label="Tablero"></canvas>
+
+    <header class="map" id="hud" hidden>
+      <button id="back" class="icon-btn" type="button" aria-label="Mapas">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <h1 id="map-name"></h1>
+      <ol id="goals" aria-label="Objetivos"></ol>
+    </header>
+
+    <div class="pile" id="pile" hidden aria-label="Fichas en la pila">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <path class="l3" d="M20 13l10 5.5v3L20 27l-10-5.5v-3z" />
+        <path class="l2" d="M20 10l10 5.5v3L20 24l-10-5.5v-3z" />
+        <path class="l1" d="M20 7l10 5.5L20 18l-10-5.5z" />
+      </svg>
+      <b id="pile-n">0</b>
+    </div>
+
+    <div class="keys" id="keys" hidden aria-hidden="true"><kbd>Q</kbd><kbd>E</kbd></div>
+
+    <div id="tags" class="tags" aria-hidden="true"></div>
+
+    <section id="menu" class="menu">
+      <h1 class="title">Juego de fichas</h1>
+      <div class="maps" id="maps"></div>
+    </section>
+
+    <section id="end" class="end" hidden>
+      <div class="card">
+        <p class="end-name" id="end-name"></p>
+        <div class="stars" id="end-stars"></div>
+        <div class="end-actions">
+          <button id="again" class="icon-btn big" type="button" aria-label="Otra vez">
+            <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /></svg>
+          </button>
+          <button id="to-maps" class="icon-btn big" type="button" aria-label="Mapas">
+            <svg viewBox="0 0 24 24"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z" /></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

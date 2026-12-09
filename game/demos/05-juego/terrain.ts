@@ -1,0 +1,479 @@
+// Procedural terrain for tiles.
+//
+// A tile's look belongs to the tile, not to where it lands: its shapes (lake disks, river and
+// road curves meeting the middle of each edge, mountain peaks, forest sectors) and its noise live
+// in the tile's own frame, seeded by the tile, and turn with it. The tile in the hand, the
+// preview and the placed tile are the same landscape.
+//
+// Only a thin band along the rim blends with the neighbours: every point weighs each tile by how
+// far inside it is (`BLEND`), so both sides of a shared edge compute the same height and colour
+// and the board reads as one landscape. Past the band a tile ignores its neighbours.
+
+import { BufferAttribute, BufferGeometry, Color } from 'three'
+import { axialToWorld } from '../../src/shared/hex.ts'
+import { fbm, valueNoise } from '../../src/shared/random.ts'
+import type { Placed, TileDef } from './rules.ts'
+
+export const R = 2
+export const APOTHEM = (R * Math.sqrt(3)) / 2
+export const WATER_LEVEL = -0.05
+/** How far the soil block reaches below the surface. */
+export const SOIL_DEPTH = 0.9
+const SUB = 18
+const SEAM = 0.004
+/** Half-width of the band along the rim where a tile blends with its neighbours. */
+const BLEND = 0.3
+/** Signed distances are clamped here: far is far, and blending stays finite. */
+const FAR = 1.5
+
+export type Curve = { pts: [number, number][]; hw: number }
+export type Shapes = {
+  lakes: { x: number; z: number; r: number }[]
+  rivers: Curve[]
+  roads: Curve[]
+  peaks: { x: number; z: number; h: number; s: number }[]
+  plazas: { x: number; z: number; r: number }[]
+  /** Centre of the tile in its own frame, and its forest edges (forest fills those sectors). */
+  center: [number, number]
+  woods: number[]
+}
+
+/** A tile's shapes in its own frame, and where that frame sits on the board. */
+export type Field = { shapes: Shapes; cx: number; cz: number; rot: number }
+
+const dirOf = (k: number): [number, number] => [Math.cos((k * Math.PI) / 3), -Math.sin((k * Math.PI) / 3)]
+const cornerOf = (i: number, r = R): [number, number] => {
+  const a = ((60 * i + 30) * Math.PI) / 180
+  return [Math.cos(a) * r, -Math.sin(a) * r]
+}
+
+/** Quadratic curve from the middle of edge a, bending through `via`, to the middle of edge b. */
+function curveBetween(cx: number, cz: number, a: number, b: number | null, via: [number, number], hw: number): Curve {
+  const [ax, az] = dirOf(a)
+  // Start a little past the rim so the neighbour's curve overlaps instead of leaving a gap.
+  const start: [number, number] = [cx + ax * (APOTHEM + 0.12), cz + az * (APOTHEM + 0.12)]
+  const mid: [number, number] = [cx + ax * APOTHEM, cz + az * APOTHEM]
+  let end: [number, number]
+  let endOut: [number, number] | null = null
+  if (b === null) end = [cx + via[0], cz + via[1]]
+  else {
+    const [bx, bz] = dirOf(b)
+    end = [cx + bx * APOTHEM, cz + bz * APOTHEM]
+    endOut = [cx + bx * (APOTHEM + 0.12), cz + bz * (APOTHEM + 0.12)]
+  }
+  const ctrl: [number, number] = [cx + via[0], cz + via[1]]
+  const pts: [number, number][] = [start]
+  const n = 14
+  for (let i = 0; i <= n; i++) {
+    const t = i / n
+    const u = 1 - t
+    if (b === null) pts.push([mid[0] + (end[0] - mid[0]) * t, mid[1] + (end[1] - mid[1]) * t])
+    else pts.push([u * u * mid[0] + 2 * u * t * ctrl[0] + t * t * end[0], u * u * mid[1] + 2 * u * t * ctrl[1] + t * t * end[1]])
+  }
+  if (endOut) pts.push(endOut)
+  return { pts, hw }
+}
+
+/** Linear features (rivers, roads): pairs through the centre; one edge alone ends at the centre. */
+function linesFor(cx: number, cz: number, edges: number[], hw: number, endAt: [number, number] = [0, 0]): Curve[] {
+  if (edges.length === 1) return [curveBetween(cx, cz, edges[0], null, endAt, hw)]
+  if (edges.length === 2) return [curveBetween(cx, cz, edges[0], edges[1], [0, 0], hw)]
+  return edges.map((k) => curveBetween(cx, cz, k, null, [0, 0], hw))
+}
+
+/** Where a tile's own frame sits: far apart per tile, so each tile has its own noise. */
+function originOf(def: TileDef): [number, number] {
+  const h = Math.abs((def.id + 7) * 2654435761) % 994009
+  return [60 + (h % 997) * 7.3, 60 + Math.floor(h / 997) * 7.3]
+}
+
+/** A tile's shapes, in its own frame (unrotated, centred on its origin). */
+function shapesOf(def: TileDef): Shapes {
+  const [cx, cz] = originOf(def)
+  const ks = [0, 1, 2, 3, 4, 5]
+  const of = (e: string) => ks.filter((k) => def.edges[k] === e)
+  const s: Shapes = { lakes: [], rivers: [], roads: [], peaks: [], plazas: [], center: [cx, cz], woods: of('bosque') }
+  const jitter = (i: number) => valueNoise(i * 1.7, cx * 0.013 + cz * 0.007, 11) - 0.5
+
+  const lakes = of('lago')
+  for (const k of lakes) {
+    const [dx, dz] = dirOf(k)
+    s.lakes.push({ x: cx + dx * APOTHEM, z: cz + dz * APOTHEM, r: R * 0.42 })
+    s.lakes.push({ x: cx + dx * APOTHEM * 0.45, z: cz + dz * APOTHEM * 0.45, r: R * 0.5 })
+  }
+  if (lakes.length >= 3) s.lakes.push({ x: cx, z: cz, r: R * (lakes.length >= 5 ? 0.95 : 0.62) })
+
+  const rivers = of('rio')
+  if (rivers.length) {
+    // A river that ends in the tile runs into its lake, or springs from the naciente.
+    let endAt: [number, number] = [0, 0]
+    if (lakes.length) {
+      const [lx, lz] = lakes.map(dirOf).reduce(([ax, az], [bx, bz]) => [ax + bx, az + bz], [0, 0])
+      const l = Math.hypot(lx, lz) || 1
+      endAt = [(lx / l) * APOTHEM * 0.4, (lz / l) * APOTHEM * 0.4]
+    }
+    const hw = 0.24
+    if (def.center === 'puente') {
+      s.rivers.push(curveBetween(cx, cz, rivers[0], rivers[1], [0, 0], hw))
+    } else s.rivers.push(...linesFor(cx, cz, rivers, hw, endAt))
+  }
+
+  const roads = of('camino')
+  if (roads.length) {
+    if (def.center === 'pueblo' || def.center === 'mirador') s.roads.push(...roads.map((k) => curveBetween(cx, cz, k, null, [0, 0], 0.13)))
+    else s.roads.push(...linesFor(cx, cz, roads, 0.13))
+  }
+  if (def.center === 'pueblo') s.plazas.push({ x: cx, z: cz, r: 0.42 })
+  if (def.center === 'mirador') s.plazas.push({ x: cx, z: cz, r: 0.3 })
+  if (def.center === 'naciente') s.lakes.push({ x: cx, z: cz, r: 0.2 })
+
+  const mountains = of('montana')
+  mountains.forEach((k, i) => {
+    const [dx, dz] = dirOf(k)
+    const out = 0.42 + jitter(i) * 0.15
+    s.peaks.push({ x: cx + dx * APOTHEM * out, z: cz + dz * APOTHEM * out, h: 0.95 + jitter(i + 7) * 0.4, s: 0.55 })
+  })
+  if (mountains.length >= 4 && def.center === 'none') s.peaks.push({ x: cx + jitter(3) * 0.3, z: cz + jitter(4) * 0.3, h: 1.1 + mountains.length * 0.06, s: 0.65 })
+  if (def.center === 'mirador' || def.center === 'naciente') {
+    // Keep the centre lower so the lookout and the spring sit on a shoulder of the hill.
+    for (const pk of s.peaks) pk.h *= 0.8
+  }
+
+  return s
+}
+
+const fieldCache = new WeakMap<TileDef, Shapes>()
+
+export function fieldOf(p: Placed): Field {
+  let shapes = fieldCache.get(p.def)
+  if (!shapes) fieldCache.set(p.def, (shapes = shapesOf(p.def)))
+  const [cx, cz] = axialToWorld(p.cell.q, p.cell.r, R)
+  return { shapes, cx, cz, rot: p.rot }
+}
+
+/** Board point to the tile's own frame. */
+export function toLocal(f: Field, x: number, z: number): [number, number] {
+  const a = (-f.rot * Math.PI) / 3
+  const dx = x - f.cx
+  const dz = z - f.cz
+  const [ox, oz] = f.shapes.center
+  return [ox + dx * Math.cos(a) + dz * Math.sin(a), oz + dz * Math.cos(a) - dx * Math.sin(a)]
+}
+
+/** Offset from the tile's centre, in its own frame, to a board point. */
+export function toBoard(f: Field, lx: number, lz: number): [number, number] {
+  const a = (f.rot * Math.PI) / 3
+  return [f.cx + lx * Math.cos(a) + lz * Math.sin(a), f.cz + lz * Math.cos(a) - lx * Math.sin(a)]
+}
+
+/** How far inside the hexagon of `f` a board point is (negative outside). */
+function inset(f: Field, x: number, z: number) {
+  let ap = -Infinity
+  for (let k = 0; k < 6; k++) {
+    const [dx, dz] = dirOf(k)
+    ap = Math.max(ap, (x - f.cx) * dx + (z - f.cz) * dz)
+  }
+  return APOTHEM - ap
+}
+
+/** A tile's own landscape at a board point, ignoring its neighbours. */
+export function sampleOwn(f: Field, x: number, z: number): Sample {
+  const [lx, lz] = toLocal(f, x, z)
+  return sample(f.shapes, lx, lz)
+}
+
+const KEYS = ['h', 'water', 'lake', 'river', 'road', 'plaza', 'forest', 'mountain', 'dry', 'warm'] as const
+
+/** The board at a point: the tiles in `fields`, blended along their shared rims. */
+export function sampleAt(fields: Field[], x: number, z: number): Sample {
+  const out = { h: 0, water: 0, lake: 0, river: 0, road: 0, plaza: 0, forest: 0, mountain: 0, dry: 0, warm: 0 }
+  let total = 0
+  for (const f of fields) {
+    const w = smoothstep(-BLEND, BLEND, inset(f, x, z))
+    if (w <= 0) continue
+    const s = sampleOwn(f, x, z)
+    for (const k of KEYS) out[k] += s[k] * w
+    total += w
+  }
+  if (total === 0) return sampleOwn(fields[0], x, z)
+  for (const k of KEYS) out[k] /= total
+  return out
+}
+
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+const smin = (a: number, b: number, k: number) => {
+  const h = Math.max(k - Math.abs(a - b), 0) / k
+  return Math.min(a, b) - h * h * k * 0.25
+}
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+
+function distToCurve(x: number, z: number, c: Curve) {
+  let best = Infinity
+  for (let i = 0; i < c.pts.length - 1; i++) {
+    const [ax, az] = c.pts[i]
+    const [bx, bz] = c.pts[i + 1]
+    const vx = bx - ax
+    const vz = bz - az
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)))
+    best = Math.min(best, Math.hypot(x - ax - vx * t, z - az - vz * t))
+  }
+  return best - c.hw
+}
+
+export type Sample = {
+  h: number
+  /** Signed distance to open water (negative inside). */
+  water: number
+  lake: number
+  river: number
+  road: number
+  plaza: number
+  forest: number
+  mountain: number
+  /** Colour noise: dry grass patches, warm rock. */
+  dry: number
+  warm: number
+}
+
+function sample(s: Shapes, x: number, z: number): Sample {
+  const warp = (fbm(x * 0.6, z * 0.6, 5) - 0.5) * 0.22
+  let lake = Infinity
+  for (const l of s.lakes) lake = smin(lake, Math.hypot(x - l.x, z - l.z) - l.r, 0.7)
+  lake += warp
+  let river = Infinity
+  for (const c of s.rivers) river = Math.min(river, distToCurve(x, z, c))
+  river += warp * 0.25
+  let road = Infinity
+  for (const c of s.roads) road = Math.min(road, distToCurve(x, z, c))
+  let plaza = Infinity
+  for (const p of s.plazas) plaza = Math.min(plaza, Math.hypot(x - p.x, z - p.z) - p.r)
+  // Forest fills the sectors facing its forest edges, right up to the rim, so two forest edges
+  // that meet always continue each other. Inside the tile, noise opens a few clearings.
+  let forest = 0
+  if (s.woods.length) {
+    const dx = x - s.center[0]
+    const dz = z - s.center[1]
+    const r = Math.hypot(dx, dz) || 1e-4
+    let rim = 0
+    for (let k = 0; k < 6; k++) {
+      const [ex, ez] = dirOf(k)
+      rim = Math.max(rim, dx * ex + dz * ez)
+    }
+    for (const k of s.woods) {
+      const [ex, ez] = dirOf(k)
+      forest = Math.max(forest, smoothstep(0.6, 0.82, (dx * ex + dz * ez) / r))
+    }
+    if (s.woods.length >= 4) forest = Math.max(forest, 0.9)
+    else forest *= smoothstep(0.15, 0.5, r / APOTHEM)
+    const clearing = smoothstep(0.28, 0.5, fbm(x * 0.9 + 3, z * 0.9, 7) + 0.18)
+    forest *= lerp(clearing, 1, smoothstep(APOTHEM - 0.7, APOTHEM - 0.25, rim))
+  }
+
+  const water = Math.min(lake, river)
+  let mountain = 0
+  for (const pk of s.peaks) {
+    const d = Math.hypot(x - pk.x, z - pk.z)
+    mountain += pk.h * Math.exp(-(d * d) / (2 * pk.s * pk.s)) * smoothstep(2.3, 1.5, d)
+  }
+  // Neighbouring peaks merge into one massif instead of stacking: soft cap on the height.
+  const CAP = 1.7
+  mountain = CAP * (1 - Math.exp(-mountain / CAP))
+  mountain *= smoothstep(-0.1, 0.7, water) * smoothstep(-0.05, 0.5, plaza)
+  const ridged = 1 - Math.abs(fbm(x * 1.4, z * 1.4, 9) * 2 - 1)
+  const crags = fbm(x * 3.1, z * 3.1, 21) - 0.5
+  mountain *= 1 + ((ridged - 0.5) * 0.8 + crags * 0.35) * smoothstep(0.1, 0.7, mountain)
+
+  let h = (fbm(x * 0.45, z * 0.45, 3) - 0.5) * 0.08 + mountain
+  // Flat plazas and gently sunk roads.
+  h = lerp(h, 0.01, smoothstep(0.25, -0.05, plaza))
+  h = lerp(h, Math.min(h, h * 0.5 + 0.005), smoothstep(0.08, -0.04, road))
+  // Lake beds and river channels, with a sloping bank in between.
+  const lakeBed = WATER_LEVEL - 0.04 - 0.22 * smoothstep(0, 1.3, -lake)
+  h = lerp(h, lakeBed, smoothstep(0.28, -0.06, lake))
+  const riverBed = WATER_LEVEL - 0.03 - 0.06 * smoothstep(0, 0.16, -river)
+  h = lerp(h, riverBed, smoothstep(0.16, -0.05, river))
+  const far = (v: number) => Math.min(v, FAR)
+  return {
+    h,
+    water: far(water),
+    lake: far(lake),
+    river: far(river),
+    road: far(road),
+    plaza: far(plaza),
+    forest,
+    mountain,
+    dry: fbm(x * 0.5 + 9, z * 0.5, 13),
+    warm: fbm(x * 1.1, z * 1.1, 17),
+  }
+}
+
+// ---------------------------------------------------------------- colours
+
+const GRASS = new Color('#8e9a75')
+const GRASS_DRY = new Color('#a6a47a')
+const FOREST_FLOOR = new Color('#6c7350')
+const SAND = new Color('#b9ae8c')
+const MUD = new Color('#6b6250')
+const ROCK = new Color('#8a8b86')
+const ROCK_WARM = new Color('#857a6a')
+const SCREE = new Color('#9a9686')
+const GRAVEL = new Color('#b0a587')
+const GRAVEL_EDGE = new Color('#8f8a6c')
+const PLAZA = new Color('#a89c82')
+
+function colorAt(s: Sample, slope: number, out: Color) {
+  out.copy(GRASS).lerp(GRASS_DRY, smoothstep(0.45, 0.75, s.dry) * 0.6)
+  out.lerp(FOREST_FLOOR, s.forest * 0.85)
+  const rock = Math.max(smoothstep(0.25, 0.75, s.mountain) * smoothstep(0.15, 0.45, slope), smoothstep(0.9, 1.4, s.mountain))
+  if (rock > 0) {
+    const stone = ROCK.clone().lerp(ROCK_WARM, s.warm).lerp(SCREE, smoothstep(0.3, 0.1, slope) * 0.5)
+    out.lerp(stone, rock)
+  }
+  const bank = smoothstep(0.3, 0.04, s.water) * smoothstep(WATER_LEVEL - 0.03, WATER_LEVEL + 0.01, s.h)
+  out.lerp(SAND, bank * 0.9)
+  out.lerp(MUD, smoothstep(WATER_LEVEL + 0.005, WATER_LEVEL - 0.05, s.h))
+  const road = smoothstep(0.03, -0.02, s.road)
+  if (road > 0) out.lerp(GRAVEL_EDGE, road * 0.6).lerp(GRAVEL, smoothstep(-0.02, -0.07, s.road))
+  out.lerp(PLAZA, smoothstep(0.04, -0.04, s.plaza) * 0.85)
+}
+
+// ---------------------------------------------------------------- geometry
+
+/** Points of a subdivided hexagon: six fans of triangles, shared vertices merged. */
+function hexGrid(cx: number, cz: number) {
+  const pos: number[] = []
+  const index: number[] = []
+  const ids = new Map<string, number>()
+  const vertex = (x: number, z: number) => {
+    const id = `${Math.round(x * 1e4)},${Math.round(z * 1e4)}`
+    let i = ids.get(id)
+    if (i === undefined) {
+      i = pos.length / 3
+      ids.set(id, i)
+      pos.push(x, 0, z)
+    }
+    return i
+  }
+  for (let f = 0; f < 6; f++) {
+    const [ax, az] = cornerOf(f)
+    const [bx, bz] = cornerOf(f + 1)
+    const at = (i: number, j: number) => {
+      // i steps from the centre towards the rim, j along the rim.
+      const u = i / SUB
+      const v = i === 0 ? 0 : j / i
+      const ex = ax + (bx - ax) * v
+      const ez = az + (bz - az) * v
+      return vertex(cx + ex * u, cz + ez * u)
+    }
+    for (let i = 0; i < SUB; i++) {
+      for (let j = 0; j <= i; j++) {
+        // Counter-clockwise seen from above, so normals point up.
+        index.push(at(i, j), at(i + 1, j), at(i + 1, j + 1))
+        if (j < i) index.push(at(i, j), at(i + 1, j + 1), at(i, j + 1))
+      }
+    }
+  }
+  return { pos, index }
+}
+
+export type TileMeshes = {
+  ground: BufferGeometry
+  soil: BufferGeometry
+  water: BufferGeometry | null
+}
+
+/** Ground, soil walls and water for the tile `own`, blended with its neighbours in `fields`. */
+export function buildTile(own: Field, fields: Field[]): TileMeshes {
+  const { cx, cz } = own
+  const { pos, index } = hexGrid(cx, cz)
+  const count = pos.length / 3
+  const samples: Sample[] = []
+  for (let i = 0; i < count; i++) {
+    const s = sampleAt(fields, pos[i * 3], pos[i * 3 + 2])
+    samples.push(s)
+    pos[i * 3 + 1] = s.h
+  }
+
+  const ground = new BufferGeometry()
+  ground.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+  ground.setIndex(index)
+  ground.computeVertexNormals()
+  const normals = ground.getAttribute('normal')
+  const colors = new Float32Array(count * 3)
+  const c = new Color()
+  for (let i = 0; i < count; i++) {
+    colorAt(samples[i], 1 - normals.getY(i), c)
+    colors.set([c.r, c.g, c.b], i * 3)
+  }
+  ground.setAttribute('color', new BufferAttribute(colors, 3))
+  // Neighbouring tiles are separate meshes: push the rim out a hair so they overlap.
+  const gp = ground.getAttribute('position')
+  for (let i = 0; i < count; i++) {
+    const x = gp.getX(i) - cx
+    const z = gp.getZ(i) - cz
+    let ap = 0
+    for (let k = 0; k < 6; k++) {
+      const [dx, dz] = dirOf(k)
+      ap = Math.max(ap, x * dx + z * dz)
+    }
+    if (APOTHEM - ap < 1e-3) {
+      const grow = (APOTHEM + SEAM) / APOTHEM
+      gp.setXYZ(i, cx + x * grow, gp.getY(i), cz + z * grow)
+    }
+  }
+
+  // Soil walls: down from the rim profile to the bottom of the block.
+  const wall: number[] = []
+  const rim: [number, number, number][] = []
+  for (let f = 0; f < 6; f++) {
+    const [ax, az] = cornerOf(f)
+    const [bx, bz] = cornerOf(f + 1)
+    for (let j = 0; j < SUB; j++) {
+      const t = j / SUB
+      const x = cx + ax + (bx - ax) * t
+      const z = cz + az + (bz - az) * t
+      rim.push([x, sampleAt(fields, x, z).h, z])
+    }
+  }
+  for (let i = 0; i < rim.length; i++) {
+    const a = rim[i]
+    const b = rim[(i + 1) % rim.length]
+    const bottom = -SOIL_DEPTH
+    // Outward-facing quads (the corners run clockwise seen from above).
+    wall.push(a[0], a[1], a[2], b[0], bottom, b[2], a[0], bottom, a[2])
+    wall.push(a[0], a[1], a[2], b[0], b[1], b[2], b[0], bottom, b[2])
+  }
+  const soil = new BufferGeometry()
+  soil.setAttribute('position', new BufferAttribute(new Float32Array(wall), 3))
+  soil.computeVertexNormals()
+
+  // Water: the triangles that dip below the surface, with depth and distance to the bank.
+  let water: BufferGeometry | null = null
+  const wet = (i: number) => samples[i].h < WATER_LEVEL + 0.004
+  const wIndex: number[] = []
+  for (let t = 0; t < index.length; t += 3) {
+    if (wet(index[t]) || wet(index[t + 1]) || wet(index[t + 2])) wIndex.push(index[t], index[t + 1], index[t + 2])
+  }
+  if (wIndex.length) {
+    const wPos = new Float32Array(count * 3)
+    const depth = new Float32Array(count)
+    const shore = new Float32Array(count)
+    for (let i = 0; i < count; i++) {
+      wPos.set([gp.getX(i), WATER_LEVEL, gp.getZ(i)], i * 3)
+      depth[i] = Math.max(0, WATER_LEVEL - samples[i].h)
+      shore[i] = Math.min(samples[i].lake, samples[i].river * 2)
+    }
+    water = new BufferGeometry()
+    water.setAttribute('position', new BufferAttribute(wPos, 3))
+    water.setAttribute('depth', new BufferAttribute(depth, 1))
+    water.setAttribute('shore', new BufferAttribute(shore, 1))
+    water.setIndex(wIndex)
+    water.computeVertexNormals()
+  }
+  return { ground, soil, water }
+}
+
+export { cornerOf, dirOf }

@@ -26,6 +26,11 @@
       .num { color: var(--muted); font-variant-numeric: tabular-nums; }
       li .desc { color: var(--muted); font-size: 14px; }
     </style>
+      <script>
+      // The dev server answers /demos/ with this page, where the relative links would point at
+      // /demos/demos/…: send it back to the root.
+      if (/\/demos\/?$/.test(location.pathname)) location.replace(location.pathname.replace(/demos\/?$/, ''))
+    </script>
   </head>
   <body>
     <main>
@@ -33,18 +38,23 @@
       <p class="lead">Piezas del kit, el generador original y el prototipo de juego.</p>
 
       <div class="cards">
+        <a class="card" href="./demos/05-juego/">
+          <span class="step">Juego</span>
+          <span class="name">Juego de fichas</span>
+          <span class="desc">Elegís una ficha de tres y armás el paisaje: ríos de la naciente al lago, pueblos que crecen, bosques que se unen. Tres mapas con objetivos.</span>
+        </a>
         <a class="card" href="./demos/04-inspector/">
-          <span class="step">1 · Inspector</span>
+          <span class="step">Inspector</span>
           <span class="name">Piezas por separado</span>
           <span class="desc">Cada ficha y casa sola: sus objetos, materiales, triángulos y tipos de borde. Aislar, wireframe, giro.</span>
         </a>
         <a class="card" href="./demos/01-patagonia-generador/">
-          <span class="step">2 · Demo original</span>
+          <span class="step">Demo original</span>
           <span class="name">Patagonia · generador</span>
           <span class="desc">Paisajes procedurales con tilt-shift y cinco climas. Click para el siguiente.</span>
         </a>
         <a class="card" href="./demos/03-pila-de-fichas/">
-          <span class="step">3 · Juego</span>
+          <span class="step">Prototipo anterior</span>
           <span class="name">Pila de fichas</span>
           <span class="desc">Sacás fichas del kit, las girás y armás el tablero. Puntos por bordes que coinciden.</span>
         </a>

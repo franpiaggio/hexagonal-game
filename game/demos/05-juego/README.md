@@ -1,0 +1,62 @@
+# 05 · Juego de fichas
+
+Juego de colocación de fichas. Cada turno se dan vuelta tres fichas de la pila: elegís una, la girás y la apoyás. Las otras dos se descartan. La partida termina cuando la pila se vacía o cuando cumplís los tres objetivos del mapa.
+
+El paisaje usa la estética de la [demo 01](../01-patagonia-generador/README.md), sin tilt-shift: terreno continuo entre fichas, agua con orilla y reflejos, bloque de tierra estratificado, AO y la luz de sus climas.
+
+```bash
+cd game
+pnpm dev            # abrir /demos/05-juego/
+pnpm test:juego   # reglas
+```
+
+## Controles
+
+| Acción | Efecto |
+| --- | --- |
+| Click en una ficha de la mano, `1` `2` `3` | Elegirla (otro click la suelta) |
+| `Q` / `E`, click derecho | Girar la ficha elegida |
+| Click en un hueco | Apoyarla |
+| Arrastrar / arrastrar con botón derecho | Mover / girar la vista |
+| Rueda | Zoom |
+
+## Reglas
+
+**Bordes.** Cada borde es pradera, bosque, montaña, lago, río o camino.
+
+- Pradera, bosque y montaña pueden quedar enfrentados con cualquier tierra; no coincidir no da nada.
+- El río solo sigue en río o lago. El camino solo sigue en camino. El lago puede dar a tierra (orilla).
+- **Encaje perfecto:** al menos tres vecinos y todos coinciden: +1 ficha.
+
+**Ríos.** Un río nace en una ficha de naciente y tiene que llegar a un lago sin dejar extremos abiertos. Al cerrarse el recorrido: +2 fichas y +1 cada tres fichas del recorrido.
+
+**Pueblos.** Cada pueblo pide algo con un ícono sobre el mapa: agua cerca, leña (dos fichas de bosque vecinas), pasto (tres bordes de pradera mirándolo) o un camino a otro pueblo o mirador. Cuando lo consigue crece un nivel (aparecen casas), da +2 fichas y pide otra cosa. Llega a nivel 3.
+
+**Bosques.** Las fichas de bosque se unen cuando dos bordes de bosque quedan enfrentados, y el bosque sigue de una ficha a la otra. Cada vez que un bosque suma tres fichas más: +1 ficha.
+
+**Caminos.** Unir pueblos y miradores: cada destino que queda unido a otro da +1 ficha. Donde un camino cruza un río hay una ficha de puente.
+
+**Mapas.** Cada mapa trae fichas iniciales, su mezcla de fichas en la pila y tres objetivos. Cada objetivo cumplido es una estrella; la mejor marca se guarda en el navegador.
+
+| Mapa | Luz | Objetivos |
+| --- | --- | --- |
+| Mapa 1 | Día | Pueblo a nivel 2 · un bosque de 5 fichas · cerrar un río de la naciente al lago |
+| Mapa 2 | Otoño | Un bosque de 8 fichas · unir 2 pueblos · cerrar un río de la naciente al lago |
+| Mapa 3 | Atardecer | Un bosque de 6 fichas · pueblo a nivel 3 · unir el pueblo al mirador |
+
+## Archivos
+
+| Archivo | Qué hace |
+| --- | --- |
+| `rules.ts` | Catálogo de fichas, bordes, tablero, ríos, bosques, caminos, pueblos y objetivos. Sin three.js. |
+| `maps.ts` | Los tres mapas. |
+| `terrain.ts` | Cada ficha se convierte en formas (lagos, ríos, caminos, picos, sectores de bosque) en su propio marco, con ruido propio: la ficha se ve igual en la mano, en la vista previa y en el tablero. Solo una franja fina del borde se funde con las vecinas para que el paisaje siga. |
+| `kit.ts` | Separa la ficha de bosque del kit (`assets/patagonia/bosque.glb`) en árboles sueltos: coníferas y lengas. |
+| `flora.ts` | Rocas, mirador y puente procedurales. |
+| `village.ts` | Las cinco casas de `models/casas_5`, fusionadas por color (adaptado de la demo 01). |
+| `world.ts` | Mallas de cada ficha y sus props, ubicados desde la ficha misma. Al apoyar una ficha se reconstruyen sus vecinas para fundir los bordes. |
+| `materials.ts`, `moods.ts` | Materiales TSL y climas, adaptados de la demo 01. |
+| `main.ts` | Render, cámara, mano de tres fichas, vista previa, recompensas e interfaz. |
+| `icons.ts` | Íconos de la interfaz. |
+
+Pruebas: [`scripts/juego-rules.test.ts`](../../scripts/juego-rules.test.ts).
