@@ -120,7 +120,7 @@ function shapesOf(def: TileDef): Shapes {
       const l = Math.hypot(lx, lz) || 1
       endAt = [(lx / l) * APOTHEM * 0.4, (lz / l) * APOTHEM * 0.4]
     }
-    const hw = 0.24
+    const hw = 0.28
     if (def.center === 'puente') {
       s.rivers.push(curveBetween(cx, cz, rivers[0], rivers[1], [0, 0], hw))
     } else s.rivers.push(...linesFor(cx, cz, rivers, hw, endAt))
@@ -196,15 +196,27 @@ const KEYS = ['h', 'water', 'lake', 'river', 'road', 'plaza', 'forest', 'mountai
 export function sampleAt(fields: Field[], x: number, z: number): Sample {
   const out = { h: 0, water: 0, lake: 0, river: 0, road: 0, plaza: 0, forest: 0, mountain: 0, dry: 0, warm: 0 }
   let total = 0
+  const near: Sample[] = []
+  const weights: number[] = []
   for (const f of fields) {
     const w = smoothstep(-BLEND, BLEND, inset(f, x, z))
     if (w <= 0) continue
     const s = sampleOwn(f, x, z)
     for (const k of KEYS) out[k] += s[k] * w
     total += w
+    near.push(s)
+    weights.push(w)
   }
   if (total === 0) return sampleOwn(fields[0], x, z)
   for (const k of KEYS) out[k] /= total
+  // Water distances take the nearest water of any tile, not the average: averaged, a river
+  // meeting the next tile's lake reads as a strip of shore across the channel. A tile only
+  // counts as it fades in, so nothing pops at the edge of the band.
+  for (const k of ['water', 'lake', 'river'] as const) {
+    let best = out[k]
+    for (let i = 0; i < near.length; i++) best = Math.min(best, near[i][k] + (1 - weights[i]) * 2)
+    out[k] = best
+  }
   return out
 }
 
@@ -280,6 +292,8 @@ function sample(s: Shapes, x: number, z: number): Sample {
     forest *= lerp(clearing, 1, smoothstep(APOTHEM - 0.7, APOTHEM - 0.25, rim))
   }
 
+  // Where a river meets a lake the channel flares into it instead of ending in a notch.
+  if (s.rivers.length) river = smin(river, lake + 0.05, 0.6)
   const water = Math.min(lake, river)
   let mountain = 0
   for (const pk of s.peaks) {
@@ -301,8 +315,8 @@ function sample(s: Shapes, x: number, z: number): Sample {
   // Lake beds and river channels, with a sloping bank in between.
   const lakeBed = WATER_LEVEL - 0.04 - 0.22 * smoothstep(0, 1.3, -lake)
   h = lerp(h, lakeBed, smoothstep(0.28, -0.06, lake))
-  const riverBed = WATER_LEVEL - 0.03 - 0.06 * smoothstep(0, 0.16, -river)
-  h = lerp(h, riverBed, smoothstep(0.16, -0.05, river))
+  const riverBed = WATER_LEVEL - 0.05 - 0.08 * smoothstep(0, 0.18, -river)
+  h = lerp(h, riverBed, smoothstep(0.18, -0.05, river))
   const far = (v: number) => Math.min(v, FAR)
   return {
     h,
