@@ -50,7 +50,7 @@ import { HEX, NEED_ICON, STAR, STAR_ON, goalIcon } from './icons.ts'
 import { MAPS, type MapDef } from './maps.ts'
 import { mood as moodUniforms } from './materials.ts'
 import { MOODS, type Mood } from './moods.ts'
-import { Board, makeDraw, tileOf, type Outcome, type Placed, type TileDef } from './rules.ts'
+import { Board, bestMove, makeDraw, offer, tileOf, type Outcome, type Placed, type TileDef } from './rules.ts'
 import { APOTHEM, R, dirOf } from './terrain.ts'
 import { loadHouses } from './village.ts'
 import { loadKit } from './kit.ts'
@@ -225,10 +225,16 @@ camera.add(handRoot)
 let map: MapDef = MAPS[0]
 let board = new Board(createRng(1))
 let draw: () => TileDef = () => tileOf('pradera', 0)
-let pile: TileDef[] = []
+/** Tiles left to place. Each turn offers three; placing one spends a turn, rewards add turns. */
+let turns = 0
 let selected = -1
 let playing = false
 let ended = false
+/** The board plays itself, map after map, to show how one comes together. */
+let auto = false
+/** Bumped whenever a game starts or stops, so moves queued for an older game are dropped. */
+let game = 0
+const autoRng = createRng(7)
 let hovered: Axial | undefined
 let hoveredHand = -1
 
@@ -242,6 +248,7 @@ const stateOf = (p: Placed): TileState => {
 }
 
 function loadMap(def: MapDef, play: boolean) {
+  game++
   map = def
   targetMood = MOODS[def.mood]
   clearHand()
@@ -254,7 +261,7 @@ function loadMap(def: MapDef, play: boolean) {
   board.settle()
   for (const p of board.cells.values()) world.add(p, stateOf)
   draw = makeDraw(createRng(seed + 1), def.kinds)
-  pile = Array.from({ length: def.pile }, () => draw())
+  turns = def.turns
   frameBoard(true)
   playing = play
   ended = false
@@ -294,9 +301,16 @@ function clearHand() {
 
 function deal() {
   if (!playing || ended) return
-  for (let i = 0; i < 3; i++) {
-    if (hand[i] || !pile.length) continue
-    const def = pile.shift()!
+  if (turns <= 0) return finish()
+  // Three tiles that fit; the first one continues loose water or road when there is any.
+  const offered = offer(board, draw)
+  if (!offered.length) return finish()
+  offered.forEach((def, i) => {
+    const old = hand[i]
+    if (old) {
+      handRoot.remove(old.root)
+      dispose(old.inner)
+    }
     const inner = world.standalone({ def, rot: 0, cell: { q: 0, r: 0 } })
     inner.traverse((o) => {
       o.castShadow = false
@@ -307,19 +321,34 @@ function deal() {
     root.add(inner)
     handRoot.add(root)
     hand[i] = { def, root, inner, rot: 0, shown: 0, t: -i * 0.08, out: false, lift: 0 }
-  }
+  })
   updatePile()
-  const live = hand.filter((s): s is Slot => !!s && !s.out)
-  if (!live.length) return finish()
-  // Nothing in hand fits anywhere: let it go and draw again.
-  if (!live.some((s) => board.fitsAnywhere(s.def))) {
-    setTimeout(() => {
-      discardHand(-1)
-      setTimeout(deal, 450)
-    }, 700)
-    return
+  if (offered.length === 1 && !auto) select(0)
+  if (auto) {
+    const g = game
+    setTimeout(() => g === game && autoMove(), 1100)
   }
-  if (live.length === 1) select(hand.indexOf(live[0]))
+}
+
+/** The self-playing board picks a tile, turns it, shows where it goes, then lays it. */
+function autoMove() {
+  if (!auto || !playing || ended) return
+  const slots = hand.map((s, i) => (s && !s.out ? i : -1)).filter((i) => i >= 0)
+  const move = bestMove(board, slots.map((i) => hand[i]!.def), map.goals, autoRng)
+  if (!move) return finish()
+  const slot = slots[move.slot]
+  const g = game
+  select(slot)
+  $('keys').hidden = true
+  hovered = undefined
+  hand[slot]!.rot = move.rot
+  setTimeout(() => {
+    if (g !== game) return
+    hovered = move.cell
+    previewKey = ''
+    updatePreview()
+    setTimeout(() => g === game && place(), 900)
+  }, 600)
 }
 
 function discardHand(keep: number) {
@@ -449,6 +478,7 @@ function place() {
   }
   const cell = hovered
   const out = board.place(s.def, rot, cell)
+  turns--
   clearPreview()
   const v = world.add(board.get(cell)!, stateOf)
   v.group.position.y = 0.9
@@ -471,7 +501,7 @@ function place() {
 }
 
 function reward(out: Outcome, cell: Axial) {
-  for (let i = 0; i < out.tiles; i++) pile.push(draw())
+  turns += out.tiles
   const bounce = (c: Axial, delay: number) => {
     const v = world.view(c)
     if (v) anims.push({ obj: v.group, t: 0, delay, kind: 'bounce', from: 0 })
@@ -527,7 +557,7 @@ function renderGoals() {
 }
 
 function updatePile() {
-  const n = pile.length
+  const n = turns
   $('pile-n').textContent = String(n)
   $('pile').classList.toggle('low', n <= 3)
 }
@@ -597,10 +627,15 @@ function renderMenu() {
       <span class="name">${m.name}</span>
       <span class="mini">${[0, 1, 2].map((s) => (s < (best[m.id] ?? 0) ? STAR_ON : STAR)).join('')}</span>
     </button>`,
-  ).join('')
+  ).join('') +
+    `<button class="map-card" data-auto type="button"><span class="name">Automático</span></button>`
   $('maps')
     .querySelectorAll<HTMLButtonElement>('.map-card')
     .forEach((b) => {
+      if (b.dataset.auto !== undefined) {
+        b.onclick = () => start(MAPS[0], true)
+        return
+      }
       const def = MAPS[Number(b.dataset.i)]
       b.onmouseenter = () => {
         if (map !== def) loadMap(def, false)
@@ -609,7 +644,8 @@ function renderMenu() {
     })
 }
 
-function start(def: MapDef) {
+function start(def: MapDef, self = false) {
+  auto = self
   $('menu').classList.add('leaving')
   setTimeout(() => ($('menu').hidden = true), 600)
   loadMap(def, true)
@@ -618,6 +654,8 @@ function start(def: MapDef) {
 
 function showMenu() {
   playing = false
+  auto = false
+  game++
   clearHand()
   clearPreview()
   renderMenu()
@@ -634,6 +672,12 @@ function finish() {
   ended = true
   clearHand()
   clearPreview()
+  if (auto) {
+    // Show the finished map a moment, then on to the next one.
+    const g = game
+    setTimeout(() => g === game && loadMap(MAPS[(MAPS.indexOf(map) + 1) % MAPS.length], true), 3500)
+    return
+  }
   const n = map.goals.filter((g) => board.done(g)).length
   const best = stars()
   best[map.id] = Math.max(best[map.id] ?? 0, n)
@@ -707,6 +751,7 @@ canvas.addEventListener('pointermove', (e) => {
     }
   }
   aim(e)
+  if (auto) return
   hoveredHand = playing ? handAt() : -1
   canvas.style.cursor = hoveredHand >= 0 ? 'pointer' : ''
   const hit = new Vector3()
@@ -720,7 +765,7 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   const d = drag
   drag = undefined
-  if (!d || d.moved || !playing) return
+  if (!d || d.moved || !playing || auto) return
   aim(e)
   if (d.button === 2) {
     rotate(-1)
@@ -745,7 +790,7 @@ canvas.addEventListener(
 )
 
 window.addEventListener('keydown', (e) => {
-  if (!playing) return
+  if (!playing || auto) return
   const k = e.key.toLowerCase()
   if (k === 'q') rotate(1)
   else if (k === 'e' || k === 'r') rotate(-1)
