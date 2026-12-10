@@ -126,6 +126,19 @@ test('con un lago abierto, la segunda ficha de la mano lo puede cerrar', () => {
   assert.ok(checked > 0)
 })
 
+test('un hueco rodeado de lago siempre tiene una ficha que lo llena', () => {
+  const board = new Board(createRng(1))
+  const hole = { q: 0, r: 0 }
+  // Lake on four sides and meadow on two: only lago4 fits, and Mapa 1 does not deal it.
+  const around: Kind[] = ['lago', 'lago', 'lago', 'lago', 'pradera', 'pradera']
+  around.forEach((kind, k) => board.put(tileOf(kind, -1 - k), 0, neighbor(hole, k)))
+  board.settle()
+  const map = MAPS[0]
+  assert.ok(!(Object.keys(map.kinds) as Kind[]).some((k) => board.closesAt(tileOf(k, 9000), [hole])))
+  const hand = offer(board, makeDraw(createRng(2), map.kinds))
+  assert.ok(board.closesAt(hand[1], [hole]), `${hand[1].kind} no llena el hueco`)
+})
+
 test('los pueblos crecen hasta nivel 3 cuando reciben lo que piden', () => {
   const board = new Board(createRng(5))
   board.put(tileOf('pueblo', 0), 0, { q: 0, r: 0 })

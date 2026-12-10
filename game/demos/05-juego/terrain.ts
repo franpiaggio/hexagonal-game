@@ -128,8 +128,8 @@ function shoreOf(cx: number, cz: number, lakes: number[]): [number, number][][] 
     // lake edge (m = 5) also spreads the curve sideways, so the cove opens wide instead of a finger.
     const mid = (j0 + (m - 1) / 2) * (Math.PI / 3)
     const u: [number, number] = [Math.cos(mid), -Math.sin(mid)]
-    const bow = [0, -0.17, 0.22, 0.38, 0.4, 0.85][m] * APOTHEM
-    const spread = m === 5 ? 0.9 : 0
+    const bow = [0, -0.17, 0.22, 0.38, 0.4, 1.75][m] * APOTHEM
+    const spread = m === 5 ? 2.1 : 0
     const c1: [number, number] = [p2[0] + u[0] * bow + (p2[0] - p1[0]) * spread, p2[1] + u[1] * bow + (p2[1] - p1[1]) * spread]
     const c2: [number, number] = [p1[0] + u[0] * bow + (p1[0] - p2[0]) * spread, p1[1] + u[1] * bow + (p1[1] - p2[1]) * spread]
     const n = 20
@@ -282,7 +282,12 @@ export function sampleAt(fields: Field[], x: number, z: number): Sample {
   // fades in, so nothing pops at the edge of the band. Lakes stay averaged: where three tiles
   // meet and only one of them has water in that corner, the land of the other two wins and the
   // coast runs past the corner instead of poking a round notch into it.
-  let river = out.river
+  // Where a river runs into the next tile's lake, neither one reaches across the seam on its own:
+  // averaged, the tiles' own water bridges the channel into the lake.
+  let own = 0
+  for (let i = 0; i < near.length; i++) own += near[i].water * weights[i]
+  own /= total
+  let river = own
   for (let i = 0; i < near.length; i++) river = Math.min(river, near[i].river + (1 - weights[i]) * 2)
   out.river = river
   out.water = Math.min(out.lake, river)
