@@ -23,6 +23,8 @@ const SUB = 18
 const SEAM = 0.004
 /** Half-width of the band along the rim where a tile blends with its neighbours. */
 const BLEND = 0.3
+/** The wider band where lake coasts blend. */
+const LAKE_BLEND = 0.65
 /** Signed distances are clamped here: far is far, and blending stays finite. */
 const FAR = 1.5
 
@@ -30,8 +32,8 @@ export type Curve = { pts: [number, number][]; hw: number }
 export type Shapes = {
   /** Small round ponds (the naciente's spring). */
   lakes: { x: number; z: number; r: number }[]
-  /** Land bites cut out of a lake tile, as closed outlines; null when the tile has no lake. */
-  shore: [number, number][][] | null
+  /** The lake of a tile with lake edges; null when it has none. */
+  coast: Coast | null
   rivers: Curve[]
   roads: Curve[]
   peaks: { x: number; z: number; h: number; s: number }[]
@@ -51,7 +53,7 @@ const cornerOf = (i: number, r = R): [number, number] => {
 }
 
 /** Quadratic curve from the middle of edge a, bending through `via`, to the middle of edge b. */
-function curveBetween(cx: number, cz: number, a: number, b: number | null, via: [number, number], hw: number): Curve {
+function curveBetween(cx: number, cz: number, a: number, b: number | null, via: [number, number], hw: number, wander = 0): Curve {
   const [ax, az] = dirOf(a)
   // Start a little past the rim so the neighbour's curve overlaps instead of leaving a gap.
   const start: [number, number] = [cx + ax * (APOTHEM + 0.12), cz + az * (APOTHEM + 0.12)]
@@ -73,94 +75,102 @@ function curveBetween(cx: number, cz: number, a: number, b: number | null, via: 
     if (b === null) pts.push([mid[0] + (end[0] - mid[0]) * t, mid[1] + (end[1] - mid[1]) * t])
     else pts.push([u * u * mid[0] + 2 * u * t * ctrl[0] + t * t * end[0], u * u * mid[1] + 2 * u * t * ctrl[1] + t * t * end[1]])
   }
+  // Wander sideways with the tile's own noise, still at both ends so the next tile picks it up.
+  if (wander) {
+    const seed = cx * 0.011 + cz * 0.017 + a * 3.7 + (b ?? 6) * 1.3
+    for (let i = 2; i < pts.length - (endOut ? 2 : 1); i++) {
+      const t = (i - 1) / n
+      const [px, pz] = pts[i - 1]
+      const [qx, qz] = pts[i + 1]
+      const l = Math.hypot(qx - px, qz - pz) || 1
+      const off = wander * Math.pow(Math.sin(Math.PI * t), 1.5) * (valueNoise(t * 2.4 + seed, seed, 53) - 0.5) * 2
+      pts[i] = [pts[i][0] - ((qz - pz) / l) * off, pts[i][1] + ((qx - px) / l) * off]
+    }
+  }
   if (endOut) pts.push(endOut)
   return { pts, hw }
 }
 
 /** Linear features (rivers, roads): pairs through the centre; one edge alone ends at the centre. */
-function linesFor(cx: number, cz: number, edges: number[], hw: number, endAt: [number, number] = [0, 0]): Curve[] {
-  if (edges.length === 1) return [curveBetween(cx, cz, edges[0], null, endAt, hw)]
-  if (edges.length === 2) return [curveBetween(cx, cz, edges[0], edges[1], [0, 0], hw)]
-  return edges.map((k) => curveBetween(cx, cz, k, null, [0, 0], hw))
+function linesFor(cx: number, cz: number, edges: number[], hw: number, wander: number, endAt: [number, number] = [0, 0]): Curve[] {
+  if (edges.length === 1) return [curveBetween(cx, cz, edges[0], null, endAt, hw, wander)]
+  if (edges.length === 2) return [curveBetween(cx, cz, edges[0], edges[1], [0, 0], hw, wander)]
+  return edges.map((k) => curveBetween(cx, cz, k, null, [0, 0], hw, wander))
 }
 
-/** How far from a land corner the shore meets a lake edge, along the edge. */
-const MOUTH = R * 0.3
 /**
- * Lake outline: the tile is water except where land bites into it. Each run of land edges is one
- * bite, bounded by the rim on the outside and by a single curve on the inside, from a point on the
- * lake edge before it to a point on the lake edge after it. One bite per run keeps the coast to
- * one long stroke per tile, not a chain of round lobes. A long run of land bows the curve towards
- * the land (round bay); a single land edge between lakes pokes in as a short spit.
+ * A lake as a smooth field over the tile, negative in the water. Each edge has a value (lake -1,
+ * anything else +1), each corner the mean of its two edges, and the middle the mean of all six,
+ * nudged per tile. The rim runs through edges and corners, the inside eases from the rim to the
+ * middle, and the coast is where the field crosses zero. Two tiles agree along a shared edge
+ * except right at its corners, where the third tile decides: no necks at the seams, no bulbs, and
+ * a lone lake edge opens a shallow bay as wide as the edge.
  */
-function shoreOf(cx: number, cz: number, lakes: number[]): [number, number][][] | null {
-  if (!lakes.length) return null
-  const bites: [number, number][][] = []
-  if (lakes.length === 6) return bites
-  // Start right after a lake edge, so every land run is found whole.
-  const first = lakes[lakes.length - 1] + 1
-  for (let i = 0; i < 6; i++) {
-    const j0 = (first + i) % 6
-    if (lakes.includes(j0) || lakes.includes((j0 + 5) % 6) === false) continue
-    let m = 0
-    while (!lakes.includes((j0 + m) % 6)) m++
-    const j1 = (j0 + m - 1) % 6
-    // Corner c sits between edges c and c+1.
-    const along = (corner: number, toward: number): [number, number] => {
-      const [ax, az] = cornerOf(corner)
-      const [bx, bz] = cornerOf(toward)
-      const t = MOUTH / R
-      return [ax + (bx - ax) * t, az + (bz - az) * t]
+export type Coast = { nodes: [number, number, number][]; seed: number }
+
+function coastOf(def: TileDef, cx: number, cz: number): Coast | null {
+  const v = def.edges.map((e) => (e === 'lago' ? -1 : 1))
+  if (!v.includes(-1)) return null
+  const mean = v.reduce((a, b) => a + b, 0) / 6
+  const seed = cx * 0.013 + cz * 0.007
+  // Lean the middle towards the side with more of it, and nudge it per tile so no two coasts match.
+  // A lone lake edge holds a small lake of its own, not a dent in the rim.
+  const lean = v.filter((x) => x < 0).length === 1 ? 0.3 : mean * 1.15
+  const c = Math.max(-1, Math.min(1, lean + (valueNoise(seed, 3.1, 41) - 0.5) * 0.5))
+  const nodes: [number, number, number][] = [[0, 0, c]]
+  for (let e = 0; e < 6; e++) {
+    const [ax, az] = cornerOf(e + 5)
+    const [bx, bz] = cornerOf(e)
+    const c0 = (v[(e + 5) % 6] + v[e]) / 2
+    const c1 = (v[e] + v[(e + 1) % 6]) / 2
+    // Corner, quarter, middle and three-quarter points: the rim runs through them.
+    for (const t of [0, 0.25, 0.5, 0.75]) {
+      const val = c0 * (1 - t) * (1 - 2 * t) + 4 * v[e] * t * (1 - t) + c1 * t * (2 * t - 1)
+      nodes.push([ax + (bx - ax) * t, az + (bz - az) * t, val])
     }
-    const p1 = along((j0 + 5) % 6, (j0 + 4) % 6)
-    const p2 = along(j1, (j1 + 1) % 6)
-    const out = (p: [number, number], k: number): [number, number] => {
-      const [dx, dz] = dirOf(k)
-      return [p[0] + dx * 0.5, p[1] + dz * 0.5]
-    }
-    const pts: [number, number][] = [p1, out(p1, (j0 + 5) % 6)]
-    for (let c = 0; c <= m; c++) {
-      const [x, z] = cornerOf((j0 + 5 + c) % 6, R * 1.5)
-      pts.push([x, z])
-    }
-    pts.push(out(p2, (j1 + 1) % 6), p2)
-    // Inner coast: a gentle curve from p2 back to p1, bowed along the land run's direction. A lone
-    // lake edge (m = 5) also spreads the curve sideways, so the cove opens wide instead of a finger.
-    const mid = (j0 + (m - 1) / 2) * (Math.PI / 3)
-    const u: [number, number] = [Math.cos(mid), -Math.sin(mid)]
-    const bow = [0, -0.17, 0.22, 0.38, 0.4, 1.75][m] * APOTHEM
-    const spread = m === 5 ? 2.1 : 0
-    const c1: [number, number] = [p2[0] + u[0] * bow + (p2[0] - p1[0]) * spread, p2[1] + u[1] * bow + (p2[1] - p1[1]) * spread]
-    const c2: [number, number] = [p1[0] + u[0] * bow + (p1[0] - p2[0]) * spread, p1[1] + u[1] * bow + (p1[1] - p2[1]) * spread]
-    const n = 20
-    for (let k = 1; k < n; k++) {
-      const t = k / n
-      const v = 1 - t
-      const a = v * v * v
-      const b = 3 * v * v * t
-      const c = 3 * v * t * t
-      const d = t * t * t
-      pts.push([a * p2[0] + b * c1[0] + c * c2[0] + d * p1[0], a * p2[1] + b * c1[1] + c * c2[1] + d * p1[1]])
-    }
-    bites.push(pts.map(([x, z]) => [cx + x, cz + z]))
   }
-  return bites
+  return { nodes, seed }
 }
 
-/** Signed distance to a closed outline (negative inside). */
-function distToPoly(x: number, z: number, pts: [number, number][]) {
-  let d = Infinity
-  let inside = false
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [ax, az] = pts[j]
-    const [bx, bz] = pts[i]
-    const vx = bx - ax
-    const vz = bz - az
-    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)))
-    d = Math.min(d, Math.hypot(x - ax - vx * t, z - az - vz * t))
-    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside
+/** The lake field at an offset from the tile's centre, in its own frame: a smooth weighted mean of the nodes. */
+function coastField(k: Coast, dx: number, dz: number) {
+  let sum = 0
+  let total = 0
+  let wet = Infinity
+  for (let i = 0; i < k.nodes.length; i++) {
+    const [nx, nz, val] = k.nodes[i]
+    const d2 = (dx - nx) ** 2 + (dz - nz) ** 2
+    // The middle only leans the field: weighed like the rim it flattens into a wide shallow plateau.
+    const w = Math.exp(-d2 / 0.35) * (i === 0 ? 0.3 : 1)
+    sum += val * w
+    total += w
+    if (val < -0.5) wet = Math.min(wet, d2)
   }
-  return inside ? -d : d
+  // Far from any lake edge it is land: no stray puddles inland.
+  return sum / total + 0.6 * smoothstep(1.4, 2.2, Math.sqrt(wet))
+}
+
+/** Signed distance (roughly) to the coast, negative in the water. */
+function lakeDist(k: Coast, cx: number, cz: number, x: number, z: number) {
+  // Wander the coast with the tile's own noise; still at the rim, where the tiles must agree.
+  const dx0 = x - cx
+  const dz0 = z - cz
+  let rim = 0
+  for (let i = 0; i < 6; i++) {
+    const [ex, ez] = dirOf(i)
+    rim = Math.max(rim, dx0 * ex + dz0 * ez)
+  }
+  const free = 1 - smoothstep(APOTHEM * 0.6, APOTHEM * 0.95, rim)
+  const field = (ax: number, az: number) => {
+    const wx = (fbm(ax * 0.4 + 3, az * 0.4, 43) - 0.5) * 0.8 * free
+    const wz = (fbm(ax * 0.4, az * 0.4 + 7, 47) - 0.5) * 0.8 * free
+    return coastField(k, ax - cx + wx, az - cz + wz)
+  }
+  const f = field(x, z)
+  const h = 0.03
+  const gx = (field(x + h, z) - field(x - h, z)) / (2 * h)
+  const gz = (field(x, z + h) - field(x, z - h)) / (2 * h)
+  return f / Math.max(Math.hypot(gx, gz), 0.35)
 }
 
 /** Where a tile's own frame sits: far apart per tile, so each tile has its own noise. */
@@ -174,11 +184,11 @@ function shapesOf(def: TileDef): Shapes {
   const [cx, cz] = originOf(def)
   const ks = [0, 1, 2, 3, 4, 5]
   const of = (e: string) => ks.filter((k) => def.edges[k] === e)
-  const s: Shapes = { lakes: [], shore: null, rivers: [], roads: [], peaks: [], plazas: [], center: [cx, cz], woods: of('bosque') }
+  const s: Shapes = { lakes: [], coast: null, rivers: [], roads: [], peaks: [], plazas: [], center: [cx, cz], woods: of('bosque') }
   const jitter = (i: number) => valueNoise(i * 1.7, cx * 0.013 + cz * 0.007, 11) - 0.5
 
   const lakes = of('lago')
-  s.shore = shoreOf(cx, cz, lakes)
+  s.coast = coastOf(def, cx, cz)
   const rivers = of('rio')
   if (rivers.length) {
     // A river that ends in the tile runs into its lake, or springs from the naciente.
@@ -191,13 +201,14 @@ function shapesOf(def: TileDef): Shapes {
     const hw = 0.28
     if (def.center === 'puente') {
       s.rivers.push(curveBetween(cx, cz, rivers[0], rivers[1], [0, 0], hw))
-    } else s.rivers.push(...linesFor(cx, cz, rivers, hw, endAt))
+    } else s.rivers.push(...linesFor(cx, cz, rivers, hw, 0.5, endAt))
   }
 
   const roads = of('camino')
   if (roads.length) {
-    if (def.center === 'pueblo' || def.center === 'mirador') s.roads.push(...roads.map((k) => curveBetween(cx, cz, k, null, [0, 0], 0.13)))
-    else s.roads.push(...linesFor(cx, cz, roads, 0.13))
+    if (def.center === 'pueblo' || def.center === 'mirador') s.roads.push(...roads.map((k) => curveBetween(cx, cz, k, null, [0, 0], 0.13, 0.4)))
+    else if (def.center === 'puente') s.roads.push(...linesFor(cx, cz, roads, 0.13, 0))
+    else s.roads.push(...linesFor(cx, cz, roads, 0.13, 0.4))
   }
   if (def.center === 'pueblo') s.plazas.push({ x: cx, z: cz, r: 0.42 })
   if (def.center === 'mirador') s.plazas.push({ x: cx, z: cz, r: 0.3 })
@@ -266,10 +277,23 @@ export function sampleAt(fields: Field[], x: number, z: number): Sample {
   let total = 0
   const near: Sample[] = []
   const weights: number[] = []
+  let lake = 0
+  let lakeTotal = 0
+  let coasts = 0
   for (const f of fields) {
-    const w = smoothstep(-BLEND, BLEND, inset(f, x, z))
-    if (w <= 0) continue
+    const d = inset(f, x, z)
+    // Coasts blend over a wider band than the rest: where tiles meet, the shore of one bends into
+    // the shore of the next instead of meeting it at a point.
+    const wl = smoothstep(-LAKE_BLEND, LAKE_BLEND, d)
+    if (wl <= 0) continue
     const s = sampleOwn(f, x, z)
+    // Next to a lake, a tile without one offers its river: the channel opens into the lake.
+    // Far land counts as merely land: it should not drag a nearby coast far into the water.
+    lake += Math.min(f.shapes.coast ? s.lake : s.water, 0.6) * wl
+    lakeTotal += wl
+    if (f.shapes.coast) coasts++
+    const w = smoothstep(-BLEND, BLEND, d)
+    if (w <= 0) continue
     for (const k of KEYS) out[k] += s[k] * w
     total += w
     near.push(s)
@@ -277,6 +301,7 @@ export function sampleAt(fields: Field[], x: number, z: number): Sample {
   }
   if (total === 0) return sampleOwn(fields[0], x, z)
   for (const k of KEYS) out[k] /= total
+  if (coasts) out.lake = lake / lakeTotal
   // Rivers take the nearest channel of any tile, not the average: averaged, a river meeting the
   // next tile's lake reads as a strip of shore across the channel. A tile only counts as it
   // fades in, so nothing pops at the edge of the band. Lakes stay averaged: where three tiles
@@ -340,23 +365,21 @@ export type Sample = {
 function sample(s: Shapes, x: number, z: number): Sample {
   const warp = (fbm(x * 0.6, z * 0.6, 5) - 0.5) * 0.22
   let lake = Infinity
-  if (s.shore) {
-    // Water everywhere but the land bites; a full lake tile is deep water throughout.
-    let land = Infinity
-    for (const b of s.shore) land = Math.min(land, distToPoly(x, z, b))
-    lake = s.shore.length ? Math.max(-land, -1.4) : -1.4
-    // A little wobble so the coast reads as drawn by water, not by a ruler.
-    lake += (fbm(x * 1.6 + 5, z * 1.6, 17) - 0.5) * 0.12
+  if (s.coast) {
+    lake = Math.max(lakeDist(s.coast, s.center[0], s.center[1], x, z), -1.4)
+    // A fine wobble so the coast reads as drawn by water, not by a ruler.
+    lake += (fbm(x * 1.6 + 5, z * 1.6, 17) - 0.5) * 0.05
   }
-  for (const l of s.lakes) lake = smin(lake, Math.hypot(x - l.x, z - l.z) - l.r, 0.7)
-  lake += warp
+  for (const l of s.lakes) lake = smin(lake, Math.hypot(x - l.x, z - l.z) - l.r * (0.75 + fbm(x * 2.2 + 13, z * 2.2, 37) * 0.6), 0.7)
+  lake += warp * 0.4
   let river = Infinity
   for (const c of s.rivers) river = Math.min(river, distToCurve(x, z, c))
   river += warp * 0.25
   let road = Infinity
   for (const c of s.roads) road = Math.min(road, distToCurve(x, z, c))
   let plaza = Infinity
-  for (const p of s.plazas) plaza = Math.min(plaza, Math.hypot(x - p.x, z - p.z) - p.r)
+  // Plazas are trodden ground, not drawn with a compass: the edge comes and goes.
+  for (const p of s.plazas) plaza = Math.min(plaza, Math.hypot(x - p.x, z - p.z) - p.r * (0.8 + fbm(x * 1.7 + 11, z * 1.7, 31) * 0.5))
   // Forest fills the sectors facing its forest edges, right up to the rim, so two forest edges
   // that meet always continue each other. Inside the tile, noise opens a few clearings.
   let forest = 0

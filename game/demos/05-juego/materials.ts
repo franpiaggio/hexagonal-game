@@ -23,7 +23,6 @@ import {
   positionGeometry,
   positionLocal,
   positionViewDirection,
-  positionWorld,
   pow,
   saturate,
   saturation,
@@ -62,10 +61,10 @@ const SNOW = color('#eef1f4')
 /** Snow on upward-facing surfaces: above the snow line, or everywhere with `snowCover`. */
 const snowMask = Fn(() => {
   // Crisp edges: snow that fades over a wide band reads as blur under the tilt-shift lens.
-  const ragged = mx_noise_float(positionWorld.mul(1.7)).mul(0.22)
+  const ragged = mx_noise_float(positionGeometry.mul(1.7)).mul(0.22)
   // Geometry height, not world height: tiles held in the hand sit high in world space.
   const height = smoothstep(mood.snowLine.sub(0.05), mood.snowLine.add(0.05), positionGeometry.y.add(ragged))
-  const drift = smoothstep(0.25, 0.6, mx_noise_float(positionWorld.xz.mul(0.9)).mul(0.5).add(0.5).add(mood.snowCover.mul(0.9)))
+  const drift = smoothstep(0.25, 0.6, mx_noise_float(positionGeometry.xz.mul(0.9)).mul(0.5).add(0.5).add(mood.snowCover.mul(0.9)))
   const blanket = mood.snowCover.mul(drift)
   return max(height, blanket).mul(smoothstep(0.42, 0.55, normalWorld.y))
 })
@@ -80,7 +79,7 @@ export function createGroundMaterial(waterLevel: number) {
   const material = new MeshStandardNodeMaterial({ roughness: 0.93, metalness: 0 })
 
   material.colorNode = Fn(() => {
-    const p = positionWorld.xz
+    const p = positionGeometry.xz
     const base = vertexColor(0).rgb
 
     // Domain warp (shader-bible 04): patch edges bend into organic shapes instead of following
@@ -98,7 +97,7 @@ export function createGroundMaterial(waterLevel: number) {
     // Clumps: small soft tufts of denser, darker grass scattered through the meadow.
     const clumps = smoothstep(0.58, 0.82, mx_noise_float(p.mul(5.5).add(warp.mul(2.0))).mul(0.5).add(0.5))
     // 3D noise: on steep rock a top-down (xz) pattern would smear into vertical streaks.
-    const q = positionWorld
+    const q = positionGeometry
     const mottling = mx_noise_float(q.mul(0.9)).mul(0.5).add(0.5)
     const grain = mx_noise_float(q.mul(7.0)).mul(0.5).add(0.5)
     const speckle = mx_noise_float(q.mul(23.0)).mul(0.5).add(0.5)
@@ -154,7 +153,7 @@ export function createSoilMaterial() {
   const material = new MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: DoubleSide })
   material.colorNode = Fn(() => {
     const y = positionGeometry.y
-    const p = positionWorld.xz
+    const p = positionGeometry.xz
     const strata = mx_noise_float(vec3(p.x.mul(0.8), y.mul(9), p.y.mul(0.8))).mul(0.5).add(0.5)
     const bands = sin(y.mul(38).add(mx_noise_float(p.mul(1.3)).mul(3))).mul(0.5).add(0.5)
     const earth = mix(color('#21180f'), color('#6a523a'), smoothstep(-1.5, -0.05, y))
@@ -177,7 +176,7 @@ export function createSoilMaterial() {
 export function createWaterMaterial() {
   const material = new MeshStandardNodeMaterial({ metalness: 0, side: DoubleSide, transparent: true })
 
-  const p = positionWorld.xz
+  const p = positionGeometry.xz
   // Calm lake pace: everything on the surface runs on a slowed clock.
   const slow = time.mul(0.4)
   // Two drifting wave trains plus fine chop: enough slope for the sun to break into glints.
@@ -257,7 +256,7 @@ export function createFloraMaterial(deciduous: boolean) {
   const tintOf = deciduous ? mood.leafTint : mood.needleTint
   material.colorNode = Fn(() => {
     const leaf = attribute('leaf', 'float')
-    const drift = mx_noise_float(positionWorld.xz.mul(0.7)).mul(0.5).add(0.5)
+    const drift = mx_noise_float(positionGeometry.xz.mul(0.7)).mul(0.5).add(0.5)
     const tint = mix(vec3(0.92, 0.98, 0.9), vec3(1.06, 1.0, 0.84), drift).mul(tintOf)
     const rgb = mix(vertexColor(0).rgb, vertexColor(0).rgb.mul(tint), leaf)
     return mix(rgb, SNOW, snowMask().mul(smoothstep(0.2, 0.8, normalWorld.y)).mul(0.7).mul(leaf))
@@ -286,7 +285,7 @@ export function createFoliageMaterial(source: MeshStandardMaterial, deciduous: b
   const moodTint = deciduous ? mood.leafTint : mood.needleTint
 
   material.colorNode = Fn(() => {
-    const p = positionWorld.xz
+    const p = positionGeometry.xz
     const drift = mx_fractal_noise_float(p.mul(0.16), 2, 2.0, 0.5).mul(0.5).add(0.5)
     const tint = mix(vec3(0.82, 1.0, 0.92), vec3(1.08, 1.02, 0.8), smoothstep(0.3, 0.75, drift)).mul(moodTint)
     // The needle sprigs are a few texels wide: at miniature distance their alpha collapses
