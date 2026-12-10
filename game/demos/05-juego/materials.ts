@@ -195,7 +195,8 @@ export function createWaterMaterial() {
     const shore = attribute('shore', 'float')
     const deepness = smoothstep(0.0, 0.1, depth)
     // Shallow shelf hugging the banks: turquoise rim, then the deep body, then a darker core.
-    const shelf = smoothstep(-0.05, -0.45, shore)
+    const shelfWidth = mx_noise_float(vec3(p.mul(0.6), float(7))).mul(0.2).add(0.45)
+    const shelf = smoothstep(float(-0.05), shelfWidth.negate(), shore)
     const core = smoothstep(-0.5, -1.6, shore)
     const body = mix(mix(mood.waterShallow, mood.waterDeep, max(deepness.mul(0.6), shelf)), mood.waterDeep.mul(0.72), core)
 
@@ -218,9 +219,11 @@ export function createWaterMaterial() {
 
     // Foam: a broken lip on the bank plus thin wave lines that roll in towards the shore.
     const foamNoise = mx_noise_float(vec3(p.mul(6), slow.mul(0.5))).mul(0.5).add(0.5)
-    const lip = smoothstep(-0.09, -0.01, shore).mul(smoothstep(0.35, 0.65, foamNoise))
+    // Surf only on some stretches: calm coves get almost none.
+    const surf = smoothstep(0.35, 0.7, mx_noise_float(vec3(p.mul(0.45), float(3))).mul(0.5).add(0.5))
+    const lip = smoothstep(-0.09, -0.01, shore).mul(smoothstep(0.35, 0.65, foamNoise)).mul(surf.mul(0.85).add(0.15))
     const wave = sin(shore.mul(26).add(slow.mul(1.6)).add(foamNoise.mul(2.5)))
-    const lines = smoothstep(0.86, 0.97, wave).mul(smoothstep(-0.32, -0.08, shore)).mul(smoothstep(0.3, 0.6, foamNoise))
+    const lines = smoothstep(0.86, 0.97, wave).mul(smoothstep(-0.32, -0.08, shore)).mul(smoothstep(0.3, 0.6, foamNoise)).mul(surf)
     const foam = max(lip, lines.mul(0.7))
     const water = mix(glinted, vec3(0.93, 0.97, 0.96), foam.mul(0.75))
 

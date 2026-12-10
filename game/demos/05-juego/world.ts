@@ -141,6 +141,22 @@ function props(p: Placed, own: Field, fields: Field[], state: TileState, kit: Ki
     set.add(ROCKS[i % ROCKS.length], materials.props, s.x, s.y - 0.01, s.z, yaw, scale)
   }
 
+  // Stones along the steep stretches of shore, half in the water; beaches stay clean.
+  if (edges.includes('lago')) {
+    for (let i = 0; i < 160; i++) {
+      const lx = (rng() * 2 - 1) * R
+      const lz = (rng() * 2 - 1) * R
+      const keep = rng()
+      const yaw = rng() * 6.3
+      const scale = 0.45 + rng() * 0.6
+      if (!insideHex(lx, lz, 0.12)) continue
+      const s = spot(lx, lz)
+      if (s.own.lake < -0.08 || s.own.lake > 0.1 || keep > s.own.steep * 0.7) continue
+      if (s.own.road < 0.1 || s.own.plaza < 0.15) continue
+      set.add(ROCKS[i % ROCKS.length], materials.props, s.x, s.y - 0.03, s.z, yaw, scale)
+    }
+  }
+
   // Village: houses around the plaza, more with each level.
   if (p.def.center === 'pueblo') {
     const n = HOUSES_BY_LEVEL[state.level] ?? 6

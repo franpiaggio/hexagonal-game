@@ -53,7 +53,7 @@ pnpm test:juego     # reglas
 | --- | --- |
 | `rules.ts` | Catálogo de fichas, bordes, tablero, ríos, bosques, caminos, pueblos y objetivos. Sin three.js. |
 | `maps.ts` | Los tres mapas. |
-| `terrain.ts` | Cada ficha se convierte en formas (costas, ríos, caminos, picos, sectores de bosque) en su propio marco, con ruido propio: la ficha se ve igual en la mano, en la vista previa y en el tablero. Solo una franja fina del borde se funde con las vecinas para que el paisaje siga. La costa de un lago es una sola curva por cada tramo de tierra, que entra a los bordes de lago a la misma distancia de la esquina en todas las fichas. |
+| `terrain.ts` | Cada ficha se convierte en formas (costas, ríos, caminos, picos, sectores de bosque) en su propio marco, con ruido propio: la ficha se ve igual en la mano, en la vista previa y en el tablero. Solo una franja fina del borde se funde con las vecinas para que el paisaje siga. La costa de un lago es una sola curva por cada tramo de tierra, que entra a los bordes de lago a la misma distancia de la esquina en todas las fichas. Donde se juntan fichas, los lagos se promedian (gana la tierra de las esquinas) y los ríos toman el cauce más cercano. La orilla alterna playas largas y barrancas cortas con piedras. |
 | `kit.ts` | Separa la ficha de bosque del kit (`assets/patagonia/bosque.glb`) en árboles sueltos: coníferas y lengas. |
 | `flora.ts` | Rocas, mirador y puente procedurales. |
 | `village.ts` | Las cinco casas de `models/casas_5`, fusionadas por color (adaptado de la demo 01). |

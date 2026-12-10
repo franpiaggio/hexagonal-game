@@ -258,11 +258,11 @@ export function sampleOwn(f: Field, x: number, z: number): Sample {
   return sample(f.shapes, lx, lz)
 }
 
-const KEYS = ['h', 'water', 'lake', 'river', 'road', 'plaza', 'forest', 'mountain', 'dry', 'warm'] as const
+const KEYS = ['h', 'ground', 'steep', 'water', 'lake', 'river', 'road', 'plaza', 'forest', 'mountain', 'dry', 'warm'] as const
 
 /** The board at a point: the tiles in `fields`, blended along their shared rims. */
 export function sampleAt(fields: Field[], x: number, z: number): Sample {
-  const out = { h: 0, water: 0, lake: 0, river: 0, road: 0, plaza: 0, forest: 0, mountain: 0, dry: 0, warm: 0 }
+  const out: Sample = { h: 0, ground: 0, steep: 0, water: 0, lake: 0, river: 0, road: 0, plaza: 0, forest: 0, mountain: 0, dry: 0, warm: 0 }
   let total = 0
   const near: Sample[] = []
   const weights: number[] = []
@@ -277,14 +277,16 @@ export function sampleAt(fields: Field[], x: number, z: number): Sample {
   }
   if (total === 0) return sampleOwn(fields[0], x, z)
   for (const k of KEYS) out[k] /= total
-  // Water distances take the nearest water of any tile, not the average: averaged, a river
-  // meeting the next tile's lake reads as a strip of shore across the channel. A tile only
-  // counts as it fades in, so nothing pops at the edge of the band.
-  for (const k of ['water', 'lake', 'river'] as const) {
-    let best = out[k]
-    for (let i = 0; i < near.length; i++) best = Math.min(best, near[i][k] + (1 - weights[i]) * 2)
-    out[k] = best
-  }
+  // Rivers take the nearest channel of any tile, not the average: averaged, a river meeting the
+  // next tile's lake reads as a strip of shore across the channel. A tile only counts as it
+  // fades in, so nothing pops at the edge of the band. Lakes stay averaged: where three tiles
+  // meet and only one of them has water in that corner, the land of the other two wins and the
+  // coast runs past the corner instead of poking a round notch into it.
+  let river = out.river
+  for (let i = 0; i < near.length; i++) river = Math.min(river, near[i].river + (1 - weights[i]) * 2)
+  out.river = river
+  out.water = Math.min(out.lake, river)
+  out.h = dig(out.ground, out.lake, out.river, out.steep)
   return out
 }
 
@@ -313,6 +315,10 @@ function distToCurve(x: number, z: number, c: Curve) {
 
 export type Sample = {
   h: number
+  /** Height before lakes and rivers dig in. */
+  ground: number
+  /** 0 = gentle beach, 1 = steep bank: how the shore meets the water here. */
+  steep: number
   /** Signed distance to open water (negative inside). */
   water: number
   lake: number
@@ -384,21 +390,22 @@ function sample(s: Shapes, x: number, z: number): Sample {
   const crags = fbm(x * 3.1, z * 3.1, 21) - 0.5
   mountain *= 1 + ((ridged - 0.5) * 0.8 + crags * 0.35) * smoothstep(0.1, 0.7, mountain)
 
-  let h = (fbm(x * 0.45, z * 0.45, 3) - 0.5) * 0.08 + mountain
+  let ground = (fbm(x * 0.45, z * 0.45, 3) - 0.5) * 0.08 + mountain
   // Flat plazas and gently sunk roads.
-  h = lerp(h, 0.01, smoothstep(0.25, -0.05, plaza))
-  h = lerp(h, Math.min(h, h * 0.5 + 0.005), smoothstep(0.08, -0.04, road))
-  // Lake beds and river channels, with a sloping bank in between.
-  const lakeBed = WATER_LEVEL - 0.04 - 0.22 * smoothstep(0, 1.3, -lake)
-  h = lerp(h, lakeBed, smoothstep(0.28, -0.06, lake))
-  const riverBed = WATER_LEVEL - 0.05 - 0.08 * smoothstep(0, 0.18, -river)
-  h = lerp(h, riverBed, smoothstep(0.18, -0.05, river))
+  ground = lerp(ground, 0.01, smoothstep(0.25, -0.05, plaza))
+  ground = lerp(ground, Math.min(ground, ground * 0.5 + 0.005), smoothstep(0.08, -0.04, road))
+  // Stretches of shore alternate between long beaches and short steep banks; mountains make it steep.
+  const steep = Math.min(1, smoothstep(0.42, 0.62, fbm(x * 0.7 + 21, z * 0.7, 23)) + smoothstep(0.05, 0.4, mountain))
   const far = (v: number) => Math.min(v, FAR)
+  lake = far(lake)
+  river = far(river)
   return {
-    h,
+    h: dig(ground, lake, river, steep),
+    ground,
+    steep,
     water: far(water),
-    lake: far(lake),
-    river: far(river),
+    lake,
+    river,
     road: far(road),
     plaza: far(plaza),
     forest,
@@ -408,6 +415,18 @@ function sample(s: Shapes, x: number, z: number): Sample {
   }
 }
 
+/** Lake beds and river channels dug into the ground, with a bank whose slope follows `steep`. */
+function dig(ground: number, lake: number, river: number, steep: number) {
+  // A beach slopes in from far up the shore and stays shallow a while; a steep bank drops at once.
+  const reach = lerp(0.42, 0.1, steep)
+  const shelf = lerp(0.5, 0.12, steep)
+  const lakeBed = WATER_LEVEL - 0.03 - 0.23 * smoothstep(0, 1.3, -lake) * smoothstep(0, shelf, -lake)
+  let h = lerp(ground, lakeBed, smoothstep(reach, -0.06, lake))
+  const riverBed = WATER_LEVEL - 0.05 - 0.08 * smoothstep(0, 0.18, -river)
+  h = lerp(h, riverBed, smoothstep(0.18, -0.05, river))
+  return h
+}
+
 // ---------------------------------------------------------------- colours
 
 const GRASS = new Color('#8e9a75')
@@ -415,6 +434,7 @@ const GRASS_DRY = new Color('#a6a47a')
 const FOREST_FLOOR = new Color('#6c7350')
 const SAND = new Color('#b9ae8c')
 const MUD = new Color('#6b6250')
+const WET_SAND = new Color('#948a6c')
 const ROCK = new Color('#8a8b86')
 const ROCK_WARM = new Color('#857a6a')
 const SCREE = new Color('#9a9686')
@@ -430,8 +450,12 @@ function colorAt(s: Sample, slope: number, out: Color) {
     const stone = ROCK.clone().lerp(ROCK_WARM, s.warm).lerp(SCREE, smoothstep(0.3, 0.1, slope) * 0.5)
     out.lerp(stone, rock)
   }
-  const bank = smoothstep(0.3, 0.04, s.water) * smoothstep(WATER_LEVEL - 0.03, WATER_LEVEL + 0.01, s.h)
-  out.lerp(SAND, bank * 0.9)
+  // Shore: a wide pale beach with a darker wet strip at the waterline, or a narrow stony bank.
+  const reach = lerp(0.45, 0.14, s.steep)
+  const bank = smoothstep(reach, 0.03, s.water) * smoothstep(WATER_LEVEL - 0.03, WATER_LEVEL + 0.01, s.h)
+  const shoreTone = SAND.clone().lerp(GRAVEL_EDGE, s.steep * 0.8).lerp(ROCK, smoothstep(0.6, 1, s.steep) * 0.5)
+  out.lerp(shoreTone, bank * lerp(0.9, 0.75, s.steep))
+  out.lerp(WET_SAND, smoothstep(0.1, 0.0, s.water) * smoothstep(WATER_LEVEL - 0.03, WATER_LEVEL + 0.005, s.h) * (1 - s.steep) * 0.6)
   out.lerp(MUD, smoothstep(WATER_LEVEL + 0.005, WATER_LEVEL - 0.05, s.h))
   const road = smoothstep(0.03, -0.02, s.road)
   if (road > 0) out.lerp(GRAVEL_EDGE, road * 0.6).lerp(GRAVEL, smoothstep(-0.02, -0.07, s.road))
