@@ -69,6 +69,17 @@ export const hasEdge = (def: TileDef, e: Edge) => def.edges.includes(e)
 
 const LAND = new Set<Edge>(['pradera', 'bosque', 'montana'])
 
+/**
+ * Two pueblos side by side make one barrio: across a shared edge of land or road a street joins
+ * their plazas, so they count as joined by road. Water between them keeps them apart.
+ */
+export function joinsBarrio(a: Placed, b: Placed, k: number) {
+  if (a.def.center !== 'pueblo' || b.def.center !== 'pueblo') return false
+  const mine = edgeOf(a.def, a.rot, k)
+  const theirs = edgeOf(b.def, b.rot, k + 3)
+  return !WATER.has(mine) && !WATER.has(theirs)
+}
+
 /** May these two edges face each other? */
 const WATER = new Set<Edge>(['lago', 'rio'])
 
@@ -403,7 +414,7 @@ export class Board {
       }))
   }
 
-  /** Road networks, as the destination cells (pueblos, miradores) each one joins. */
+  /** Road networks, as the destination cells (pueblos, miradores) each one joins. Pueblos side by side are joined by their streets. */
   roads(): string[][] {
     const parent = new Map<string, string>()
     const find = (a: string): string => {
@@ -415,6 +426,13 @@ export class Board {
     const union = (a: string, b: string) => {
       for (const x of [a, b]) if (!parent.has(x)) parent.set(x, x)
       parent.set(find(a), find(b))
+    }
+    for (const [id, p] of this.cells) {
+      for (let k = 0; k < 6; k++) {
+        const n = neighbor(p.cell, k)
+        const other = this.get(n)
+        if (other && joinsBarrio(p, other, k)) union(`${id}|c`, `${key(n.q, n.r)}|c`)
+      }
     }
     for (const [id, p] of this.cells) {
       for (let k = 0; k < 6; k++) {
@@ -550,4 +568,40 @@ export function offer(board: Board, draw: () => TileDef, n = 3): TileDef[] {
     if (tile) hand.push(tile)
   }
   return hand
+}
+
+/**
+ * A player that plays on its own, for showing how a map comes together: it continues what is
+ * there (matching edges, closing in cells), and among the best of those takes what moves the
+ * goals forward or earns tiles. Returns null when nothing in the hand fits.
+ */
+export function bestMove(board: Board, hand: TileDef[], goals: MapGoal[], rng: Rng): { slot: number; rot: number; cell: Axial } | null {
+  type Cand = { slot: number; rot: number; cell: Axial; score: number }
+  const cands: Cand[] = []
+  hand.forEach((t, slot) => {
+    for (const cell of board.open()) {
+      for (let rot = 0; rot < 6; rot++) {
+        const f = board.fit(t, rot, cell)
+        if (!f.valid) continue
+        const m = f.edges.filter((e) => e === 'match').length
+        cands.push({ slot, rot, cell, score: m * 2 + (f.perfect ? 2 : 0) + rng() })
+      }
+    }
+  })
+  if (!cands.length) return null
+  cands.sort((a, b) => b.score - a.score)
+  const before = goals.map((g) => Math.min(board.progress(g), g.n) / g.n)
+  let best = cands[0]
+  let bestTotal = -Infinity
+  for (const c of cands.slice(0, 16)) {
+    const b = board.clone()
+    const out = b.place(hand[c.slot], c.rot, c.cell)
+    const gain = goals.reduce((n, g, i) => n + Math.min(b.progress(g), g.n) / g.n - before[i], 0)
+    const total = c.score + gain * 20 + out.tiles * 2
+    if (total > bestTotal) {
+      bestTotal = total
+      best = c
+    }
+  }
+  return { slot: best.slot, rot: best.rot, cell: best.cell }
 }

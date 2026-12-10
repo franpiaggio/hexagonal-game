@@ -12,8 +12,8 @@ import { createRng, type Rng } from '../../src/shared/random.ts'
 import { BRIDGE, MIRADOR, ROCKS } from './flora.ts'
 import type { Kit, KitTree } from './kit.ts'
 import { createFloraMaterial, createGroundMaterial, createSoilMaterial, createWaterMaterial } from './materials.ts'
-import type { Placed } from './rules.ts'
-import { APOTHEM, R, WATER_LEVEL, buildTile, dirOf, fieldOf, sampleAt, sampleOwn, toBoard, type Field } from './terrain.ts'
+import { edgeOf, joinsBarrio, type Placed } from './rules.ts'
+import { APOTHEM, R, WATER_LEVEL, buildTile, dirOf, fieldOf, sampleAt, sampleOwn, toBoard, withStreets, type Field } from './terrain.ts'
 import type { House } from './village.ts'
 
 export const materials = {
@@ -157,23 +157,35 @@ function props(p: Placed, own: Field, fields: Field[], state: TileState, kit: Ki
     }
   }
 
-  // Village: houses around the plaza, more with each level.
+  // Village: houses along its roads and streets and round the plaza, fronts to the way. More
+  // with each level; a pueblo in a barrio lines its streets towards the neighbours.
   if (p.def.center === 'pueblo') {
     const n = HOUSES_BY_LEVEL[state.level] ?? 6
-    let placed = 0
-    for (let tries = 0; placed < n && tries < 80; tries++) {
-      const a = rng() * Math.PI * 2
-      const d = 0.62 + rng() * 0.55
+    const way = (lx: number, lz: number) => {
+      const [x, z] = toBoard(own, lx, lz)
+      const s = sampleOwn(own, x, z)
+      return Math.min(s.road, s.plaza)
+    }
+    const spots: { lx: number; lz: number; yaw: number }[] = []
+    for (let tries = 0; spots.length < n && tries < 160; tries++) {
+      const lx = (rng() * 2 - 1) * R * 0.9
+      const lz = (rng() * 2 - 1) * R * 0.9
       const house = houses[Math.floor(rng() * houses.length)]
-      const facing = (rng() - 0.5) * 0.5
-      const lx = Math.cos(a) * d
-      const lz = Math.sin(a) * d
+      const facing = (rng() - 0.5) * 0.25
       if (!insideHex(lx, lz, house.radius + 0.08)) continue
+      // Just off the way: close enough to front it, clear of it and of the other houses.
+      const d = way(lx, lz)
+      if (d < house.radius * 0.9 || d > house.radius + 0.28) continue
+      if (spots.some((o) => Math.hypot(o.lx - lx, o.lz - lz) < house.radius * 2.1)) continue
       const s = spot(lx, lz)
-      if (!clear(s.own, house.radius * 0.8) || s.own.mountain > 0.15) continue
-      // Face the plaza, give or take.
-      set.add(house.geometry, materials.props, s.x, s.y, s.z, Math.atan2(lx, lz) + Math.PI + facing + turn, 1)
-      placed++
+      if (s.own.water < 0.1 + house.radius || s.own.mountain > 0.15) continue
+      const h = 0.05
+      const gx = way(lx + h, lz) - way(lx - h, lz)
+      const gz = way(lx, lz + h) - way(lx, lz - h)
+      // The house front (+z in the model) turns down the slope of the distance: towards the way.
+      const yaw = Math.atan2(-gx, -gz) + facing
+      spots.push({ lx, lz, yaw })
+      set.add(house.geometry, materials.props, s.x, s.y, s.z, yaw + turn, 1)
     }
   }
 
@@ -213,8 +225,13 @@ export class World {
 
   /** Add a tile, and rebuild its neighbours so their rims blend with it. Returns the new tile's view. */
   add(p: Placed, stateOf: (p: Placed) => TileState): TileView {
-    this.fields.set(key(p.cell.q, p.cell.r), fieldOf(p))
     const cells = [p.cell, ...[0, 1, 2, 3, 4, 5].map((k) => neighbor(p.cell, k))]
+    this.fields.set(key(p.cell.q, p.cell.r), this.fieldFor(p, p))
+    // A pueblo next door gets a street to this one.
+    for (const c of cells.slice(1)) {
+      const old = this.views.get(key(c.q, c.r))
+      if (old) this.fields.set(key(c.q, c.r), this.fieldFor(old.placed, p))
+    }
     let made: TileView | undefined
     for (const c of cells) {
       const old = this.views.get(key(c.q, c.r))
@@ -246,9 +263,24 @@ export class World {
     this.group.add(v.group)
   }
 
+  /** A tile's field, with a street to every pueblo it makes a barrio with (`extra` is not on the board yet). */
+  private fieldFor(p: Placed, extra: Placed): Field {
+    const base = fieldOf(p)
+    if (p.def.center !== 'pueblo') return base
+    const streets: number[] = []
+    for (let k = 0; k < 6; k++) {
+      const c = neighbor(p.cell, k)
+      const id = key(c.q, c.r)
+      const other = id === key(extra.cell.q, extra.cell.r) ? extra : this.views.get(id)?.placed
+      // A road already on that edge is the street.
+      if (other && joinsBarrio(p, other, k) && edgeOf(p.def, p.rot, k) !== 'camino') streets.push(k)
+    }
+    return withStreets(base, streets)
+  }
+
   /** The placed tile at `cell` and its neighbours' fields. */
   private around(p: Placed): Field[] {
-    const own = fieldOf(p)
+    const own = this.fields.get(key(p.cell.q, p.cell.r)) ?? fieldOf(p)
     const out = [own]
     for (let k = 0; k < 6; k++) {
       const n = neighbor(p.cell, k)

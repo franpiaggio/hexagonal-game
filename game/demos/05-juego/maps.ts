@@ -33,14 +33,14 @@ export const MAPS: MapDef[] = [
     ],
     kinds: {
       pradera: 6, bosque: 4, linde: 4, soto: 3, orilla: 4, costa: 3, ribera: 4, lago1: 2, rio: 4, recodo: 3,
-      galeria: 2, desembocadura: 2, naciente: 2, pie: 2, cumbre: 1, camino: 2, curva: 2, pueblo: 1,
+      galeria: 2, desembocadura: 2, naciente: 2, pie: 2, cumbre: 1, camino: 2, curva: 2, pueblo: 2,
     },
   },
   {
     id: 'mapa-2',
     name: 'Mapa 2',
     mood: 'otono',
-    turns: 24,
+    turns: 20,
     start: [
       { kind: 'monte', q: -1, r: 2 },
       { kind: 'monte', q: 0, r: 2 },
@@ -56,14 +56,14 @@ export const MAPS: MapDef[] = [
     ],
     kinds: {
       pradera: 5, bosque: 5, linde: 4, soto: 3, pie: 4, faldeo: 4, cumbre: 2, costa: 2, orilla: 2, lago1: 2,
-      rio: 3, recodo: 3, galeria: 2, desembocadura: 2, naciente: 3, camino: 4, curva: 4, senda: 2, puente: 2,
+      rio: 3, recodo: 3, galeria: 2, desembocadura: 2, naciente: 3, camino: 4, curva: 4, senda: 2, puente: 2, pueblo: 1,
     },
   },
   {
     id: 'mapa-3',
     name: 'Mapa 3',
     mood: 'atardecer',
-    turns: 24,
+    turns: 20,
     start: [
       { kind: 'monte', q: 0, r: 1 },
       { kind: 'monte', q: 1, r: 1 },
@@ -79,7 +79,7 @@ export const MAPS: MapDef[] = [
     ],
     kinds: {
       pradera: 5, bosque: 5, linde: 3, soto: 3, pie: 4, faldeo: 4, cumbre: 3, monte: 1, costa: 2, orilla: 2, lago1: 1,
-      rio: 2, recodo: 2, desembocadura: 1, naciente: 2, camino: 4, curva: 4, senda: 2, puente: 1,
+      rio: 2, recodo: 2, desembocadura: 1, naciente: 2, camino: 4, curva: 4, senda: 2, puente: 1, pueblo: 1,
     },
   },
 ]

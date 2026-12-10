@@ -33,11 +33,15 @@ pnpm test:juego     # reglas
 
 **Ríos.** Un río nace en una ficha de naciente y tiene que llegar a un lago sin dejar extremos abiertos. Al cerrarse el recorrido: +2 fichas.
 
-**Pueblos.** Cada pueblo pide algo con un ícono sobre el mapa: agua cerca, leña (dos fichas de bosque vecinas), pasto (tres bordes de pradera mirándolo) o un camino a otro pueblo o mirador. Cuando lo consigue crece un nivel (aparecen casas), da +2 fichas y pide otra cosa. Llega a nivel 3.
+**Pueblos.** Cada pueblo pide algo con un ícono sobre el mapa: agua cerca, leña (dos fichas de bosque vecinas), pasto (tres bordes de pradera mirándolo) o un camino a otro pueblo o mirador. Cuando lo consigue crece un nivel (aparecen casas), da +2 fichas y pide otra cosa. Llega a nivel 3. Las casas se paran al costado de los caminos y alrededor de la plaza, de frente a la calle.
+
+**Barrios.** Dos pueblos pegados forman un barrio: una calle une sus plazas por el borde que comparten (si es tierra o camino; el agua los separa). Cuentan como unidos por camino, para el pedido de camino de cada pueblo y para los objetivos de unir pueblos.
 
 **Bosques.** Las fichas de bosque se unen cuando dos bordes de bosque quedan enfrentados, y el bosque sigue de una ficha a la otra. Cada vez que un bosque suma cuatro fichas más: +1 ficha.
 
 **Caminos.** Unir pueblos y miradores: cada destino que queda unido a otro da +1 ficha. Donde un camino cruza un río hay una ficha de puente.
+
+**Automático.** La cuarta opción del menú juega sola, mapa tras mapa, para mostrar cómo se arma uno: elige la ficha que sigue lo que hay (más bordes que coinciden) y, entre las mejores, la que avanza los objetivos o gana fichas. Mientras juega no se puede tocar la mano; la vista sí se mueve.
 
 **Mapas.** Cada mapa trae fichas iniciales, su mezcla de fichas, la cantidad de turnos y tres objetivos. La mezcla y los turnos están medidos con una simulación de partidas: jugando hacia los objetivos se consiguen dos o tres estrellas, y jugando al azar, menos de una en promedio. Cada objetivo cumplido es una estrella; la mejor marca se guarda en el navegador.
 

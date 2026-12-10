@@ -238,6 +238,17 @@ export function fieldOf(p: Placed): Field {
   return { shapes, cx, cz, rot: p.rot }
 }
 
+/**
+ * A pueblo with streets to its neighbours in a barrio: a lane from the plaza to each of those
+ * board edges, joining the neighbour's lane at the middle of the shared edge.
+ */
+export function withStreets(f: Field, edges: number[]): Field {
+  if (!edges.length) return f
+  const [cx, cz] = f.shapes.center
+  const lanes = edges.map((k) => curveBetween(cx, cz, (((k - f.rot) % 6) + 6) % 6, null, [0, 0], 0.11, 0.18))
+  return { ...f, shapes: { ...f.shapes, roads: [...f.shapes.roads, ...lanes] } }
+}
+
 /** Board point to the tile's own frame. */
 export function toLocal(f: Field, x: number, z: number): [number, number] {
   const a = (-f.rot * Math.PI) / 3

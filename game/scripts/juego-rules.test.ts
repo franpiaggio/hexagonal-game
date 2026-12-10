@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRng } from '../src/shared/random.ts'
-import { Board, CATALOG, compatible, edgeOf, makeDraw, offer, tileOf, type Kind } from '../demos/05-juego/rules.ts'
+import { Board, CATALOG, bestMove, compatible, edgeOf, makeDraw, offer, tileOf, type Kind } from '../demos/05-juego/rules.ts'
 import { key, neighbor } from '../src/shared/hex.ts'
 import { MAPS } from '../demos/05-juego/maps.ts'
 
@@ -137,6 +137,35 @@ test('un hueco rodeado de lago siempre tiene una ficha que lo llena', () => {
   assert.ok(!(Object.keys(map.kinds) as Kind[]).some((k) => board.closesAt(tileOf(k, 9000), [hole])))
   const hand = offer(board, makeDraw(createRng(2), map.kinds))
   assert.ok(board.closesAt(hand[1], [hole]), `${hand[1].kind} no llena el hueco`)
+})
+
+test('dos pueblos pegados forman un barrio y quedan unidos', () => {
+  const board = new Board(createRng(3))
+  board.put(tileOf('pueblo', 0), 0, { q: 0, r: 0 })
+  board.settle()
+  // Roads on edge 3 of the first and edge 0 of the second, both away: meadow faces meadow.
+  const cell = neighbor({ q: 0, r: 0 }, 0)
+  assert.ok(board.fit(tileOf('pueblo', 1), 3, cell).valid)
+  board.place(tileOf('pueblo', 1), 3, cell)
+  assert.equal(board.linked.size, 2)
+})
+
+test('el automático juega una partida entera sin trabarse', () => {
+  const map = MAPS[0]
+  const board = setup(map)
+  const draw = makeDraw(createRng(9), map.kinds)
+  const rng = createRng(10)
+  let turns = map.turns
+  let placed = 0
+  while (turns > 0 && placed < 80) {
+    const hand = offer(board, draw)
+    const move = bestMove(board, hand, map.goals, rng)
+    if (!move) break
+    assert.ok(board.fit(hand[move.slot], move.rot, move.cell).valid)
+    turns += board.place(hand[move.slot], move.rot, move.cell).tiles - 1
+    placed++
+  }
+  assert.ok(placed >= map.turns)
 })
 
 test('los pueblos crecen hasta nivel 3 cuando reciben lo que piden', () => {
