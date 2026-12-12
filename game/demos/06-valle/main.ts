@@ -11,6 +11,8 @@ import { fondo } from './fondo.ts'
 import { icon, type Icon } from './iconos.ts'
 import { Vista, idOf } from './vista.ts'
 import { Gestos, type Point } from './gestos.ts'
+import { dragTiles } from './arrastre.ts'
+import { Brisa } from './brisa.ts'
 import { Sonido } from './sonido.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -72,6 +74,8 @@ let cursor: Axial | null = null
 let rot = 0
 let flash = 0
 const fingers = new Gestos()
+let carry: ReturnType<typeof dragTiles>
+let breeze: Brisa
 let slots: number[] = []
 const isLandscapePhone = () => innerHeight <= 600 && innerWidth > innerHeight
 
@@ -101,6 +105,7 @@ let readyToPlace = false
 let centreHint = false
 function updateView() {
   if (!view) return
+  breeze?.sync(view)
   const inFrame = view.onScreen(...limits, cursor)
   const guide = !inFrame
   if (centreHint !== guide) {
@@ -120,9 +125,13 @@ function bubble() {
   const w = el.offsetWidth
   const x = Math.min(innerWidth - w - 6, Math.max(6, p.x - w / 2))
   const above = p.y - Math.max(41, view.radius * 1.32) - el.offsetHeight
-  const y = above < limits[0] ? p.y + view.radius * 1.12 : above
+  // Prefer the free side of the map so the point total doesn't cover the
+  // village or river that the player is trying to connect.
+  const lower = p.y + Math.max(34, view.radius * 1.07)
+  const mid = (limits[0] + innerHeight - limits[1]) * 0.5
+  const y = (p.y >= mid && lower + el.offsetHeight <= innerHeight - limits[1]) || above < limits[0] ? lower : above
   el.style.transform = 'translate(' + x + 'px,' + Math.max(5, y) + 'px)'
-  el.style.visibility = p.x < 0 || p.x > innerWidth || p.y < 0 || p.y > innerHeight - limits[1] ? 'hidden' : 'visible'
+  el.style.visibility = p.x < 0 || p.x > innerWidth || p.y < limits[0] || p.y > innerHeight - limits[1] ? 'hidden' : 'visible'
 }
 
 // Keep the physical slots still when the logical queue rotates. A new draw
@@ -137,13 +146,16 @@ function fillHand() {
   for (const id of slots) {
     const b = document.createElement('button')
     b.className = 'piece'
+    b.dataset.piece = String(id)
     const i = game.queue.findIndex((d) => d.id === id)
     const def = game.queue[i]
     b.title = names[def.kind]
     b.setAttribute('aria-label', b.title)
     b.setAttribute('aria-pressed', String(i === 0))
     b.innerHTML = '<canvas aria-hidden="true"></canvas>'
-    b.onclick = () => choose(id)
+    b.onclick = (e) => {
+      if (e.detail === 0) choose(id)
+    }
     hand.append(b)
     view.card(def, i === 0 ? rot : 0, b.querySelector('canvas')!)
   }
@@ -170,7 +182,6 @@ function renderGoals() {
 function hud() {
   $('score').textContent = fmt(game.score)
   $('stack').textContent = String(game.remaining)
-  button('undo').disabled = !game.canUndo
   $('dock').hidden = false
   renderGoals()
 }
@@ -192,7 +203,9 @@ function start() {
   layout()
   view.home(...limits)
   updateView()
-  $('loading').hidden = true
+  requestAnimationFrame(() => {
+    $('loading').hidden = true
+  })
   if (game.ended) finish()
 }
 
@@ -200,6 +213,7 @@ function clearSelection() {
   cursor = null
   rot = 0
   $('bubble').hidden = true
+  button('undo').disabled = !game.canUndo
   $('actions').hidden = true
   $('goals').hidden = false
   view.aim(null)
@@ -218,7 +232,7 @@ function choose(id: number) {
   view.optionsFor(game.queue[0])
   fillHand()
   if (prev) {
-    const choice = view.pick(view.point(prev))
+    const choice = view.option(prev)
     if (choice && choice.count >= 0) {
       select(prev, choice.rot)
       return
@@ -232,6 +246,8 @@ function select(cell: Axial, r: number) {
   cursor = cell
   rot = mod6(r)
   view.aim(cell, game.queue[0], rot, preview)
+  button('undo').disabled = true
+  button('rotate').disabled = (view.option(cell)?.rotations.length ?? 0) < 2
   $('actions').hidden = false
   $('goals').hidden = true
   readyToPlace = preview.valid
@@ -244,8 +260,10 @@ function select(cell: Axial, r: number) {
 }
 function spin(d = -1) {
   if (!cursor || fingers.active || view.rotating) return
+  const turns = view.option(cursor)?.rotations
+  if (!turns || turns.length < 2) return
   sound.play('rotate')
-  select(cursor, mod6(rot + d))
+  select(cursor, turns[(turns.indexOf(rot) + d + turns.length) % turns.length])
 }
 
 function commit() {
@@ -261,6 +279,7 @@ function commit() {
   cursor = null
   rot = 0
   sound.play('place')
+  breeze.reward(view.point(cell), !!prize.tiles || prize.perfect)
   if (prize.tiles || prize.goals.length) sound.play('reward')
   view.setBoard(game.board, cell)
   view.optionsFor(game.queue[0])
@@ -282,7 +301,7 @@ function commit() {
   }
 }
 function undo() {
-  if (!view.rotating && !fingers.active && game.undo()) {
+  if (!cursor && !view.rotating && !fingers.active && game.undo()) {
     save()
     sound.play('undo')
     view.setBoard(game.board)
@@ -366,12 +385,12 @@ function help() {
   dialog(
     'Cómo jugar',
     `
-    <p>${icon('plus')} Elegí una ficha y tocá un +.</p>
-    <p>${icon('turn')} Girala para unir los bordes.</p>
+    <p>${icon('plus')} Arrastrá una ficha o tocá un +.</p>
+    <p>${icon('turn')} El dorado sugiere dónde encaja. El giro salta posiciones imposibles.</p>
     <p>${icon('check')} Confirmá para colocarla.</p>
     <details><summary>Encargos y premios</summary>
     <p>Tocá un encargo para verlo en el mapa. Uní bosques y pueblos, y llevá ríos desde su naciente hasta un lago.</p>
-    <p>Verde suma 10 puntos. Naranja se permite. Rojo bloquea. Un encaje perfecto con cuatro o más vecinos o un anillo completo te dan una ficha extra.</p></details>
+    <p>Verde suma 10 puntos. Naranja se permite. Un encaje perfecto con cuatro o más vecinos o un anillo completo te dan una ficha extra.</p></details>
     <details><summary>Controles</summary><p>Arrastrá para moverte. Separá dos dedos para acercarte. Usá el botón de encuadre para ver todo el valle.</p>
     <p>Con teclado, 1–3 para elegir, Q y E para girar, Enter para colocar y Z para deshacer.</p></details>
     <details><summary>Tipografías</summary><pre id="licenses"></pre></details>`,
@@ -429,6 +448,7 @@ function menu() {
 }
 let backdropTimer = 0
 function resize() {
+  carry?.cancel()
   fingers.cancel()
   canvas.classList.remove('drag')
   layout()
@@ -462,6 +482,26 @@ function tap(point: Point) {
 
 function gestures() {
   const pos = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY })
+  let previous: { id: number; cell: Axial | null; rot: number }
+  carry = dragTiles($('hand'), $<HTMLCanvasElement>('held'), view, {
+    canStart: () => !game.ended && !view.rotating && !fingers.active && !sheet.open,
+    choose,
+    limits: () => limits,
+    take: (id) => {
+      previous = { id: game.queue[0].id, cell: cursor, rot }
+      if (cursor) clearSelection()
+      choose(id)
+      return game.queue[0]
+    },
+    cancel: () => {
+      choose(previous.id)
+      if (previous.cell) select(previous.cell, previous.rot)
+    },
+    offer: (site) => {
+      sound.play('tap')
+      select(site.cell, site.rot)
+    },
+  })
   let pending = false
   function flush() {
     pending = false
@@ -471,11 +511,27 @@ function gestures() {
       view.transform(step.from, step.to, step.factor)
     }
   }
+  view.onIdle = (now) => breeze.paint(now)
   view.beforeFrame = () => {
     if (pending) flush()
+    carry.flush()
   }
+  // Capture a second finger that lands over a control as part of the pinch.
+  // Neither lifting order should trigger that control.
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType !== 'touch' || !fingers.active || e.target === canvas) return
+      e.preventDefault()
+      e.stopPropagation()
+      canvas.setPointerCapture(e.pointerId)
+      if (pending) flush()
+      fingers.down(e.pointerId, pos(e), true)
+    },
+    true,
+  )
   canvas.onpointerdown = (e) => {
-    if (e.button !== 0 || sheet.open || view.rotating) return
+    if (e.button !== 0 || sheet.open || view.rotating || carry.active) return
     canvas.setPointerCapture(e.pointerId)
     if (pending) flush()
     fingers.down(e.pointerId, pos(e), e.pointerType !== 'mouse')
@@ -508,7 +564,7 @@ function gestures() {
     'wheel',
     (e) => {
       e.preventDefault()
-      if (fingers.active || sheet.open) return
+      if (fingers.active || carry.active || sheet.open) return
       const delta = e.deltaY * (e.deltaMode === 1 ? 15 : e.deltaMode === 2 ? innerHeight : 1)
       view.zoom(Math.exp(Math.min(0.18, Math.max(-0.18, -delta * 0.00135))), { x: e.clientX, y: e.clientY })
     },
@@ -519,6 +575,10 @@ function gestures() {
     canvas.classList.remove('drag')
   })
   addEventListener('keydown', (e) => {
+    if (carry.active) {
+      if (e.key === 'Escape') carry.cancel()
+      return
+    }
     if (sheet.open || e.altKey || e.metaKey || e.ctrlKey || fingers.active) return
     const k = e.key.toLowerCase()
     if (k === 'enter' && cursor && !e.repeat) {
@@ -538,6 +598,7 @@ function boot() {
     if (e.ariaLabel) e.title = e.ariaLabel
   })
   try {
+    breeze = new Brisa($<HTMLCanvasElement>('air'))
     view = new Vista(canvas, updateView)
     start()
   } catch (e) {
@@ -579,7 +640,7 @@ function boot() {
   document.addEventListener(
     'click',
     (e) => {
-      if (fingers.active) {
+      if (fingers.active || carry.active) {
         e.preventDefault()
         e.stopImmediatePropagation()
       }

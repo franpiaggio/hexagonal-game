@@ -3,7 +3,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { createRng } from '../../src/shared/random.ts'
 import type { Placed } from '../05-juego/rules.ts'
-import { type Field, sampleAt, sampleOwn, toBoard, WATER_LEVEL } from '../05-juego/terrain.ts'
+import { type Field, APOTHEM, sampleAt, sampleOwn, toBoard, WATER_LEVEL } from '../05-juego/terrain.ts'
 
 type Point = [number, number, number]
 const turn = Math.PI / 3
@@ -21,6 +21,7 @@ const colors = new Map<number, Color>()
 class Buildings {
   private readonly positions: number[] = []
   private readonly shades: number[] = []
+  private readonly chimneys: Point[] = []
   private x = 0
   private y = 0
   private z = 0
@@ -35,6 +36,11 @@ class Buildings {
     this.cos = Math.cos(angle) * size
     this.sin = Math.sin(angle) * size
     this.size = size
+  }
+
+  chimney(x: number, y: number, z: number) {
+    if (this.chimneys.length === 2) return
+    this.chimneys.push([this.x + x * this.cos + z * this.sin, this.y + y * this.size, this.z + z * this.cos - x * this.sin])
   }
 
   face(tint: number, a: Point, b: Point, c: Point, d?: Point) {
@@ -77,6 +83,8 @@ class Buildings {
     const g = new BufferGeometry()
     g.setAttribute('position', new Float32BufferAttribute(this.positions, 3))
     g.setAttribute('color', new Float32BufferAttribute(this.shades, 3))
+    // Board coordinates, before the landscape recentres and batches the geometry.
+    g.userData.chimneys = this.chimneys
     g.computeVertexNormals()
     return g
   }
@@ -149,6 +157,7 @@ function house(b: Buildings, wall: number, roof: number, h: number, chapel: bool
     b.box(stone, 0.149, tip - 0.09, -0.208, 0.123, 0.5, 0.127)
     b.box(0xb29f84, 0.149, tip + 0.05, -0.208, 0.13, 0.058, 0.133)
     b.box(beam, 0.149, tip + 0.176, -0.208, 0.162, 0.043, 0.168)
+    b.chimney(0.149, tip + 0.198, -0.208)
     b.box(roof, 0, 0.281, 0.38, 0.205, 0.035, 0.123)
   }
 }
@@ -163,8 +172,10 @@ function village(b: Buildings, p: Placed, own: Field, fields: Field[], level: nu
   const lots = lakes === 2 ? [121, 169, 216, 294] : lakes === 1 ? [56, 108, 160, 213, 264] : [30, 90, 150, 210, 270, 330]
   const built: [number, number, number][] = []
   // Neighbouring settlements can add streets to a coastal village. A
-  // second pass fills the narrower spaces between those lanes.
+  // second pass fills the narrower spaces between those lanes. Save the
+  // first lot for a cabin if there might be space for just one building.
   const extra = lakes && own.shapes.roads.length > 1 ? [150, 210, 270] : []
+  const chapelLot = extra.length ? 1 : 0
   for (const degrees of [...rng.shuffle(lots), ...extra]) {
     if (built.length >= count) break
     const radius = 1.03 + rng() * 0.175
@@ -176,11 +187,11 @@ function village(b: Buildings, p: Placed, own: Field, fields: Field[], level: nu
       const spacing = Math.min(...built.map(([ox, oz, size]) => Math.hypot(ox - x, oz - z) / 0.49 - size))
       const scale = Math.min(spacing, s.road * 2.16, s.water * 2.1, s.plaza * 2.2)
       if (scale < 0.73) continue
-      const chapel = !built.length && (p.def.kind === 'cruce' || level >= 2)
+      const chapel = built.length === chapelLot && (p.def.kind === 'cruce' || level >= 2)
       const size = Math.min(0.94 + rng() * 0.11, scale)
       b.at(x, sampleAt(fields, x, z).h, z, own.rot * turn + a - Math.PI / 2 + (rng() - 0.5) * 0.3, size)
       const wall = rng.pick(walls),
-        roof = roofs[rng.int(0, built.length === 0 ? 1 : 4)]
+        roof = roofs[rng.int(0, built.length === 0 || chapel ? 1 : 4)]
       house(b, chapel ? white : wall, roof, 0.39 + rng() * 0.114, chapel)
       if (r < 1.17 && s.water > 0.7 && s.road > 0.55) {
         for (const post of [-0.34, 0, 0.34]) b.box(wood, post, 0.067, -0.508, 0.03, 0.212, 0.03)
@@ -190,7 +201,106 @@ function village(b: Buildings, p: Placed, own: Field, fields: Field[], level: nu
       break
     }
   }
+  grove(b, p, own, fields, built)
   if (lakes) harbor(b, p, own, fields)
+  if (p.def.kind === 'cruce' && p.def.id < 0) {
+    const [x, z] = toBoard(own, -0.21, -0.33)
+    b.at(x, sampleAt(fields, x, z).h, z, own.rot * turn)
+    flag(b)
+  }
+}
+
+// Los cipreses y las lengas siguen los huecos que dejan los patios, no los
+// bordes de bosque. Pertenecen a la aldea incluso al girar la ficha.
+function grove(b: Buildings, p: Placed, own: Field, fields: Field[], lots: Point[]) {
+  const rng = createRng(7757 + p.def.id * 173)
+  const planted: Point[] = []
+  const warm = [
+    [0xbd4527, 0xf0762f, 0xffad3c],
+    [0xc57623, 0xf3aa35, 0xffcd53],
+    [0xa33529, 0xdb4726, 0xed7130],
+  ]
+  const green = [
+    [0x164839, 0x206547, 0x368251],
+    [0x1d5848, 0x34745a, 0x589154],
+    [0x235844, 0x3f7444, 0x719541],
+  ]
+  // Light, faceted crowns. Trees in the same small copse share a palette.
+  function plant(lx: number, lz: number, h: number, deciduous: boolean, palette: number[]) {
+    const radius = h * (deciduous ? 0.29 : 0.22)
+    if (Math.max(Math.abs(lx), Math.abs(lx) * 0.5 + Math.abs(lz) * 0.8660254) > APOTHEM - radius * 0.72) return
+    const [x, z] = toBoard(own, lx, lz)
+    if (lots.some(([ox, oz, size]) => Math.hypot(ox - x, oz - z) < 0.465 * size + radius * 0.84)) return
+    if (planted.some(([ox, oz, r]) => Math.hypot(ox - x, oz - z) < (r + radius) * 0.8)) return
+    const s = sampleOwn(own, x, z)
+    if (s.road < radius * 0.68 || s.water < radius * 0.83 || s.plaza < radius * 0.75) return
+    const y = sampleAt(fields, x, z).h
+    if (y < WATER_LEVEL + 0.026 || y > 0.3) return
+    planted.push([x, z, radius])
+    b.at(x, y, z, own.rot * turn + rng() * 2 * Math.PI, h)
+    b.box(beam, 0, 0.17, 0, 0.063, 0.46, 0.063)
+    function rim(i: number, r: number, height: number): Point {
+      const a = i * turn
+      return [Math.cos(a) * r, height + 0.012 * Math.sin(a * 3.5), Math.sin(a) * r]
+    }
+    for (let i = 0; i < 6; i++) {
+      if (deciduous) {
+        const a = rim(i, 0.29, 0.55),
+          d = rim(i + 1, 0.29, 0.55)
+        const e = rim(i, 0.205, 0.825),
+          f = rim(i + 1, 0.205, 0.825)
+        b.face(palette[0], a, d, [0, 0.202, 0])
+        b.face(palette[1], a, e, f, d)
+        b.face(palette[2], e, [0.055, 1.01, 0], f)
+      } else {
+        for (let k = 0; k < 3; k++) {
+          const r = 0.22 - 0.033 * k,
+            y = 0.16 + k * 0.175
+          b.face(palette[k], rim(i, r, y), [0.03, y + 0.49, 0], rim(i + 1, r, y))
+        }
+      }
+    }
+    return true
+  }
+  for (let i = 0; i < 110 && planted.length < 15; i++) {
+    const a = i * 2.39996323 + rng() * 0.41
+    const r = i % 3 === 0 ? 0.72 + 0.6 * rng() : 1.36 + 0.27 * rng()
+    const x = Math.cos(a) * r,
+      z = Math.sin(a) * r
+    const autumn = rng() < 0.39
+    const h = (0.76 + 0.46 * rng()) * (autumn ? 0.77 : 1)
+    const palette = rng.pick(autumn ? warm : green)
+    if (!plant(x, z, h, autumn, palette)) continue
+    for (let j = 0; j < 4; j++) {
+      const angle = a + j * 1.57
+      plant(x + Math.cos(angle) * 0.37, z + Math.sin(angle) * 0.37, h * (0.56 + 0.26 * rng()), autumn, palette)
+    }
+  }
+}
+
+function flag(b: Buildings) {
+  b.box(stone, 0, 0.038, 0, 0.173, 0.125, 0.173)
+  b.box(white, 0, 0.83, 0, 0.032, 1.57, 0.032)
+  b.box(0xffca47, 0, 1.626, 0, 0.055, 0.056, 0.055)
+  const bands = [0x48bafa, 0xfffef0, 0x48bafa]
+  const cloth = (i: number, j: number): Point => [
+    0.185 * i,
+    1.586 - 0.146 * j - 0.014 * i,
+    i === 0 ? 0 : 0.105 * Math.sin(i * 1.54) + 0.065 * j,
+  ]
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 3; j++) {
+      b.face(bands[j], cloth(i, j), cloth(i + 1, j), cloth(i + 1, j + 1), cloth(i, j + 1))
+    }
+  for (const side of [-1, 1]) {
+    const center: Point = [0.37, 1.339, 0.104 + side * 0.014]
+    const edge = (i: number): Point => [
+      center[0] + 0.056 * Math.cos(i * turn),
+      center[1] + 0.058 * Math.sin(i * turn),
+      center[2] - 0.03 * Math.cos(i * turn) - 0.026 * Math.sin(i * turn),
+    ]
+    for (let i = 0; i < 6; i++) b.face(0xffaf22, center, edge(i), edge(i + 1))
+  }
 }
 
 // A small roofed landing on the sheltered side of the longer piers.
@@ -238,6 +348,53 @@ function harbor(b: Buildings, p: Placed, own: Field, fields: Field[]) {
     b.face(white, [s * 0.021, 0.128, 0], [s * 0.24, 0.128, 0], [s * 0.021, 0.565 - s * 0.035, 0])
   }
   b.face(0xeb381e, [0, 0.58, 0], [0, 0.654, 0], [-0.147, 0.62, 0])
+}
+
+// Un velero de crucero en el lago central. El foque y la mayor tienen
+// curvatura y puntas desiguales para que se lean desde ambas orillas.
+function sailboat(b: Buildings) {
+  const keel = 0x24475a
+  const deck = 0xffda9c
+  const stations = [
+    [-0.72, 0.154],
+    [-0.42, 0.245],
+    [0.14, 0.253],
+    [0.52, 0.164],
+    [0.845, 0],
+  ]
+  for (let i = 0; i < stations.length - 1; i++) {
+    const [x0, z0] = stations[i],
+      [x1, z1] = stations[i + 1]
+    for (const sign of [-1, 1]) {
+      const a: Point = [x0, 0.169, z0 * sign],
+        d: Point = [x1, 0.169, z1 * sign]
+      const c: Point = [x0, 0.122, z0 * sign],
+        e: Point = [x1, 0.122, z1 * sign]
+      b.face(white, a, d, e, c)
+      b.face(keel, c, e, [x1, -0.038, z1 * 0.71 * sign], [x0, -0.038, z0 * 0.71 * sign])
+      b.face(deck, [x0, 0.169, 0], a, d, z1 ? [x1, 0.169, 0] : undefined)
+    }
+  }
+  b.box(keel, -0.72, 0.065, 0, 0.023, 0.199, 0.302)
+  b.box(wood, -0.168, 0.232, 0, 0.404, 0.124, 0.293)
+  b.box(white, -0.168, 0.303, 0, 0.426, 0.031, 0.321)
+  b.box(beam, 0, 0.97, 0, 0.041, 1.72, 0.041)
+  b.box(wood, -0.35, 0.37, 0, 0.73, 0.031, 0.031)
+  for (const side of [-1, 1]) {
+    const y = side > 0 ? 0.263 : 0.403,
+      peak = side > 0 ? 1.52 : 1.698
+    const foot: Point = [0.043 * side, y, 0],
+      head: Point = [0.043 * side, peak, 0]
+    const clew: Point = [0.676 * side, y + 0.024, 0.033]
+    const belly: Point = [0.195 * side, y + 0.39, -0.154],
+      midpoint: Point = [0.347 * side, y, -0.106]
+    const tint = side > 0 ? 0xe35327 : 0xfff4dc
+    b.face(tint, foot, midpoint, belly)
+    b.face(tint, midpoint, clew, belly)
+    b.face(tint, clew, head, belly)
+    b.face(tint, head, foot, belly)
+  }
+  b.face(0xf24820, [0, 1.743, 0], [0, 1.884, 0], [-0.334, 1.79, 0.026])
 }
 
 function bridge(b: Buildings) {
@@ -289,6 +446,12 @@ function lookout(b: Buildings) {
 }
 
 export function construcciones(p: Placed, own: Field, fields: Field[], level: number): BufferGeometry | null {
+  if (p.def.kind === 'lago' && p.def.id < 0 && p.cell.q === 0 && p.cell.r === 0) {
+    const b = new Buildings()
+    b.at(own.cx + 0.26, WATER_LEVEL, own.cz + 0.19, 0.23)
+    sailboat(b)
+    return b.finish()
+  }
   if (p.def.center === 'puente' || p.def.center === 'mirador') {
     const b = new Buildings()
     b.at(own.cx, sampleAt(fields, own.cx, own.cz).ground, own.cz, (own.rot + p.def.edges.indexOf('camino')) * turn)

@@ -1,3 +1,4 @@
+import { agujas, ribera } from './cordillera.ts'
 import { createRng, fbm, valueNoise } from '../../src/shared/random.ts'
 
 // A quiet lake below the cordillera. The horizon stays still when the board
@@ -12,10 +13,10 @@ export function fondo(canvas: HTMLCanvasElement) {
   ctx.scale(d, d)
   const rng = createRng(7342)
   const tall = h >= w
-  const sky = h * (tall ? 0.224 : 0.273)
+  const sky = h * (tall ? 0.232 : 0.284)
   const u = Math.min(h * 0.00135, w * 0.0022)
   const sun = w * (tall ? 0.7 : 0.76)
-  const sy = sky * 0.557
+  const sy = sky * 0.526
   const path = (pts: number[][], color: string | CanvasGradient) => {
     ctx.beginPath()
     for (const [x, y] of pts) ctx.lineTo(x, y)
@@ -30,9 +31,9 @@ export function fondo(canvas: HTMLCanvasElement) {
   }
   ctx.fillStyle = grad(
     [
-      [0, '#85b6c2'],
-      [0.5, '#f6cdad'],
-      [0.78, '#ffdca8'],
+      [0, '#83b4c2'],
+      [0.5, '#ffba96'],
+      [0.78, '#ffce82'],
       [1, '#ffe5b6'],
     ],
     0,
@@ -72,8 +73,8 @@ export function fondo(canvas: HTMLCanvasElement) {
     }
   }
   for (let i = 0; i < 3; i++) {
-    const x = w * (0.365 + 0.04 * i),
-      y = sky * (0.45 - 0.065 * i + 0.029 * i * i),
+    const x = w * (0.458 + 0.04 * i),
+      y = sky * (0.44 - 0.065 * i + 0.029 * i * i),
       s = (6 + i) * u
     path(
       [
@@ -93,6 +94,7 @@ export function fondo(canvas: HTMLCanvasElement) {
   // Jagged massifs recede behind the closer, wooded foothills. Crests and
   // facets share the same samples, keeping the snow attached at any aspect.
   for (let layer = 0; layer < 3; layer++) {
+    if (layer === 2) agujas(ctx, w, sky)
     const step = Math.max(1, Math.floor(w / 850))
     const yAt = (x: number) => {
       const t = x / w
@@ -161,10 +163,10 @@ export function fondo(canvas: HTMLCanvasElement) {
     [
       [0, '#cfbea0'],
       [0.048, '#97b9af'],
-      [0.17, '#74a8a5'],
-      [0.39, '#659c9c'],
-      [0.8, '#588c8c'],
-      [1, '#476d72'],
+      [0.17, '#79b5b3'],
+      [0.39, '#508d92'],
+      [0.8, '#3f7179'],
+      [1, '#264c52'],
     ],
     sky,
     h,
@@ -236,16 +238,7 @@ export function fondo(canvas: HTMLCanvasElement) {
         conifer(x, y + 5 * u, (20 + rng() * 51) * u * (0.35 + shape * 0.88), tint)
       }
     }
-    for (let i = 0; i < 11; i++) {
-      const x = side * 13 * u + rng() * edge * 1.23,
-        y = h - rng() * u * 39
-      const len = (0.38 + rng() * 0.82) * 39 * u
-      ctx.fillStyle = '#6d874a'
-      ctx.fillRect(x, y - len, 1.5 * u, h - y + len)
-      for (let k = 0; k < 8; k++) {
-        oval(x + (-1) ** k * 1.4 * u, y - len + k * 3.3 * u, (1.4 + k * 0.26) * u, 2.5 * u, ['#d99755', '#bd809b', '#9884ae'][i % 3])
-      }
-    }
+    ribera(ctx, w, h, side)
     ctx.restore()
   }
   // Tile a small sample of paper grain, independent of the viewport area.

@@ -14,17 +14,17 @@ pnpm dev --host
 
 Abrí `/demos/06-valle/` en el servidor de Vite o elegí **Valle Austral** en el [índice](../../index.html). Para probarla en un celular conectado a la misma red, usá la dirección de red que muestra Vite con esa misma ruta.
 
-Para la primera jugada, elegí la ficha del medio, con un recodo de río. Tocá el `+` en la salida del río y confirmá con **✓**. Después elegí la ficha con una bahía y probala en el extremo nuevo. Al cerrar el curso hasta el lago completás la segunda etapa de Agua.
+Para la primera jugada, arrastrá la ficha del medio, con un recodo de río, hasta el `+` dorado en la salida del río. Soltala para ver el resultado y confirmá con **✓**. Después elegí la ficha con una bahía y probala en el extremo nuevo. Al cerrar el curso hasta el lago completás la segunda etapa de Agua.
 
 ## Controles
 
-En vertical, los encargos y la mano quedan abajo. En horizontal, los encargos quedan a la izquierda y la mano a la derecha. Cada ficha conserva su lugar mientras la tengas en la mano. Tocá un encargo para resaltar la zona y ver qué te falta. Si tocás un pueblo, aparece su pedido. Al tocar un bosque o un río, se marca su extensión. Desde el menú podés consultar **Cómo jugar**, silenciar los efectos o empezar otra partida.
+En vertical, los encargos y la mano quedan abajo. En horizontal, los encargos quedan a la izquierda y la mano a la derecha. Cada ficha conserva su lugar mientras la tengas en la mano. Tocá un encargo para resaltar la zona y ver qué te falta. Si tocás un pueblo, aparece su pedido. Al tocar un bosque o un río, se marca su extensión. Desde el menú podés consultar **Cómo jugar**, silenciar el ambiente y los efectos o empezar otra partida.
 
 | Acción | Celular | Escritorio |
 | --- | --- | --- |
 | Elegir ficha | Tocá una miniatura | Clic o `1`, `2`, `3` |
-| Probar una posición | Tocá una Celda con `+` | Clic en el `+` |
-| Girar la ficha 60° | Tocá la flecha circular de la vista previa | `Q` y `E` para ambos sentidos, o clic derecho |
+| Probar una posición | Arrastrá y soltá la ficha sobre el `+` o elegila y tocá el `+` | Arrastrá o hacé clic en el `+` |
+| Siguiente giro posible | Tocá la flecha circular de la vista previa | `Q` y `E` para ambos sentidos, o clic derecho |
 | Confirmar | **✓** | **✓** o `Enter` |
 | Cancelar la vista previa | Botón de la cruz | `Esc` |
 | Deshacer la última jugada | Flecha de deshacer | `Z` |
@@ -32,15 +32,17 @@ En vertical, los encargos y la mano quedan abajo. En horizontal, los encargos qu
 | Girar la cámara 60° | Menú → **Girar mapa** | Mismo menú |
 | Volver a ver todo el mapa | Botón **Ver todo el mapa** | Mismo botón o `F` |
 
+Cuando arrastrás una ficha, se levanta por encima del dedo y se acomoda al acercarla a una Celda disponible. Si la soltás lejos del borde o cancelás el gesto, recuperás la selección anterior. La partida solo avanza al confirmar.
+
 El zoom sigue el punto entre los dedos. Al mover el Mapa, cambiar de ficha, colocar o deshacer, conservás el nivel de zoom. Si la vista previa queda fuera de pantalla, volvé a ella antes de confirmar. El botón de encuadre se ilumina cuando la vista previa o todas las posiciones posibles quedan fuera de la vista.
 
 ## Cómo se juega
 
-Cada `+` indica que la ficha elegida entra en esa Celda con al menos un giro. Al tocarlo, el juego propone la orientación con más coincidencias y muestra los puntos y fichas que ganarías. Podés cambiar de posición, de giro o de ficha sin gastar un turno.
+Cada `+` indica que la ficha elegida entra en esa Celda con al menos un giro. El dorado marca hasta dos Celdas con la mayor cantidad de coincidencias. En caso de empate se prefieren los encajes sin bordes naranjas. Al elegir una Celda, el juego propone el mejor giro por coincidencias y muestra los puntos y fichas que ganarías, incluidos los premios. Los giros repetidos o incompatibles se saltean. Si solo queda una orientación, la flecha se desactiva. Podés cambiar de posición, de giro o de ficha sin gastar un turno.
 
 - **Verde** suma 10 puntos por borde coincidente. Un río también puede desembocar en un lago.
 - **Naranja** permite apoyar la ficha sin sumar por ese borde. Pradera, bosque y montaña pueden tocarse.
-- **Rojo** impide colocar la ficha. Agua y camino tienen que continuar por bordes compatibles.
+- Las Celdas sin `+` quedan fuera de la selección. El agua y el camino tienen que continuar por bordes compatibles.
 
 El agua se extiende desde otro borde de agua y los caminos desde otro camino. Una naciente puede empezar un río. Un pueblo o un mirador pueden abrir un camino. Para colocar un puente alcanza con conectar el camino o el río, siempre que todos los bordes en contacto sean compatibles.
 
@@ -84,12 +86,14 @@ La demo reutiliza el [tablero y las reglas de la 05](../05-juego/rules.ts) y la 
 | Archivo | Responsabilidad |
 | --- | --- |
 | [mapa.ts](mapa.ts) y [partida.ts](partida.ts) | Mapa inicial, reparto, encargos, puntaje, vista previa y guardado. La lógica de la partida funciona sin Three.js. |
+| [arrastre.ts](arrastre.ts) y [encaje.ts](encaje.ts) | Arrastre desde la mano, sugerencias y próximos giros válidos. |
 | [gestos.ts](gestos.ts) | Distingue toques, arrastres y pellizcos. Calcula el desplazamiento y el zoom una vez por cuadro. |
-| [fondo.ts](fondo.ts) | Atardecer en la cordillera, bosque y reflejos del lago en Canvas 2D. |
+| [fondo.ts](fondo.ts) y [cordillera.ts](cordillera.ts) | Atardecer en la cordillera, agujas de granito, bosque y reflejos del lago en Canvas 2D. |
+| [brisa.ts](brisa.ts) | Humo de las chimeneas, luces del bosque y destellos al colocar fichas. Respeta la preferencia de movimiento reducido. |
 | [main.ts](main.ts) y [style.css](style.css) | Teclado, mano, encargos y distribución de controles según la orientación. |
 | [vista.ts](vista.ts) y [software.ts](software.ts) | Cámara ortográfica, selección y miniaturas. Si el navegador no ofrece WebGL 2, la CPU dibuja las mismas mallas en Canvas 2D y la imagen queda estática entre interacciones. |
 | [paisaje.ts](paisaje.ts), [vegetacion.ts](vegetacion.ts) y [pueblos.ts](pueblos.ts) | Relieve, nieve, costas, pehuenes, lengas, lupinos, cabañas, muelles, puentes y miradores. En WebGL 2 el agua tiene reflejos animados. |
-| [sonido.ts](sonido.ts) | Efectos de madera y cuerdas generados con Web Audio a partir de la primera interacción. |
+| [sonido.ts](sonido.ts) | Oleaje, trinos, madera y cuerdas generados con Web Audio a partir de la primera interacción. Al ocultar la pestaña se suspende el audio. |
 
 Desde `game/`, ejecutá las [pruebas de Valle Austral](../../scripts/valle.test.ts), las reglas compartidas y la compilación de todas las demos.
 

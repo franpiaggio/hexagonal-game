@@ -1,3 +1,4 @@
+import { opciones, type Open } from './encaje.ts'
 import { Software } from './software.ts'
 import {
   BufferGeometry,
@@ -29,11 +30,14 @@ const sin = Math.sin(angle),
 const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
 const mats = {
-  usable: new MeshBasicMaterial({ color: 0x245866, side: DoubleSide, transparent: true, opacity: 0.2, depthWrite: false }),
+  usable: new MeshBasicMaterial({ color: 0x184657, side: DoubleSide, transparent: true, opacity: 0.25, depthWrite: false }),
   idle: new MeshBasicMaterial({ color: 0xcfe6d1, side: DoubleSide, transparent: true, opacity: 0.028, depthWrite: false }),
-  outlines: new MeshBasicMaterial({ color: 0xfff4cf, side: DoubleSide, transparent: true, opacity: 0.49, depthWrite: false }),
-  unavailable: new MeshBasicMaterial({ color: 0xfff5cb, side: DoubleSide, transparent: true, opacity: 0.14, depthWrite: false }),
+  outlines: new MeshBasicMaterial({ color: 0xfff4cf, side: DoubleSide, transparent: true, opacity: 0.38, depthWrite: false }),
+  unavailable: new MeshBasicMaterial({ color: 0xfff5cb, side: DoubleSide, transparent: true, opacity: 0.09, depthWrite: false }),
   hover: new MeshBasicMaterial({ color: 0xffdb7d, side: DoubleSide, transparent: true, opacity: 0.44, depthWrite: false }),
+  highlight: new MeshBasicMaterial({ color: 0xffcb6d, side: DoubleSide, transparent: true, opacity: 0.28, depthWrite: false }),
+  halo: new MeshBasicMaterial({ color: 0xffec98, side: DoubleSide, transparent: true, opacity: 0.94, depthWrite: false }),
+  signs: new MeshBasicMaterial({ color: 0x534227, side: DoubleSide, transparent: true, opacity: 1, depthWrite: false }),
   marks: new MeshBasicMaterial({ color: 0xfff9e0, side: DoubleSide, transparent: true, opacity: 0.95, depthWrite: false }),
   gold: new MeshBasicMaterial({ color: 0xffda77, side: DoubleSide, depthTest: false }),
   bad: new MeshBasicMaterial({ color: 0xff7556, side: DoubleSide, depthTest: false }),
@@ -79,7 +83,15 @@ class Ink {
       geom.setAttribute('position', new Float32BufferAttribute(pts, 3))
       const mesh = new Mesh(geom, mats[paint])
       mesh.renderOrder =
-        paint === 'marks' ? 5 : paint === 'outlines' ? 3 : paint === 'gold' ? 4 : paint === 'usable' || paint === 'idle' ? 1 : 6
+        paint === 'marks' || paint === 'signs'
+          ? 5
+          : paint === 'outlines'
+            ? 3
+            : paint === 'gold' || paint === 'halo'
+              ? 4
+              : paint === 'usable' || paint === 'idle' || paint === 'highlight'
+                ? 1
+                : 6
       group.add(mesh)
     }
   }
@@ -124,7 +136,6 @@ function backdrop(board: Board) {
   return new Mesh(g, shadowMat)
 }
 
-type Open = { cell: Axial; rot: number; count: number }
 type Point = { x: number; y: number }
 export class Vista {
   private renderer: WebGLRenderer | Software
@@ -153,11 +164,15 @@ export class Vista {
   private screen = { x: 0, y: 0 }
   private cache = new Map<string, HTMLCanvasElement>()
   private board!: Board
+  chimneys: [number, number, number][] = []
   private drop: { g: Group; start: number } | null = null
   private changed = true
   private width = 1
   private height = 1
   beforeFrame?: () => void
+  onIdle?: (now: number) => void
+  private ratio = 0
+  private needsResize = false
   private afterCamera: () => void
   private fullFrame = true
   private minZoom = 1
@@ -201,6 +216,7 @@ export class Vista {
     this.hideRegion()
     this.board = board
     this.land.sync(board)
+    this.chimneys = this.land.group.children.flatMap((g) => g.userData.chimneys ?? [])
     release(this.shade)
     this.shade.add(backdrop(board))
     this.scene.add(this.shade)
@@ -276,23 +292,29 @@ export class Vista {
     return hit
   }
   optionsFor(def: TileDef | undefined) {
-    this.options = []
     this.hover = null
-    if (def)
-      for (const cell of this.board.open()) {
-        const o = { cell, rot: 0, count: -1 }
-        for (let i = 0; i < 6; i++) {
-          const fit = this.board.fit(def, i, cell)
-          if (!fit.valid) continue
-          const n = fit.edges.filter((e) => e === 'match').length
-          if (n > o.count) {
-            o.rot = i
-            o.count = n
-          }
-        }
-        this.options.push(o)
-      }
+    this.options = def ? opciones(this.board, def) : []
     this.drawGrid()
+  }
+  option(c: Axial) {
+    return this.options.find((o) => idOf(c) === idOf(o.cell))
+  }
+  // A small magnetic zone keeps the held tile on its target despite thumb
+  // jitter. No attempt to move the camera while crossing the perimeter.
+  snap(at: Point, previous: Open | undefined, top: number, bottom: number) {
+    const limit = clamp(this.radius * 0.94, 27, 52)
+    let nearest: Open | undefined,
+      best = limit
+    for (const o of this.options) {
+      if (o.count < 0 || !this.onScreen(top, bottom, o.cell)) continue
+      const p = this.point(o.cell)
+      const d = Math.hypot(at.x - p.x, at.y - p.y) - (previous === o ? 6 : 0)
+      if (d < best) {
+        best = d
+        nearest = o
+      }
+    }
+    return nearest
   }
 
   aim(c: Axial | null, def?: TileDef, rot = 0, fit?: Fit) {
@@ -326,7 +348,8 @@ export class Vista {
       const active = this.cursor && idOf(c) === idOf(this.cursor)
       const pointed = this.hover && idOf(c) === idOf(this.hover)
       const valid = opt.count >= 0
-      const outer = R - 0.085
+      const outer = R - 0.1
+      const suggested = opt.suggested && !this.cursor && !this.hover
       for (let k = 0; k < 6; k++) {
         if (active) {
           const e = this.fit?.edges[k]
@@ -340,19 +363,35 @@ export class Vista {
             0.25,
           )
         } else {
-          ink.strip(pointed ? 'hover' : valid ? 'usable' : 'idle', x, z, k, outer, 0, -0.095)
-          ink.strip(valid ? 'outlines' : 'unavailable', x, z, k, outer, outer - w, -0.08)
+          ink.strip(pointed ? 'hover' : suggested ? 'highlight' : valid ? 'usable' : 'idle', x, z, k, outer, 0, -0.095)
+          ink.strip(
+            suggested || pointed ? 'halo' : valid ? 'outlines' : 'unavailable',
+            x,
+            z,
+            k,
+            outer,
+            outer - w * (pointed ? 2.4 : suggested ? 1.58 : 1),
+            -0.08,
+          )
         }
       }
       if (valid && !active) {
-        const l = clamp((opt.count > 1 ? 7.1 : 5.7) / this.scale, 0.13, 0.375),
-          t = l * 0.155
+        const l = clamp((suggested ? 6.2 : 4.75) / this.scale, 0.11, 0.38),
+          t = l * 0.18
         // Keep placement crosses upright for all six camera headings.
         const ca = Math.cos(this.yaw),
           sa = Math.sin(this.yaw)
         const p = (a: number, b: number) => [x + ca * a + (sa * b) / sin, z + (ca * b) / sin - sa * a]
-        ink.quad('marks', p(-l, -t), p(l, -t), p(l, t), p(-l, t), -0.05)
-        ink.quad('marks', p(-t, -l), p(t, -l), p(t, l), p(-t, l), -0.05)
+        if (suggested) {
+          const r = l * 1.85
+          for (let i = 0; i < 20; i++) {
+            const arc = (k: number) => p(r * Math.cos((k * TAU) / 20), r * Math.sin((k * TAU) / 20))
+            ink.quad('halo', p(0, 0), arc(i), arc(i + 1), p(0, 0), -0.07)
+          }
+        }
+        const mark = suggested ? 'signs' : 'marks'
+        ink.quad(mark, p(-l, -t), p(l, -t), p(l, t), p(-l, t), -0.05)
+        ink.quad(mark, p(-t, -l), p(t, -l), p(t, l), p(-t, l), -0.05)
       }
     }
     ink.draw(this.grid)
@@ -365,8 +404,11 @@ export class Vista {
   }
   point(c: Axial) {
     const [x, z] = world(c)
+    return this.project(x, 0, z)
+  }
+  project(x: number, y: number, z: number) {
     const p = this.projected(x - this.centre.x, z - this.centre.z)
-    return { x: this.screen.x + p.x * this.scale, y: this.screen.y + p.y * this.scale }
+    return { x: this.screen.x + p.x * this.scale, y: this.screen.y + (p.y - y * cos) * this.scale }
   }
   pick(at: Point) {
     let nearest: Open | undefined
@@ -379,7 +421,7 @@ export class Vista {
         nearest = o
       }
     }
-    if (dist > Math.max(22, this.scale * 2.03)) return
+    if (dist > Math.max(28, this.scale * 2.08)) return
     // At a distant zoom several cells share one touch target. Prefer an
     // occupied cell over a more distant empty one when inspecting the map.
     if (dist > this.scale * 1.7) {
@@ -404,11 +446,15 @@ export class Vista {
     const flipped = !initial && this.layoutTall !== tall
     const oldRelative = this.scale / this.fitted
     this.layoutTall = tall
-    this.width = innerWidth
-    this.height = innerHeight
     const ratio = Math.min(devicePixelRatio || 1, 2.25, Math.sqrt(2500000 / (innerWidth * innerHeight)))
-    this.renderer.setPixelRatio(ratio)
-    this.renderer.setSize(this.width, this.height, false)
+    // Changing a canvas size immediately clears its contents. Defer it until
+    // the next draw, including when Safari collapses the toolbar.
+    if (this.width !== innerWidth || this.height !== innerHeight || ratio !== this.ratio) {
+      this.needsResize = true
+      this.width = innerWidth
+      this.height = innerHeight
+      this.ratio = ratio
+    }
     this.screen = { x: this.width / 2, y: (top + this.height - bottom) * 0.5 }
     // Preserve the user's view through Safari toolbar changes. Rotate the
     // phone with the same relative framing on both sides of the transition.
@@ -507,7 +553,15 @@ export class Vista {
     requestAnimationFrame(this.animate)
     this.beforeFrame?.()
     const active = this.drop || this.rotating
-    if (!active && !this.changed && (this.renderer instanceof Software || !motion || now - this.last < 110)) return
+    if (!active && !this.changed && (this.renderer instanceof Software || !motion || now - this.last < 110)) {
+      this.onIdle?.(now)
+      return
+    }
+    if (this.needsResize) {
+      this.needsResize = false
+      this.renderer.setPixelRatio(this.ratio)
+      this.renderer.setSize(this.width, this.height, false)
+    }
     if (this.rotating) {
       const t = motion ? clamp((now - this.turnStart) / 295, 0, 1) : 1
       this.az = this.turnFrom + this.turnBy * t * t * (3 - 2 * t)

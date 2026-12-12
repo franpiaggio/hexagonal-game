@@ -6,7 +6,8 @@ import { APOTHEM, sampleAt, sampleOwn, toBoard, type Field, WATER_LEVEL } from '
 
 const stone = new IcosahedronGeometry(1, 0).getAttribute('position')
 const TAU = Math.PI * 2
-const cypresses = ['#226350', '#316f4b', '#57864a', '#285c4d', '#3c7549', '#214f44']
+const cypresses = ['#155747', '#235f42', '#427044', '#1e5247', '#326847', '#194137']
+const coihues = ['#658237', '#69913f', '#417539', '#547935']
 const lenga = [
   ['#cb5931', '#d44d2b', '#ad392a', '#e36831'],
   ['#de7a2b', '#f4ad3f', '#e99627', '#f2be45'],
@@ -74,15 +75,15 @@ export function vegetacion(p: Placed, own: Field, fields: Field[], terrain: Buff
       const a = phase + i * 2.4
       const dx = Math.cos(a) * h,
         dz = Math.sin(a) * h
-      const r = (0.27 + rng() * 0.072) * (1 - i * 0.046)
+      const r = (0.265 + rng() * 0.061) * (1 - i * 0.046)
       const base = levels + i * 0.032
       const at = (u: number, v: number, dy: number): Point => [x + dx * u - dz * v, y + h * (base + dy), z + dz * u + dx * v]
       const stem = at(0, 0, 0),
         mid = at(r * 0.61, 0, -0.026)
       const tip = at(r, 0, 0.068 + rng() * 0.065)
       for (const side of [-1, 1]) {
-        const edge = at(r * 0.68, side * 0.062, -0.06)
-        c.set(i < 4 ? '#29583e' : '#467d48')
+        const edge = at(r * 0.68, side * 0.072, -0.052)
+        c.set(i < 4 ? '#174e3d' : '#387c46')
         vertex(stem, 0.59)
         vertex(edge, 0.92)
         vertex(mid, 1.15)
@@ -96,20 +97,28 @@ export function vegetacion(p: Placed, own: Field, fields: Field[], terrain: Buff
     }
     spire(x, y + h * 0.81, z, h * 0.14, h * 0.19, 7, '#507c42', 1.09)
   }
-  function tree(x: number, y: number, z: number, h: number, family: 'lenga' | 'cipres' | 'pehuen', warm: number) {
-    darken(x, z, h * 0.42)
-    spire(x, y - 0.08, z, h * 0.056, h * 0.95, 5, '#613f2d', 1)
+  function tree(x: number, y: number, z: number, h: number, family: 'lenga' | 'cipres' | 'pehuen' | 'coihue', warm: number) {
+    darken(x, z, h * 0.32)
+    // En la ladera se hunde el pie del tronco para absorber la pendiente.
+    const root = y > 0.15 ? 0.21 : 0.1
+    spire(x, y - root, z, h * 0.048, h * 0.84 + root, 5, '#613f2d', 1)
     if (family === 'pehuen') {
       pehuen(x, y, z, h)
+    } else if (family === 'coihue') {
+      // Copa ancha con una rama lateral más baja hacia el claro.
+      const color = rng.pick(coihues)
+      clump(x, y + h * 0.57, z, h * 0.32, h * 0.29, color)
+      clump(x - h * 0.12, y + h * 0.76, z + h * 0.033, h * 0.22, h * 0.25, color, 1.24)
+      clump(x + h * 0.17, y + h * 0.65, z - h * 0.056, h * 0.2, h * 0.24, color, 1.09)
     } else if (family === 'lenga') {
       const color = rng.pick(lenga[warm > 0.52 ? 1 : 0])
       clump(x, y + 0.57 * h, z, 0.319 * h, 0.38 * h, color)
       clump(x + 0.062 * h, y + 0.76 * h, z + 0.038 * h, 0.235 * h, 0.28 * h, color, 1.16)
     } else {
       const color = rng.pick(cypresses)
-      spire(x, y + h * 0.16, z, h * 0.226, h * 0.49, 8, color, 0.76)
-      spire(x, y + h * 0.33, z, h * 0.202, h * 0.48, 7, color, 1)
-      spire(x, y + h * 0.51, z, h * 0.148, h * 0.49, 6, color, 1.3)
+      spire(x, y + h * 0.15, z, h * 0.204, h * 0.46, 7, color, 0.78)
+      spire(x, y + h * 0.35, z, h * 0.174, h * 0.43, 6, color, 1.01)
+      spire(x, y + h * 0.54, z, h * 0.132, h * 0.46, 6, color, 1.33)
     }
   }
 
@@ -200,32 +209,53 @@ export function vegetacion(p: Placed, own: Field, fields: Field[], terrain: Buff
   // el apoyo en el Terreno sin volver a sortear todo el bosque.
   const layout = createRng(Math.imul(p.def.id + 127, 997))
   const [ox, oz] = own.shapes.center
-  const step = 0.435
+  const step = 0.342
+  // La pradera sembrada conserva el lote y el corral libres. Una cortina
+  // baja de árboles sigue el borde exterior de los surcos.
+  const touchesCrop = (lx: number, lz: number) => {
+    const u = Math.cos(-0.34) * lx - Math.sin(-0.34) * lz
+    const v = Math.cos(-0.34) * lz + Math.sin(-0.34) * lx
+    return v > 0.74 || (Math.abs(u) < 1.4 && v > (u < 0 ? -1.14 : -0.89))
+  }
   if (!village)
-    for (let i = 0; i < 9; i++) {
-      for (let j = 0; j < 9; j++) {
-        const lx = (i - 4 + (layout() - 0.5) * 0.63) * step
-        const lz = (j - 4 + (layout() - 0.5) * 0.63) * step
+    for (let i = 0; i < 11; i++) {
+      for (let j = 0; j < 11; j++) {
+        const lx = (i - 5 + (layout() - 0.5) * 0.72) * step
+        const lz = (j - 5 + (layout() - 0.5) * 0.72) * step
         const pick = layout(),
           scale = layout(),
           group = layout()
-        if (!inside(lx, lz, 0.12)) continue
+        if (!inside(lx, lz, 0.125) || (gold && touchesCrop(lx, lz))) continue
         const [x, z] = toBoard(own, lx, lz)
         const s = sampleOwn(own, x, z)
-        if (s.water < 0.14 || s.plaza < 0.35 || s.road < (bridge ? 0.42 : 0.15) || s.mountain > 0.52) continue
-        const thick = s.forest > 0.38
-        if (!thick && (pick > (s.mountain > 0.07 ? 0.52 : 0.065) || gold)) continue
-        if (thick && pick > 0.92) continue
-        const y = sampleAt(fields, x, z).h
-        if (y <= WATER_LEVEL + 0.02 || y > 0.64) continue
+        const roadClearance = bridge ? 0.46 : 0.26
+        if (s.water < 0.18 || s.plaza < 0.47 || s.road < roadClearance || s.mountain > 0.93) continue
+        const thick = s.forest > 0.31
+        const slope = s.mountain > 0.06
+        const bank = s.water < 0.79 || s.road < 0.78
+        // Grupos separados por claros en la estepa, corredores en las riberas
+        // y un cinturón de árboles más bajos al pie de los macizos.
+        const patch = valueNoise((ox + lx) * 0.94, (oz + lz) * 0.94, 67)
+        const density = thick ? 0.96 : slope ? 0.74 : bank ? 0.54 : gold ? 0.5 : bare ? 0.11 : 0.2
+        if (pick > density + (patch - 0.5) * (thick ? 0.15 : 0.99)) continue
+        const ground = sampleAt(fields, x, z)
+        const y = ground.h
+        if (y <= WATER_LEVEL + 0.029 || y > 0.9 || ground.water < 0.15 || ground.road < roadClearance) continue
         // Los manchones de lenga conservan el tono al girar o cambiar la ficha de lugar.
         const grove = valueNoise((ox + lx) * 0.77, (oz + lz) * 0.77, 17)
         const hue = valueNoise((ox + lx) * 0.57, (oz + lz) * 0.57, 93)
-        const open = !thick && s.mountain < 0.27
-        const isPehuen = group < (open ? 0.34 : 0.078) && inside(lx, lz, 0.29)
-        const autumn = grove + (group - 0.5) * 0.32 < (thick ? 0.43 : 0.59)
-        const h = isPehuen ? 1.24 + scale * 0.34 : (0.66 + scale * 0.59) * (autumn ? 0.77 : 1) * (thick ? 1 : 0.84)
-        tree(x, y, z, h, isPehuen ? 'pehuen' : autumn ? 'lenga' : 'cipres', hue)
+        const clearance = Math.min(ground.water, ground.road, s.road, s.water)
+        const isPehuen = !gold && clearance > 0.53 && y < 0.47 && group < (thick ? 0.07 : 0.18) && inside(lx, lz, 0.33)
+        const autumn = grove + (group - 0.5) * 0.35 < (slope ? 0.34 : 0.43)
+        const broad = !gold && !slope && group > 0.74 && clearance > 0.35
+        const family = isPehuen ? 'pehuen' : autumn ? 'lenga' : broad ? 'coihue' : 'cipres'
+        const stature = thick ? 1 : gold ? 0.58 : bank ? 0.78 : 0.83
+        const low = 1 - Math.max(0, y - 0.31) * 0.69
+        const size = (family === 'cipres' ? 1.06 + scale * 0.78 : 0.78 + scale * 0.65) * stature * low
+        // Acotar las copas junto al agua y dejar una vista despejada del camino.
+        const limit = clearance * (family === 'cipres' ? 4.2 : family === 'coihue' ? 2.6 : 3)
+        const h = Math.min(isPehuen ? 1.69 + scale * 0.51 : size, limit, s.road * 2.15)
+        tree(x, y, z, h, family, hue)
       }
     }
 

@@ -28,12 +28,57 @@ function sample(ctx: AudioContext, wood: boolean) {
   return buffer
 }
 
+// Un único ambiente mono de 1,9 MiB. No se programan eventos por ola ni por trino.
+function orilla(ctx: AudioContext) {
+  const rate = 11025
+  const buffer = ctx.createBuffer(1, rate * 45, rate)
+  const data = buffer.getChannelData(0)
+  let espuma = 0,
+    agua = 0,
+    fondo = 0
+  for (let start = 0; start < data.length;) {
+    const span = Math.floor(rate * (3.5 + Math.random() * 3.2))
+    const level = 0.016 + Math.random() * 0.014
+    for (let i = start; i < start + span && i < data.length; i++) {
+      // Oleaje bajo y algo de espuma al romper, sin graves sostenidos.
+      const t = (i - start) / span
+      const x = Math.min(t / 0.31, (1 - t) / 0.69)
+      const swell = x * x * (3 - 2 * x)
+      espuma += 0.66 * (Math.random() * 2 - 1 - espuma)
+      agua += 0.23 * (espuma - agua)
+      fondo += 0.085 * (agua - fondo)
+      const fade = Math.min(1, i / rate, (data.length - i) / rate)
+      data[i] = fade * (0.006 + level * swell) * (agua - fondo + 0.15 * swell * (espuma - agua))
+    }
+    start += span
+  }
+  // Dos llamadas lejanas, cortas y levemente distintas cada vez que se genera el valle.
+  for (const when of [7, 28]) {
+    let start = Math.floor(rate * (when + Math.random() * 5))
+    const base = 1240 + Math.random() * 260
+    for (const sweep of [310, -200, 115]) {
+      const span = Math.floor(rate * (0.09 + Math.random() * 0.08))
+      let phase = 0
+      for (let i = 0; i < span; i++) {
+        const t = i / span
+        phase += ((2 * Math.PI) / rate) * (base + sweep * (t - 0.4) + 56 * Math.sin(6 * t))
+        const note = 0.005 * Math.sin(phase) * Math.sin(Math.PI * t) ** 2
+        data[start + i] += note
+        data[start + i + 1500] += note * 0.12
+      }
+      start += span + Math.floor(rate * (0.036 + Math.random() * 0.06))
+    }
+  }
+  return buffer
+}
+
 export class Sonido {
   private muted = false
   private ctx?: AudioContext
   private out?: GainNode
   private wood?: AudioBuffer
   private string?: AudioBuffer
+  private lake?: AudioBufferSourceNode
 
   constructor() {
     try {
@@ -54,24 +99,42 @@ export class Sonido {
     } catch {
       /* Preferencia de sesión. */
     }
-    if (this.muted) {
-      // Al reactivar, ninguna nota pendiente de la cadencia anterior llega a la salida.
-      this.out?.disconnect()
-      this.out = undefined
-    } else this.play('tap')
+    if (this.muted) this.pause()
+    else this.play('tap')
+  }
+
+  private pause() {
+    // El contexto deja de procesar audio. Al volver, la orilla se conecta a una
+    // salida nueva, sin las notas pendientes de la cadencia anterior.
+    this.lake?.disconnect()
+    this.out?.disconnect()
+    this.out = undefined
+    void this.ctx?.suspend().catch(() => {})
+  }
+
+  private output(ctx: AudioContext) {
+    if (ctx.state !== 'running') void ctx.resume().catch(() => {})
+    if (!this.out) {
+      this.out = ctx.createGain()
+      this.out.connect(ctx.destination)
+      this.lake?.connect(this.out)
+    }
+    return this.out
   }
 
   play(name: Effect) {
-    if (!this.active || !Context) return
+    if (!this.active || !Context || globalThis.document?.hidden) return
     try {
       // Se crea y reanuda dentro del gesto del jugador, también al volver de una interrupción en iOS.
-      const ctx = (this.ctx ??= new Context())
-      if (ctx.state !== 'running') void ctx.resume().catch(() => {})
-      if (!this.out) {
-        this.out = ctx.createGain()
-        this.out.connect(ctx.destination)
+      if (!this.ctx) {
+        const ctx = (this.ctx = new Context())
+        globalThis.document?.addEventListener('visibilitychange', () => {
+          if (document.hidden) this.pause()
+          else if (this.active) this.output(ctx)
+        })
       }
-      const out = this.out
+      const ctx = this.ctx
+      const out = this.output(ctx)
       const now = ctx.currentTime
       const hit = (wood: boolean, semitones: number, volume: number, delay = 0) => {
         const src = ctx.createBufferSource()
@@ -112,6 +175,14 @@ export class Sonido {
             hit(false, n, 0.036, t + 0.22)
           })
         }
+      }
+      if (!this.lake) {
+        const src = ctx.createBufferSource()
+        src.buffer = orilla(ctx)
+        src.loop = true
+        src.connect(out)
+        src.start()
+        this.lake = src
       }
     } catch {
       /* El juego sigue si el navegador no concede una salida de audio. */

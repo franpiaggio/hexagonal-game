@@ -87,7 +87,7 @@ function tintGround(g: BufferGeometry, own: Field) {
   const rugged = own.shapes.peaks.length > 0
   const [ox, oz] = own.shapes.center
   const offset = valueNoise(ox, oz, 284)
-  const peakHeight = own.shapes.peaks.length > 5 ? 3.75 : 2.18 + offset * 1.08
+  const peakHeight = own.shapes.peaks.length > 5 ? 3.84 : 2.46 + offset * 1.14
   const side = (own.rot * Math.PI) / 3
   const px = 0.34 * Math.cos(9 * offset - side),
     pz = 0.4 * Math.sin(9 * offset - side)
@@ -119,12 +119,19 @@ function tintGround(g: BufferGeometry, own: Field) {
       const a = Math.atan2(uz, ux) + side
       const ridge = 0.11 * Math.cos(5 * a + offset) + 0.14 * Math.cos(3 * a + 4 * offset) + 0.065 * Math.sin(8 * a)
       const dist = Math.hypot(ux, uz)
-      const peak = peakHeight * (1 - dist * (0.62 + ridge)) + (mottled - 0.5) * 0.61
-      const crest = Math.max(y * 0.83, peak)
+      // Narrow granite needles with a broken shoulder on the lee side.
+      const along = ux * Math.cos(side) + uz * Math.sin(side)
+      const across = uz * Math.cos(side) - ux * Math.sin(side)
+      const blade = Math.hypot(along * 1.04, across * 0.86)
+      const core = peakHeight * (1 - blade * (0.85 + ridge * 0.96))
+      const shoulder = peakHeight * (0.72 - Math.hypot(along + 0.59, across + 0.21) * (0.98 + ridge * 0.6))
+      const apron = peakHeight * (0.48 - dist * (0.26 + ridge * 0.36))
+      const peak = Math.max(core, shoulder, apron) + (mottled - 0.5) * 0.8
+      const crest = Math.max(y * 0.85, peak)
       const h = big ? y + edge * smooth((y - 0.24) * 3.1) * (crest - y) : y
       pos.setY(i, h)
       const rock = smooth((y + (mottled - 0.5) * 0.38 - 0.23) * 2.8)
-      const snowline = (big ? peakHeight * 0.58 : 1.33) + (mottled - 0.5) * 0.86 + 0.17 * n + ridge * 1.64
+      const snowline = (big ? peakHeight * 0.493 : 1.33) + (mottled - 0.5) * 0.86 + 0.14 * n + ridge * 1.85
       c.lerp(slate, rock).lerp(grey, rock * smooth(mottled + (n - 0.5) * 0.4 - ridge))
       c.lerp(chalk, smooth((h - snowline) * 7))
     }
@@ -197,6 +204,7 @@ function build(p: Placed, fields: Field[], level: number) {
   const flora = vegetacion(p, own, fields, ground)
   const town = construcciones(p, own, fields, level)
   const group = new Group()
+  if (town?.userData.chimneys) group.userData.chimneys = town.userData.chimneys
   const add = (g: BufferGeometry, m: Material, cast = false, receive = true) => {
     const mesh = new Mesh(centreGeometry(g, own), m)
     mesh.castShadow = cast

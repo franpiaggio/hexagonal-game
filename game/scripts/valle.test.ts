@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { compatible, edgeOf, tileOf } from '../demos/05-juego/rules.ts'
+import { Board, CATALOG, compatible, edgeOf, tileOf, type Kind } from '../demos/05-juego/rules.ts'
+import { opciones } from '../demos/06-valle/encaje.ts'
 import { Gestos } from '../demos/06-valle/gestos.ts'
 import { MAX_TURNS, Partida, START_TILES } from '../demos/06-valle/partida.ts'
 import { neighbor } from '../src/shared/hex.ts'
@@ -63,6 +64,54 @@ test('no se puede pisar otra ficha, cortar el río ni colocar fuera del mapa', (
   }
   assert.equal(p.place({ q: -3, r: 1 }, NaN), null)
   assert.deepEqual(snapshot(p), before)
+})
+
+test('para cada ficha se conservan todas las Celdas, el primer giro óptimo y sólo los giros válidos distintos', () => {
+  const p = new Partida(1)
+  const before = snapshot(p)
+  for (const kind of Object.keys(CATALOG) as Kind[]) {
+    const def = tileOf(kind, 50)
+    const options = opciones(p.board, def)
+    assert.deepEqual(
+      options.map((o) => o.cell),
+      p.board.open(),
+    )
+    for (const o of options) {
+      const fits = [0, 1, 2, 3, 4, 5].map((rot) => p.board.fit(def, rot, o.cell))
+      const counts = fits.map((fit) => (fit.valid ? fit.edges.filter((e) => e === 'match').length : -1))
+      assert.equal(o.count, Math.max(...counts))
+      assert.equal(o.rot, counts.indexOf(o.count))
+      if (o.count >= 0) assert.ok(o.rotations.includes(o.rot))
+
+      const edges = (rot: number) => def.edges.map((_, k) => edgeOf(def, rot, k)).join(',')
+      const all = fits.flatMap((fit, rot) => (fit.valid ? [edges(rot)] : []))
+      assert.deepEqual(o.rotations.map(edges), [...new Set(all)])
+      assert.ok(o.rotations.every((r) => fits[r].valid))
+      if (o.suggested) assert.equal(o.count, Math.max(...options.map((opt) => opt.count)))
+    }
+    const n = options.filter((o) => o.suggested).length
+    assert.ok(options.some((o) => o.count >= 0) ? n === 1 || n === 2 : n === 0)
+  }
+  assert.deepEqual(snapshot(p), before)
+})
+
+test('las sugerencias priorizan los encajes sin fallas y siguen disponibles si no hay coincidencias', () => {
+  const board = new Board(createRng(42))
+  board.put(tileOf('pradera', 1), 0, { q: 0, r: 0 })
+  board.put(tileOf('bosque', 2), 0, { q: 1, r: 0 })
+  const meadow = tileOf('pradera', 3)
+  const options = opciones(board, meadow)
+  assert.ok(options.some((o) => o.count === 1 && board.fit(meadow, o.rot, o.cell).edges.includes('miss')))
+  const best = options.filter((o) => o.suggested)
+  assert.equal(best.length, 2)
+  for (const o of best) {
+    assert.equal(o.count, 1)
+    assert.equal(board.fit(meadow, o.rot, o.cell).neighbors, 1)
+  }
+  const fallback = opciones(board, tileOf('monte', 4)).filter((o) => o.suggested)
+  assert.equal(fallback.length, 2)
+  assert.ok(fallback.every((o) => o.count === 0))
+  assert.ok(opciones(board, tileOf('rio', 5)).every((o) => !o.suggested))
 })
 
 test('cerrar el último borde de una vecina paga una vez y se puede deshacer', () => {
