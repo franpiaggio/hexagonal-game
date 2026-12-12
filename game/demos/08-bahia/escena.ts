@@ -23,6 +23,8 @@ import { Lago, type Luz } from './lago.ts'
 import { FARO, type Pieza } from './isla.ts'
 import { terreno } from './terreno.ts'
 import { rocas } from './rocas.ts'
+import { resolver, type Edificio } from './manzana.ts'
+import { Obras } from './obras.ts'
 import { puerto } from './puerto.ts'
 
 const amber = new Color(0xffbe53)
@@ -82,6 +84,9 @@ export class Escena {
   private scene = new Scene()
   private root = new Group()
   private land = new Landscape()
+  private obras = new Obras()
+  private selected: Edificio[] = []
+  private working = false
   private port = puerto()
   private stones?: Mesh
   private sun = new DirectionalLight()
@@ -110,7 +115,7 @@ export class Escena {
     this.port.userData.cell = FARO
     this.lamp = new Vector3().fromArray(this.port.userData.lamp).add(this.port.position)
     this.land.art = terreno()
-    this.root.add(this.land.group, this.port)
+    this.root.add(this.land.group, this.port, this.obras.group)
     this.scene.add(this.root, this.sun, this.sun.target, this.ambient)
     const sun = this.sun
     sun.castShadow = true
@@ -166,8 +171,13 @@ export class Escena {
     this.windows()
     this.draw.shadowMap.needsUpdate = this.camera.dirty = true
   }
-  sync(board: Board, open: Axial[] = [], chosen?: Axial) {
+  sync(board: Board, open: Axial[] = [], chosen?: Axial, sector?: number) {
+    const casas = resolver(board)
+    const edited = casas.find((h) => h.cell.q === chosen?.q && h.cell.r === chosen?.r && sector === h.sector)
+    this.selected = edited ? [edited, ...casas.filter((h) => h !== edited && h.esquina === edited.esquina)] : []
+    this.land.art = terreno(board, casas)
     this.land.sync(board)
+    this.obras.sync(casas, chosen)
     if (this.stones) {
       this.stones.removeFromParent()
       this.stones.geometry.dispose()
@@ -177,8 +187,8 @@ export class Escena {
     this.stones = rocas(board)
     this.root.add(this.stones)
     this.open = open
-    this.chosen = chosen
-    this.fires = []
+    this.chosen = edited ? undefined : chosen
+    this.fires = this.obras.chimneys
     let size = 12
     for (const { cell } of board.cells.values()) {
       const g = this.land.at(cell)!
@@ -209,10 +219,52 @@ export class Escena {
       this.draw.setSize(w, h, false)
     }
   }
-  pick(point: Point) {
+  zoomCasa() {
+    const h = this.selected[0]
+    if (!h) return
+    const x = this.selected.reduce((acc, e) => acc + e.x, 0) / this.selected.length
+    const z = this.selected.reduce((acc, e) => acc + e.z, 0) / this.selected.length
+    const cam = this.camera
+    // Buscar una vista lateral sin que un techo, un cerro o el faro
+    // queden delante de la obra. El giro más corto desempata.
+    const base = h.ala ? h.ala.angle + Math.PI / 2 : cam.yaw
+    const ray = new Raycaster()
+    let best = Infinity,
+      yaw = cam.yaw,
+      tilt = 29
+    for (const pitch of [28, 43, 57])
+      for (const offset of [-0.27, 0.27, Math.PI - 0.27, Math.PI + 0.27, -0.84, 0.84, Math.PI - 0.84, Math.PI + 0.84]) {
+        const a = base + offset
+        const r = (pitch * Math.PI) / 180
+        const normal = new Vector3(Math.cos(r) * Math.sin(a), Math.sin(r), Math.cos(r) * Math.cos(a))
+        const eye = new Vector3(x, 0.28 + h.pisos * 0.21, z).addScaledVector(normal, 7)
+        let cost =
+          0.027 * (pitch - 28) +
+          0.22 * Math.abs(Math.atan2(Math.sin(a - cam.yaw), Math.cos(a - cam.yaw))) +
+          0.24 * Math.abs(Math.sin(offset))
+        if (cost >= best) continue
+        for (const wing of this.selected) {
+          const aim = new Vector3(wing.x, 0.23 + 0.31 * wing.pisos, wing.z)
+          ray.set(eye, aim.clone().sub(eye).normalize())
+          ray.far = eye.distanceTo(aim)
+          const hit = ray.intersectObject(this.root, true)[0]
+          if (hit && hit.object.userData.casa?.esquina !== wing.esquina) cost += 2
+        }
+        if (cost < best) {
+          best = cost
+          yaw = a
+          tilt = pitch
+        }
+      }
+    cam.detail(x, z, h.pisos, yaw, tilt)
+  }
+  pick(point: Point): { cell: Axial; casa?: Edificio } | undefined {
     const cam = this.camera
     const hit = cam.cast(point).intersectObject(this.root, true)[0]
-    if (hit) return hit.object.parent?.userData.cell as Axial | undefined
+    if (hit) {
+      const cell = hit.object.userData.cell ?? hit.object.parent?.userData.cell
+      return cell ? { cell, casa: hit.object.userData.casa } : undefined
+    }
     let best: Axial | undefined,
       dist = clamp((cam.focal / cam.distance) * 1.25, 25, 84)
     for (const c of this.open) {
@@ -223,12 +275,18 @@ export class Escena {
         best = c
       }
     }
-    return best
+    return best ? { cell: best } : undefined
   }
   frame(time: number) {
     const c = this.camera
     if (c.busy || c.dirty || this.lastBusy) c.update(time)
-    const busy = c.busy
+    const anim = this.obras.tick(time)
+    if (anim || this.working) {
+      c.dirty = true
+      if (!(this.draw instanceof Software) || !anim) this.draw.shadowMap.needsUpdate = true
+    }
+    this.working = anim
+    const busy = c.busy || anim
     const redraw = c.dirty || busy !== this.lastBusy
     if (redraw) {
       this.lastBusy = busy
@@ -255,7 +313,7 @@ export class Escena {
       this.agua.compose(c, this.light, mirror)
       const to = this.lamp.clone().sub(c.cam.position)
       this.ray.set(c.cam.position, to.normalize())
-      const block = this.ray.intersectObject(this.land.group, true)[0]
+      const block = this.ray.intersectObjects([this.land.group, this.obras.group], true)[0]
       this.lit = !block || block.distance > c.cam.position.distanceTo(this.lamp)
       this.ray.ray.direction.set(0, -1, 0)
       c.dirty = false
@@ -296,6 +354,29 @@ export class Escena {
       }
     }
     g.globalAlpha = 1
+    if (this.selected.length) {
+      // Un pequeño indicador sobre cada ala muestra hasta dónde llega la obra.
+      for (const [i, e] of this.selected.entries()) {
+        const y = 0.47 * e.pisos + 0.57 + (e.ala?.torre ? 0.82 : 0) + (e.casa.techo === 'torre' && !e.ala ? 0.66 : 0)
+        const p = c.project(new Vector3(e.x, y, e.z))
+        if (!p.visible) continue
+        const r = i === 0 ? 6 : 3
+        const h = p.y - 6 + Math.sin(t * 3) * 1.4
+        g.beginPath()
+        if (i === 0) {
+          g.moveTo(p.x - r, h - r * 0.9)
+          g.lineTo(p.x, h + r * 0.28)
+          g.lineTo(p.x + r, h - r * 0.9)
+          g.closePath()
+        } else g.arc(p.x, h, r, 0, 2 * Math.PI)
+        g.strokeStyle = '#462412'
+        g.lineWidth = 2
+        g.lineJoin = 'round'
+        g.stroke()
+        g.fillStyle = i === 0 ? '#fff6b8' : '#ffcd67'
+        g.fill()
+      }
+    }
     if (this.chosen) {
       const center = world(this.chosen, 0.1)
       g.beginPath()

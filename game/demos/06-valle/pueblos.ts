@@ -181,7 +181,8 @@ const volumes: Record<Casa['forma'], [number, number, number, number]> = {
   capilla: [0.282, 0.314, 0.434, 0.332],
 }
 
-function casa(b: Buildings, c: Casa) {
+type Vivienda = Omit<Casa, 'pisos'> & { pisos: number }
+function casa(b: Buildings, c: Vivienda) {
   const [w, d, planta, rise] = volumes[c.forma]
   const pared = c.forma === 'capilla' ? white : walls[c.paleta]
   const roof = roofs[c.paleta],
@@ -277,6 +278,15 @@ function casa(b: Buildings, c: Casa) {
     b.box(beam, x, tip + 0.172, -0.203, 0.149, 0.042, 0.146)
     b.chimney(x, tip + 0.193, -0.203)
   }
+}
+
+// La demo 08 combina estas mismas viviendas con módulos entre Celdas.
+// Dibujar una sola permite conservar su identidad al cambiar la manzana.
+export function vivienda(c: Vivienda): BufferGeometry {
+  const b = new Buildings()
+  b.at(c.x, c.y, c.z, c.angle, c.scale)
+  casa(b, c)
+  return b.finish()
 }
 
 function village(b: Buildings, p: Placed, own: Field, fields: Field[], level: number) {

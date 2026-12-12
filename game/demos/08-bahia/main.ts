@@ -3,6 +3,7 @@ import { variante } from '../../src/shared/variante.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
 import { FARO, Isla, MAX_FICHAS, type Pieza } from './isla.ts'
+import type { Edificio } from './manzana.ts'
 import { Escena, tarjeta } from './escena.ts'
 import type { Luz } from './lago.ts'
 
@@ -38,7 +39,8 @@ let island = restore() ?? new Isla(161)
 let light: Luz = 'tarde'
 let pieza: Pieza | null = null
 type Obra = { cell: Axial; kind: Pieza; design: number }
-let plan: Obra | null = null
+type Altura = { cell: Axial; sector: number; pisos: number; inicial: number; esquina: string }
+let plan: Obra | Altura | null = null
 const isla = new Escena($('game'), $('mar'), $('fx'))
 const camera = isla.camera
 const menu = $<HTMLDialogElement>('settings')
@@ -75,10 +77,27 @@ function sync() {
   $('pieces').hidden = !!plan
   $('preview').hidden = !plan
   for (const kind of Object.keys(labels)) btn(kind).setAttribute('aria-pressed', String(pieza === kind))
-  if (plan) {
+  const altura = plan && 'sector' in plan ? plan : null
+  $('preview').classList.toggle('vertical', !!altura)
+  for (const id of ['lower', 'higher', 'count']) btn(id).hidden = !altura
+  btn('accept').disabled = false
+  if (altura) {
+    const { cell, sector, pisos, inicial } = altura
+    btn('reroll').hidden = btn('remove').hidden = true
+    btn('lower').disabled = pisos <= 1
+    btn('higher').disabled = pisos >= 4
+    btn('accept').disabled = pisos === inicial
+    $('count').textContent = String(pisos)
+    $('count').setAttribute('aria-label', pisos === 1 ? 'Un piso' : pisos + ' pisos')
+    const draft = pisos === inicial ? island.board : island.previewFloor(cell, sector, pisos)
+    isla.sync(draft, [], cell, sector)
+  } else if (plan && 'kind' in plan) {
     const { cell, kind, design } = plan
     btn('reroll').hidden = kind !== 'pueblo'
     btn('remove').hidden = !island.canRemove(cell)
+    const actual = island.board.get(cell)
+    btn('accept').disabled =
+      kind === 'pueblo' && !!actual && island.board.villages.get(id(cell))?.level === 3 && design === variante(actual.def)
     // Reproducir la obra entera, incluido el crecimiento de las vecinas,
     // para que la vista previa coincida con el resultado de confirmarla.
     const draft = island.preview(cell, kind, design)
@@ -94,11 +113,30 @@ function cancel(all = false) {
 function offer(cell: Axial, kind: Pieza) {
   const p = island.plan(cell, kind)
   if (!p) return
-  let design = variante(p.def)
-  if (kind === 'pueblo' && island.board.villages.get(id(cell))?.level === 3) design = (design + 1) % 256
+  const design = variante(p.def)
   plan = { cell, kind, design }
-  notify('')
+  const lleno = kind === 'pueblo' && island.board.villages.get(id(cell))?.level === 3
+  notify(lleno ? 'Pueblo completo · El dado cambia el diseño' : '')
   sonido.play('tap')
+  sync()
+}
+function piso(h: Edificio) {
+  if (plan && 'sector' in plan && plan.esquina === h.esquina) {
+    subir(1)
+    return
+  }
+  plan = { cell: h.cell, sector: h.sector, inicial: h.pisos, pisos: Math.min(4, h.pisos + 1), esquina: h.esquina }
+  notify(h.pisos === 4 ? 'Llegaste a cuatro pisos' : '')
+  sonido.play('tap')
+  sync()
+}
+function subir(delta: number) {
+  if (!plan || !('sector' in plan)) return
+  const n = plan.pisos + delta
+  if (n < 1 || n > 4) return
+  plan.pisos = n
+  notify('')
+  sonido.play(delta > 0 ? 'place' : 'undo')
   sync()
 }
 function finish(ok: boolean) {
@@ -127,7 +165,7 @@ function select(kind: Pieza) {
   sync()
   if (!pieza) notify('')
   else if (island.count === MAX_FICHAS) notify('Isla llena · Tocá una ficha para cambiarla')
-  else notify('Tocá un + o una ficha de la isla')
+  else notify(pieza === 'pueblo' ? 'Sumalo junto a otro para unir las casas' : 'Tocá un + o una ficha de la isla')
 }
 for (const kind of Object.keys(labels) as Pieza[]) {
   const el = document.createElement('button')
@@ -148,6 +186,8 @@ for (const v of views) {
 for (const [k, shape] of Object.entries({
   menu: icon('menu'),
   undo: icon('undo'),
+  lower: icon('minus'),
+  higher: icon('plus'),
   cancel: icon('close'),
   accept: icon('check'),
   reroll: icon('dice'),
@@ -177,11 +217,15 @@ btn('redo').onclick = () => {
   }
   menu.close()
 }
+btn('lower').onclick = () => subir(-1)
+btn('higher').onclick = () => subir(1)
 btn('inspect').onclick = () => {
-  if (plan) camera.focus(plan.cell)
+  if (plan && 'sector' in plan) isla.zoomCasa()
+  else if (plan) camera.focus(plan.cell)
 }
 btn('reroll').onclick = () => {
-  if (plan) {
+  if (plan && 'kind' in plan) {
+    notify('')
     plan.design = (plan.design + 1) % 256
     sonido.play('rotate')
     sync()
@@ -192,7 +236,8 @@ btn('cancel').onclick = () => {
   cancel()
 }
 btn('accept').onclick = () => {
-  if (plan) finish(island.place(plan.cell, plan.kind, plan.design))
+  if (plan && 'sector' in plan) finish(island.setFloor(plan.cell, plan.sector, plan.pisos))
+  else if (plan) finish(island.place(plan.cell, plan.kind, plan.design))
 }
 btn('remove').onclick = () => {
   if (plan) finish(island.remove(plan.cell))
@@ -244,17 +289,26 @@ menu.onclick = (e) => {
 }
 camera.bind($('game'), (point) => {
   if (!btn('show').hidden) return
-  const cell = isla.pick(point)
-  if (!cell) {
+  const hit = isla.pick(point)
+  if (!hit) {
     if (plan) cancel()
     else if (pieza) notify('Tocá un + o una ficha de la isla')
+    return
+  }
+  const { cell, casa } = hit
+  if (plan && 'sector' in plan && !casa) {
+    cancel()
+    return
+  }
+  if (casa && (!pieza || pieza === 'pueblo') && (!plan || 'sector' in plan)) {
+    piso(casa)
     return
   }
   if (id(cell) === id(FARO)) {
     if (pieza) notify('El muelle queda libre para el velero')
     else view('port')
   } else if (pieza) offer(cell, pieza)
-  else if (island.board.get(cell)?.def.center === 'pueblo') offer(cell, 'pueblo')
+  else if (island.board.get(cell)?.def.center === 'pueblo') camera.focus(cell)
   else camera.focus(cell)
 })
 addEventListener('keydown', (e) => {
@@ -276,6 +330,7 @@ function resize() {
 addEventListener('resize', resize)
 resize()
 sync()
+if (!island.canUndo) notify('Tocá un techo para sumar un piso')
 let shown: string | null | undefined
 let dark = false
 function frame(t: number) {

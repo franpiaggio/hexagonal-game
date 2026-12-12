@@ -114,6 +114,9 @@ export class Camara {
       'map',
     )
   }
+  detail(x: number, z: number, floors: number, yaw: number, tilt: number) {
+    this.go({ x, z, y: 0.28 + floors * 0.21, yaw, pitch: tilt * deg, dist: this.h > this.w ? 7.3 : 6.6 })
+  }
   focus(c: Axial) {
     const v = world(c)
     this.go({ ...this.pose, x: v.x, z: v.z, y: 0.65, dist: this.h > this.w ? 9 : 7.5, pitch: 31 * deg })

@@ -428,3 +428,34 @@ small {
     transition: none !important;
   }
 }
+
+#count {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  font-weight: 750;
+  font-size: 19px;
+}
+#preview button:disabled {
+  opacity: 0.38;
+}
+#preview.vertical {
+  gap: clamp(3px, 1.45vw, 8px);
+}
+#preview.vertical button {
+  width: clamp(45px, 12vw, 58px);
+  height: clamp(45px, 12vw, 58px);
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  #preview.vertical {
+    gap: 4px;
+  }
+  #preview.vertical button {
+    height: clamp(42px, 13.3svh, 54px);
+    width: clamp(42px, 13.3svh, 54px);
+  }
+  #count {
+    height: 24px;
+    font-size: 16px;
+  }
+}

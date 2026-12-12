@@ -5,6 +5,10 @@ import { APOTHEM, sampleAt, type Field } from '../05-juego/terrain.ts'
 import type { Art } from '../06-valle/paisaje.ts'
 import { construcciones } from '../06-valle/pueblos.ts'
 import { vegetacion } from '../06-valle/vegetacion.ts'
+import { key } from '../../src/shared/hex.ts'
+import type { Board } from '../05-juego/rules.ts'
+import { esPatio, type Edificio } from './manzana.ts'
+import { patio, plaza } from './plaza.ts'
 import { FARO } from './isla.ts'
 
 const unit = (t: number) => Math.max(0, Math.min(t, 1))
@@ -168,6 +172,24 @@ const island: Art = {
   },
 }
 
-export function terreno(): Art {
-  return island
+export function terreno(board?: Board, casas: Edificio[] = []): Art {
+  if (!board) return island
+  const lotes = new Map<string, number[]>()
+  for (const { cell, sector } of casas) {
+    const k = key(cell.q, cell.r)
+    if (!lotes.has(k)) lotes.set(k, [])
+    lotes.get(k)!.push(sector)
+  }
+  return {
+    ...island,
+    town(p, own, fields, level) {
+      if (p.def.center === 'pueblo') return plaza(p, own, fields, lotes.get(key(p.cell.q, p.cell.r)) ?? [])
+      return island.town(p, own, fields, level)
+    },
+    flora(p, own, fields, ground, town) {
+      if (p.def.center === 'pueblo') return null
+      if (esPatio(board, p.cell)) return patio(own, fields)
+      return island.flora(p, own, fields, ground, town)
+    },
+  }
 }
