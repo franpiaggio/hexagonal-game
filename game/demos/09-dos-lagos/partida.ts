@@ -6,7 +6,8 @@ import { paisajes, puntuar, type Premio } from './encargos.ts'
 import { alturas } from '../08-bahia/isla.ts'
 
 export type Zona = 'bariloche' | 'lacar'
-export type Pieza = 'pueblo' | 'bosque' | 'monte' | 'soto' | 'linde' | 'lago'
+export type Pieza =
+  'pueblo' | 'bosque' | 'monte' | 'soto' | 'linde' | 'lago' | 'refugio' | 'mercado' | 'hosteria' | 'termas' | 'chacra' | 'faro'
 export const ORIGEN = { q: 0, r: 0 }
 export const TURNOS = 24
 export const id = (c: Axial) => key(c.q, c.r)
@@ -32,7 +33,7 @@ export function celda(x: number, z: number): Axial {
   return { q: a || 0, r: b || 0 }
 }
 
-type Ficha = TileDef & { alturas?: readonly number[]; variante?: number }
+type Ficha = TileDef & { tipo?: Pieza; alturas?: readonly number[]; variante?: number }
 type Accion =
   [q: number, r: number, kind: Pieza, variante: number] | [q: number, r: number, kind: 'pisos', sector: number, pisos: number]
 type Estado = {
@@ -43,13 +44,24 @@ type Estado = {
   logros: number[]
   abiertos: Axial[]
   puertos: Set<string>
+  costas: Set<string>
+  pendientes: Pieza[]
+  ultimas: Map<Pieza, number>
+  nuevas: Pieza[]
   plazas: Set<string>
 }
 type Paso = { accion: Accion; estado: Estado }
 
-function ficha(kind: Pieza, n: number, design: number) {
-  const def: Ficha = tileOf(kind, n)
-  if (kind === 'pueblo' || kind === 'soto' || kind === 'linde') def.edges.fill('pradera')
+// Los módulos compartidos usan el Terreno base. La especialidad distingue
+// fichas visuales y objetivos sin tocar el catálogo de las demos anteriores.
+export const esBarrio = (t: Pieza) => t === 'pueblo' || t === 'mercado' || t === 'refugio' || t === 'hosteria'
+export const esSitio = (t?: Pieza): t is 'termas' | 'chacra' | 'faro' => t === 'termas' || t === 'chacra' || t === 'faro'
+export const tipoDe = (def?: Ficha): Pieza | undefined => def?.tipo ?? (def?.kind as Pieza | undefined)
+export function ficha(kind: Pieza, n: number, design = 0) {
+  const terreno = esBarrio(kind) ? 'pueblo' : esSitio(kind) ? 'pradera' : (kind as TileDef['kind'])
+  const def: Ficha = tileOf(terreno, n)
+  if (terreno !== kind) def.tipo = kind
+  if (esBarrio(kind) || kind === 'soto' || kind === 'linde') def.edges.fill('pradera')
   if (kind === 'soto') {
     if (design < 0 || design > 2) return null
     def.variante = design
@@ -121,31 +133,93 @@ function repartir(seed: number, n: number, estado: Estado, anterior: Pieza[]) {
   const tercera = opciones.find((t) => !par.every((x) => anterior.includes(x)) || !anterior.includes(t))!
   return orden.shuffle([...par, tercera])
 }
-function avanzar(board: Board, seed: number, pasado?: Estado, premio?: Premio): Estado {
+// Las fichas recién ganadas tienen prioridad. Las demás se ordenan por
+// tiempo sin salir. Reservamos un lugar para Terreno básico en cada mano.
+// Una especial sin lugar nunca consume un cupo y conserva su prioridad.
+function progresion(e: Estado, seed: number, n: number, anterior: Pieza[]) {
+  const rng = createRng(seed ^ Math.imul(n + 7, 0x6c8e9cf5))
+  const raras: Pieza[] = []
+  if (e.plazas.size) raras.push('soto')
+  if (e.puertos.size) raras.push('linde')
+  for (const [i, p] of paisajes.entries()) {
+    if (!p.abre || !e.logros[i] || (p.abre === 'faro' && !e.costas.size)) continue
+    raras.push(p.abre)
+  }
+  const edad = (k: Pieza) => n - (e.ultimas.get(k) ?? 0)
+  const ordenar = (lista: Pieza[]) => rng.shuffle(lista).sort((a, b) => edad(b) - edad(a))
+  const terrenos = ordenar([...base])
+  const mano = e.pendientes.filter((k) => raras.includes(k)).slice(0, 2)
+  e.nuevas = [...mano]
+  e.pendientes = e.pendientes.filter((t) => !mano.includes(t))
+  const cupo = raras.length >= 3 && n % 3 !== 0 ? 2 : 1
+  for (const k of ordenar(raras)) {
+    if (mano.length >= cupo) break
+    if (!mano.includes(k) && (!anterior.includes(k) || raras.length > 2)) mano.push(k)
+  }
+  for (const k of terrenos) {
+    if (mano.length === 3) break
+    if (mano.length === 2 && anterior.includes(k) && mano.every((t) => anterior.includes(t))) continue
+    mano.push(k)
+  }
+  if (!e.nuevas.length) rng.shuffle(mano)
+  return mano
+}
+function avanzar(board: Board, seed: number, clasico: boolean, pasado?: Estado, premio?: Premio): Estado {
   const logros = pasado?.logros.slice() ?? paisajes.map(() => 0)
   for (const i of premio?.esquinas ?? []) logros[i]++
   const puntos = (pasado?.puntos ?? 0) + (premio?.puntos ?? 0)
   const restantes = pasado ? pasado.restantes - 1 + (premio?.extra ?? 0) : TURNOS
   const abiertos = !restantes ? [] : board.cells.size ? board.open().filter(editable) : [ORIGEN, ...vecinas(ORIGEN)]
-  const puertos = new Set<string>(),
+  const costas = new Set<string>(),
+    puertos = new Set<string>(),
     plazas = new Set<string>()
   for (const c of abiertos) {
     const lados = vecinas(c).map((x) => board.get(x)?.def.kind)
     if (lados.includes('pueblo')) plazas.add(id(c))
-    if (lados.includes('lago') && ![...amarres(board, c).values()].includes(-1)) puertos.add(id(c))
+    if (lados.includes('lago')) {
+      costas.add(id(c))
+      if (![...amarres(board, c).values()].includes(-1)) puertos.add(id(c))
+    }
   }
-  const estado: Estado = { board, mano: [], puntos, restantes, logros, abiertos, puertos, plazas }
-  estado.mano = repartir(seed, board.cells.size, estado, pasado?.mano ?? [])
+  const pendientes = pasado?.pendientes.slice() ?? []
+  const ultimas = new Map(pasado?.ultimas)
+  if (!clasico)
+    for (const i of premio?.estrenos ?? []) {
+      const t = paisajes[i].abre
+      if (t) pendientes.push(t)
+    }
+  const estado: Estado = {
+    board,
+    mano: [],
+    puntos,
+    restantes,
+    logros,
+    abiertos,
+    puertos,
+    plazas,
+    costas,
+    pendientes,
+    ultimas,
+    nuevas: [],
+  }
+  const n = board.cells.size
+  const clasica = clasico || !logros.some(Boolean)
+  if (restantes) {
+    estado.mano = clasica ? repartir(seed, n, estado, pasado?.mano ?? []) : progresion(estado, seed, n, pasado?.mano ?? [])
+    for (const t of estado.mano) ultimas.set(t, n)
+  }
   return estado
 }
 export class Partida {
   readonly seed: number
+  readonly clasico: boolean
   private inicial: Estado
   private pasos: Paso[] = []
   private turno = 0
-  constructor(seed = 161) {
+  constructor(seed = 161, clasico = false) {
+    this.clasico = clasico
     this.seed = seed >>> 0
-    this.inicial = avanzar(new Board(createRng(this.seed)), this.seed)
+    this.inicial = avanzar(new Board(createRng(this.seed)), this.seed, clasico)
   }
   private get actual() {
     return this.turno ? this.pasos[this.turno - 1].estado : this.inicial
@@ -171,6 +245,9 @@ export class Partida {
   get mano() {
     return this.actual.mano
   }
+  get nuevas() {
+    return this.actual.nuevas
+  }
   get logros() {
     return this.actual.logros
   }
@@ -178,7 +255,8 @@ export class Partida {
     if (!editable(cell) || !this.mano.includes(kind) || this.board.get(cell)) return null
     if (kind === 'linde' && !this.actual.puertos.has(id(cell))) return null
     if (kind === 'soto' && !this.actual.plazas.has(id(cell))) return null
-    const lados = vecinas(cell).map((c) => this.board.get(c)?.def.kind)
+    if (kind === 'faro' && !this.actual.costas.has(id(cell))) return null
+    const lados = vecinas(cell).map((c) => tipoDe(this.board.get(c)?.def))
     if (this.board.cells.size && !lados.some(Boolean)) return null
     return puntuar(kind, lados, this.logros)
   }
@@ -208,7 +286,7 @@ export class Partida {
     const old = this.board.get(cell)
     const b = this.board.clone()
     if (kind === 'pisos') {
-      if (a.length !== 5 || !Number.isInteger(pisos) || pisos < 1 || pisos > 4 || n < 0 || n > 5 || old?.def.kind !== 'pueblo')
+      if (a.length !== 5 || !Number.isInteger(pisos) || pisos < 1 || pisos > 4 || n < 0 || n > 5 || old?.def.center !== 'pueblo')
         return null
       if (alturas(b, cell)[n] === pisos) return null
       // El piso elegido pertenece a la esquina entera, aun cuando la
@@ -233,7 +311,7 @@ export class Partida {
     if (!def) return null
     b.put(def, 0, cell)
     crecer(b)
-    return avanzar(b, this.seed, this.actual, premio)
+    return avanzar(b, this.seed, this.clasico, this.actual, premio)
   }
   private commit(a: Accion) {
     const estado = this.construir(a)
@@ -256,14 +334,19 @@ export class Partida {
     return this.commit([cell.q, cell.r, 'pisos', sector, pisos])
   }
   save() {
-    return JSON.stringify({ version: 3, seed: this.seed, turno: this.turno, acciones: this.pasos.map((p) => p.accion) })
+    return JSON.stringify({
+      version: this.clasico ? 3 : 4,
+      seed: this.seed,
+      turno: this.turno,
+      acciones: this.pasos.map((p) => p.accion),
+    })
   }
   static load(raw: string) {
     try {
       const obj = JSON.parse(raw)
       if (
         !obj ||
-        obj.version !== 3 ||
+        (obj.version !== 3 && obj.version !== 4) ||
         obj.seed !== obj.seed >>> 0 ||
         !Number.isInteger(obj.turno) ||
         !Array.isArray(obj.acciones) ||
@@ -271,7 +354,7 @@ export class Partida {
         obj.turno > obj.acciones.length
       )
         return null
-      const p = new Partida(obj.seed)
+      const p = new Partida(obj.seed, obj.version === 3)
       for (const a of obj.acciones) if (!Array.isArray(a) || !p.commit(a as Accion)) return null
       p.turno = obj.turno
       return p

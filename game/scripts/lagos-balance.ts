@@ -2,7 +2,7 @@
 // node --experimental-strip-types scripts/lagos-balance.ts 200 400 600 800
 import assert from 'node:assert/strict'
 import { metas as metasActuales, paisajes, PREMIO } from '../demos/09-dos-lagos/encargos.ts'
-import { Partida, editable, vecinas, TURNOS, type Pieza } from '../demos/09-dos-lagos/partida.ts'
+import { Partida, tipoDe, editable, vecinas, TURNOS, type Pieza } from '../demos/09-dos-lagos/partida.ts'
 import type { Axial } from '../src/shared/hex.ts'
 import { createRng } from '../src/shared/random.ts'
 
@@ -13,26 +13,30 @@ type Opcion = { cell: Axial; kind: Pieza; puntos: number; extra: number }
 
 // Estimar cuántas esquinas abiertas quedan a una ficha de formar un trío.
 // No se consulta la mano siguiente. El puntaje real siempre sale de Partida.
-const pares = new Map<string, number>()
+const pares = new Map<string, Set<number>>()
 for (const [n, { trio }] of paisajes.entries()) {
   for (let i = 0; i < 3; i++) {
     const a = trio[i],
       b = trio[(i + 1) % 3]
-    pares.set(a + b, n)
-    pares.set(b + a, n)
+    for (const k of [a + b, b + a]) {
+      if (!pares.has(k)) pares.set(k, new Set())
+      pares.get(k)!.add(n)
+    }
   }
 }
 function potencial(p: Partida, cell: Axial, kind: Pieza) {
   const alrededor = vecinas(cell)
-  const tipos = alrededor.map((c) => p.board.get(c)?.def.kind)
+  const tipos = alrededor.map((c) => tipoDe(p.board.get(c)?.def))
   let n = 0
   for (let i = 0; i < 6; i++) {
     if (tipos[i] || !editable(alrededor[i])) continue
     for (const k of [(i + 5) % 6, (i + 1) % 6]) {
       const otra = tipos[k]
       if (!otra) continue
-      const paisaje = pares.get(kind + otra)
-      if (paisaje !== undefined) n += p.logros[paisaje] ? 7 : 11
+      const posibles = pares.get(kind + otra)
+      if (!posibles) continue
+      const activos = [...posibles].filter((j) => j < 3 || p.logros[j - 3])
+      if (activos.length) n += activos.some((j) => !p.logros[j]) ? 14 : 7
     }
   }
   return n
@@ -85,7 +89,7 @@ function jugar(seed: number, perfil: Perfil) {
     assert.ok(turnos <= maxTurnos, contexto)
   }
   assert.equal(p.restantes, 0)
-  return { puntos: p.puntos, turnos, lagos }
+  return { puntos: p.puntos, turnos, lagos, rutas: p.logros.filter(Boolean).length, tramos: p.logros.slice(6).filter(Boolean).length }
 }
 
 const cantidad = Number(process.argv[2] ?? 100)
@@ -107,6 +111,8 @@ function resumir(perfil: Perfil) {
     máximo: percentil(100),
     turnos: media(partidas.reduce((n, p) => n + p.turnos, 0)),
     [`${maxTurnos} turnos`]: porcentaje(partidas.filter((p) => p.turnos === maxTurnos).length),
+    tríos: media(partidas.reduce((a, p) => a + p.rutas, 0)),
+    unaRuta: porcentaje(partidas.filter((p) => p.tramos).length),
     'con lago': porcentaje(partidas.filter((p) => p.lagos > 0).length),
     ...Object.fromEntries(metas.map((m) => [`≥ ${m}`, porcentaje(partidas.filter((p) => p.puntos >= m).length)])),
   }

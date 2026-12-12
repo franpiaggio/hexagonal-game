@@ -1,7 +1,7 @@
 import { DoubleSide, Group, Matrix4, Mesh, MeshLambertMaterial, Vector3 } from 'three'
 import { hexDistance, key, type Axial } from '../../src/shared/hex.ts'
 import { edificar } from './arquitectura.ts'
-import type { Edificio } from '../08-bahia/manzana.ts'
+import type { Edificio } from './barrios.ts'
 
 type Casa = {
   mesh: Mesh

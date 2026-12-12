@@ -1,3 +1,4 @@
+import { nevar, copos } from './invierno.ts'
 import {
   Color,
   DirectionalLight,
@@ -14,7 +15,7 @@ import {
   WebGLRenderer,
 } from 'three'
 import { type Axial } from '../../src/shared/hex.ts'
-import { Board, tileOf } from '../05-juego/rules.ts'
+import { Board } from '../05-juego/rules.ts'
 import { cornerOf } from '../05-juego/terrain.ts'
 import { Landscape, miniature, release } from '../06-valle/paisaje.ts'
 import { Software as Tarjetas } from '../06-valle/software.ts'
@@ -22,12 +23,14 @@ import { type Point } from '../06-valle/gestos.ts'
 import { Software } from '../08-bahia/software.ts'
 import { Camara, clamp, MAR, world } from './camara.ts'
 import { Lago, type Luz } from './lago.ts'
-import { amarres, celda, id, vecinas, type Zona, type Pieza } from './partida.ts'
+import { amarres, celda, id, vecinas, ficha, esSitio, esBarrio, tipoDe, type Zona, type Pieza } from './partida.ts'
 import { createRng } from '../../src/shared/random.ts'
 import { variante } from '../../src/shared/variante.ts'
 import { terreno } from '../08-bahia/terreno.ts'
 import { patio } from '../08-bahia/plaza.ts'
-import { resolver, type Edificio } from '../08-bahia/manzana.ts'
+import { resolver, type Edificio } from './barrios.ts'
+import { edificar } from './arquitectura.ts'
+import { construirParaje, resolverParajes } from './parajes.ts'
 import { Obras } from './obras.ts'
 import { civico } from './civico.ts'
 import { lanin } from './lanin.ts'
@@ -47,43 +50,61 @@ const luces = {
 export function tarjeta(canvas: HTMLCanvasElement, kind: Pieza) {
   const render = new Tarjetas(canvas)
   render.setSize(192, 192)
-  const art = terreno()
-  const def = tileOf(kind, 91)
-  if (kind === 'soto' || kind === 'linde') {
-    def.edges.fill('pradera')
-  }
+  const def = ficha(kind, kind === 'refugio' ? 67 : 91)!
+  const b = new Board(createRng(91)),
+    cell = { q: 0, r: 0 }
+  b.put(def, 0, cell)
+  const casas = esBarrio(kind) ? resolver(b) : []
+  const art = terreno(b, casas)
   const obj =
     kind === 'lago'
       ? new Group()
       : miniature(
-          { def, cell: { q: 0, r: 0 }, rot: 0 },
+          { def, cell, rot: 0 },
           kind === 'linde'
             ? { ...art, flora: () => muelle('bariloche', 5) }
             : kind === 'soto'
               ? { ...art, flora: (_p, f, around) => patio(f, around) }
-              : art,
+              : esSitio(kind)
+                ? { ...art, flora: () => null }
+                : art,
         )
+  const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
   if (kind === 'lago') {
-    const b = new Board(createRng(91)),
-      cell = { q: 0, r: 0 }
-    b.put(def, 0, cell)
-    const m = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
-    obj.add(new Mesh(agua(b, cell), m))
+    obj.add(new Mesh(agua(b, cell), material))
     obj.position.y = 0.3
   }
+  if (esSitio(kind)) {
+    obj.add(
+      new Mesh(
+        construirParaje({
+          tipo: kind,
+          modo: kind === 'termas' ? 2 : 0,
+          entrada: 5,
+          color: 0,
+          semilla: def.id,
+          bordes: [3, 0, 2, 0, 3, 1],
+        }),
+        material,
+      ),
+    )
+  }
+  for (const casa of casas) obj.add(new Mesh(edificar(casa, 'lacar'), material))
   const scene = new Scene(),
     sun = new DirectionalLight()
   scene.add(obj, sun)
   const cam = new OrthographicCamera(-2.22, 2.22, 2.22, -2.22, 0.1, 70)
   const top = kind === 'monte'
   if (top) cam.zoom = 0.71
+  if (kind === 'faro') cam.zoom = 0.83
   if (kind === 'linde') cam.zoom = 0.81
   if (kind === 'bosque') cam.zoom = 0.91
   cam.updateProjectionMatrix()
   cam.position.set(4.6, top ? 7 : 8, 10)
-  cam.lookAt(0, top ? 1.27 : kind === 'bosque' ? 0.29 : 0.08, 0)
+  cam.lookAt(0, top ? 1.27 : kind === 'faro' ? 0.9 : kind === 'lago' ? 0.08 : 0.32, 0)
   render.render(scene, cam)
   release(obj)
+  material.dispose()
 }
 
 function renderer(canvas: HTMLCanvasElement) {
@@ -98,6 +119,8 @@ function renderer(canvas: HTMLCanvasElement) {
 }
 
 export class Escena {
+  invierno = false
+  private cubierto = false
   camera = new Camara()
   private scene = new Scene()
   private root = new Group()
@@ -196,7 +219,9 @@ export class Escena {
     this.sun.color.set(col)
     this.sun.intensity = str
     this.sun.position.set(-19, m === 'dia' ? 36 : 20, m === 'noche' ? -12 : 11)
+    if (this.cubierto) nevar(this.root, false)
     this.windows()
+    if (this.cubierto) nevar(this.root, true)
     this.draw.shadowMap.needsUpdate = this.camera.dirty = true
   }
   // El contorno y los muelles siguen la silueta que dibuja el jugador.
@@ -225,11 +250,13 @@ export class Escena {
       }
     }
     const barcos = amarres(board)
+    const parajes = resolverParajes(board)
     const activos = new Map<string, Mesh>()
     for (const [k, p] of board.cells) {
-      const tipo = p.def.kind
+      const tipo = tipoDe(p.def)!
+      const plano = parajes.get(k)
       const n = variante(p.def)
-      if (tipo !== 'lago' && tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
+      if (!plano && tipo !== 'lago' && tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
       const lado = barcos.get(k) ?? -1
       const vecindad =
         tipo === 'lago'
@@ -237,13 +264,22 @@ export class Escena {
               .map((c) => board.get(c)?.def.kind ?? '-')
               .join(',')
           : ''
-      const clave = [k, tipo, p.def.id, n, lado, zona, vecindad].join('/')
+      const clave = [k, tipo, p.def.id, n, lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
       let mesh = this.mallas.get(clave)
       if (!mesh) {
-        const g = tipo === 'lago' ? agua(board, p.cell) : tipo === 'linde' ? muelle(zona, lado) : n === 1 ? civico() : lanin()
+        const g = plano
+          ? construirParaje(plano)
+          : tipo === 'lago'
+            ? agua(board, p.cell)
+            : tipo === 'linde'
+              ? muelle(zona, lado)
+              : n === 1
+                ? civico()
+                : lanin()
         mesh = new Mesh(g, this.material)
         mesh.position.copy(world(p.cell))
         mesh.userData.cell = p.cell
+        mesh.userData.agua = tipo === 'lago' || tipo === 'termas'
         mesh.receiveShadow = mesh.castShadow = true
         this.paisaje.add(mesh)
       }
@@ -257,6 +293,7 @@ export class Escena {
     this.mallas = activos
   }
   sync(board: Board, zona: Zona, open: Axial[] = [], chosen?: Axial, sector?: number) {
+    if (this.cubierto) nevar(this.root, false)
     this.zona = this.agua.zona = zona
     this.celdas = [...board.cells.values()].map((p) => p.cell)
     this.ubicaciones = new Set(board.cells.keys())
@@ -278,10 +315,13 @@ export class Escena {
         art.ground(g, f)
         // El patio del edificio histórico queda a una sola cota.
         const def = board.get(celda(f.cx, f.cz))?.def
-        if (def && (def.kind === 'linde' || (def.kind === 'soto' && variante(def) > 0))) {
+        if (def && (esSitio(tipoDe(def)) || def.kind === 'linde' || (def.kind === 'soto' && variante(def) > 0))) {
           const pos = g.getAttribute('position')
           for (let i = 0; i < pos.count; i++) {
-            const radial = Math.max(Math.abs(pos.getX(i)), Math.abs(pos.getX(i)) * 0.5 + Math.abs(pos.getZ(i)) * 0.8660254)
+            const radial = Math.max(
+              Math.abs(pos.getX(i) - f.cx),
+              Math.abs(pos.getX(i) - f.cx) * 0.5 + Math.abs(pos.getZ(i) - f.cz) * 0.8660254,
+            )
             const t = clamp((radial - 1.5) * 4.31, 0, 1)
             pos.setY(i, pos.getY(i) * t)
           }
@@ -289,7 +329,7 @@ export class Escena {
         }
       },
       flora(p, f, vecinas, g, town) {
-        if (p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
+        if (esSitio(tipoDe(p.def)) || p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
         if (p.def.kind === 'soto') return patio(f, vecinas)
         const arboles = art.flora(p, f, vecinas, g, town)
         if (!arboles) return null
@@ -341,6 +381,8 @@ export class Escena {
       for (const v of g.userData.chimneys ?? []) this.fires.push(new Vector3().fromArray(v))
     }
     if (this.light === 'noche') this.windows()
+    if (this.invierno) nevar(this.root, true)
+    this.cubierto = this.invierno
     const sc = this.sun.shadow.camera
     Object.assign(sc, { left: -size, right: size, top: size, bottom: -size, near: 0.15, far: 100 })
     sc.updateProjectionMatrix()
@@ -365,7 +407,7 @@ export class Escena {
     this.obras.tick(t)
     this.obras.tick(t + 1000)
     this.camera.dirty = this.draw.shadowMap.needsUpdate = true
-    return imprimir(this.scene, this.zona!, this.light, nombre, lago, this.celdas)
+    return imprimir(this.scene, this.zona!, this.light, nombre, lago, this.celdas, this.invierno)
   }
   zoomCasa() {
     const h = this.selected[0]
@@ -483,7 +525,7 @@ export class Escena {
         r.setSize(this.w, this.h)
       }
       r.render(this.scene, c.cam)
-      this.agua.compose(c, this.light, this.celdas)
+      this.agua.compose(c, this.light, this.celdas, this.invierno)
       c.dirty = false
     }
     this.agua.draw(time, busy)
@@ -496,6 +538,7 @@ export class Escena {
     const g = this.fx,
       c = this.camera
     g.clearRect(0, 0, this.w, this.h)
+    if (this.invierno) copos(g, t, this.w, this.h)
     const night = this.light === 'noche'
     g.fillStyle = night ? '#bbc8e6' : '#fff7df'
     for (let i = 0; i < this.fires.length; i++) {

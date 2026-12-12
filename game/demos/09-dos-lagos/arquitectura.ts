@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
-import type { Edificio } from '../08-bahia/manzana.ts'
+import type { Edificio, Barrio } from './barrios.ts'
 import { hosteria } from '../08-bahia/hosteria.ts'
 
 type Zona = 'bariloche' | 'lacar'
@@ -333,6 +333,203 @@ function individual(e: Edificio, zona: Zona) {
   return b.terminar()
 }
 
+// Tres colores por barrio y dos chapas que pueden cruzar una medianera
+// entre barrios distintos. Son los dominios de cubierta de barrios.ts.
+const chapas = [0xd84827, 0xb12917, 0xe95a2b, 0x755248, 0x3d615d, 0x905333, 0x167976, 0x2d565d, 0x218c83, 0x895149, 0x365958]
+const muros = {
+  refugio: [0x905237, 0xb26937, 0x72452b, 0xa95931],
+  mercado: [0xe8a638, 0x419696, 0xc75432, 0x85a85c],
+  hosteria: [0xffedd4, 0xe5c597, 0xffdfaa, 0xeedec3],
+}
+const lonas = [0xd93028, 0x126a78, 0x388543, 0xef8223]
+const crema = 0xfff1cb
+
+function fogon(b: Taller, x: number, cima: number) {
+  const z = -0.161
+  b.caja(laja[3], x, cima - 0.252, z, 0.11, 0.52, 0.121)
+  b.caja(marco, x, cima, z, 0.144, 0.048, 0.151)
+  b.caja(laja[0], x, cima + 0.032, z, 0.125, 0.021, 0.13)
+  b.bocas.push(b.punto(x, cima + 0.06, z))
+}
+
+// Lona con siete paños y faldones plegados sobre el mostrador. La tienda
+// exenta abre a la plaza (+Z). Una tienda unida abre al lado opuesto de
+// la medianera (-Z) y deja siempre libre el pasaje bajo la galería.
+function puesto(b: Taller, w: number, z: number, t: number, frente: number) {
+  const s = Math.sign(z),
+    largo = [0.15, 0.205, 0.247][frente],
+    fin = z + s * largo
+  const ancho = (2 * w) / 7
+  for (let i = 0; i < 7; i++) {
+    const x = -w + ancho * i
+    const c = i % 2 ? crema : t
+    b.cara(c, [x, 0.47, z], [x + ancho, 0.47, z], [x + ancho, 0.371, fin], [x, 0.371, fin])
+    b.cara(c, [x, 0.371, fin], [x + ancho, 0.371, fin], [x + ancho, 0.313, fin], [x, 0.313, fin])
+    b.cara(c, [x, 0.313, fin], [x + ancho, 0.313, fin], [x + ancho / 2, 0.294, fin])
+  }
+  for (const j of [-1, 1]) b.caja(viga, j * (w - 0.025), 0.208, fin - 0.018 * s, 0.025, 0.35, 0.025)
+  if (!frente) return
+  const y = fin - 0.046 * s
+  b.caja(viga, 0, 0.115, y, w * 1.6, 0.128, 0.109)
+  b.caja(cipres, 0, 0.181, y, w * 1.69, 0.025, 0.124)
+  for (let j = 0; j < 3; j++) {
+    const x = (j - 1) * w * 0.53
+    b.caja([0xe3441f, 0x78a83c, 0xffc338][j], x, 0.209, y, w * 0.45, 0.044, 0.088)
+    b.caja([0xfc7d35, 0xb1d352, 0xffde74][j], x, 0.232, y, w * 0.26, 0.029, 0.067)
+  }
+}
+
+// Galería de piedra y madera pintada, con baranda y jardineras.
+function galeriaBlanca(b: Taller, w: number, z: number, pisos: number, t: number, frente: number, unida = false) {
+  const s = Math.sign(z)
+  const fin = z + s * (frente === 2 ? 0.188 : 0.134)
+  const dy = unida ? 0.445 : 0.417
+  const h = (unida ? 0.055 : 0.064) + dy * pisos
+  for (const x of [-w, 0, w]) {
+    if (!x) continue
+    b.caja(crema, x, h / 2, fin, 0.037, h, 0.034)
+    b.caja(laja[0], x, 0.105, fin, 0.066, 0.2, 0.065)
+  }
+  for (let j = 0; j < pisos; j++) {
+    const y = (unida ? 0.055 : 0.064) + j * dy
+    b.caja(0x9b7351, 0, y + 0.018, (fin + z) / 2, 2 * w + 0.055, 0.033, Math.abs(fin - z) + 0.057)
+    b.caja(crema, 0, y + 0.156, fin, 2 * w + 0.03, 0.027, 0.031)
+    for (let k = -3; k <= 3; k++) {
+      if (j === 0 && Math.abs(k) <= 1) continue
+      b.caja(crema, (w * k) / 4, y + 0.092, fin, 0.021, 0.113, 0.017)
+    }
+    if (j === 0) continue
+    b.caja(viga, 0, y + 0.117, fin + 0.026 * s, 0.284, 0.063, 0.061)
+    for (let k = 0; k < 5; k++) b.caja(k % 2 ? 0xf45442 : 0x547c33, (k - 2) * 0.055, y + 0.161, fin + 0.029 * s, 0.058, 0.051, 0.056)
+  }
+  const esquina = fin + 0.041 * s
+  b.cara(t, [-w - 0.054, h + 0.028, z], [w + 0.054, h + 0.028, z], [w + 0.054, h - 0.054, esquina], [-w - 0.054, h - 0.054, esquina])
+  b.caja(crema, 0, h - 0.07, esquina, 2 * w + 0.116, 0.034, 0.034)
+}
+
+// Refugio de troncos. El faldón de chapa llega casi hasta el deck.
+// Cuando se piden más pisos se levanta el basamento, sin deformar el ático.
+function alpina(e: Edificio) {
+  const b = new Taller(e)
+  const { modelo, frente, cubierta: indice, pintura } = e.barrio!
+  const t = chapas[indice],
+    pared = muros.refugio[pintura]
+  const w = 0.35,
+    d = 0.344,
+    h = 0.249 + (e.pisos - 1) * 0.4,
+    rise = [0.772, 0.933, 0.836][modelo]
+  b.caja(laja[3], 0, 0.013, 0, 2 * w, 0.2, 2 * d)
+  b.caja(pared, 0, (h + 0.106) / 2, 0, 2 * w, h - 0.106, 2 * d)
+  for (const s of [-1, 1]) {
+    const z = s * d,
+      p = fachada(b, false, z)
+    b.cara(pared, [-w * s, h, z], [w * s, h, z], [0, h + rise, z])
+    for (let y = 0.154; y < h + rise - 0.05; y += 0.069) {
+      const radio = w * (1 - Math.max(0, y + 0.009 - h) / rise)
+      p(viga, -radio, y, radio, y + 0.009, 0.003)
+    }
+    const ancho = modelo === 1 ? 0.172 : 0.14
+    const base = h + 0.211,
+      cima = h + rise - 0.126
+    b.cara(vidrio, [-ancho * s, base, z + 0.01 * s], [ancho * s, base, z + 0.01 * s], [0, cima, z + 0.01 * s])
+    p(marfil, -0.011, base, 0.011, cima, 0.016)
+    p(marfil, -ancho - 0.01, base - 0.026, ancho + 0.01, base, 0.015)
+    ventana(p, 0, h + 0.028, 0.149, 0.19, luz, true)
+    for (let i = 0; i < e.pisos - 1; i++) {
+      for (const j of [-1, 1]) ventana(fachada(b, true, s * w), j * 0.174, 0.27 + i * 0.4, 0.151, 0.169, luz, false)
+      ventana(p, 0, 0.27 + i * 0.4, 0.177, 0.156, luz, false)
+    }
+  }
+  b.caja(marco, 0, 0.217, d + 0.018, 0.188, 0.328, 0.037)
+  b.caja(cipres, 0, 0.22, d + 0.044, 0.149, 0.29, 0.018)
+  b.caja(luz, 0, 0.292, d + 0.061, 0.084, 0.089, 0.018)
+  cubierta(b, w, d, h, rise, t, true, false)
+  balcon(b, w - 0.073, d, 0.104, frente === 2, t)
+  if (frente === 1) lucarna(b, 1, w, h, rise, t)
+  fogon(b, -0.12, h + rise + 0.116)
+  return b.terminar()
+}
+
+// Los puestos bajos de la feria despliegan una lona hasta los dos aleros.
+// Los talleres de dos pisos conservan la cubierta de tejuelas.
+function carpa(b: Taller, w: number, d: number, h: number, rise: number, t: number) {
+  const punta = h + rise + 0.02
+  const alero = h - 0.029
+  const l = d + 0.084
+  const extremo = w + 0.069
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const a = s * l * ((2 * i) / 7 - 1),
+        z = s * l * ((2 * (i + 1)) / 7 - 1)
+      const c = i % 2 ? crema : t
+      const x = s * extremo
+      b.cara(c, [0, punta, a], [0, punta, z], [x, alero, z], [x, alero, a])
+      b.cara(c, [x, alero, a], [x, alero, z], [x, alero - 0.051, z], [x, alero - 0.051, a])
+      b.cara(c, [x, alero - 0.051, a], [x, alero - 0.051, z], [x, alero - 0.083, (a + z) * 0.5])
+    }
+    for (const j of [-1, 1]) {
+      b.cara(crema, [0, punta, j * l], [s * extremo, alero, j * l], [s * extremo, alero - 0.034, j * l], [0, punta - 0.034, j * l])
+    }
+  }
+  b.caja(cipres, 0, punta + 0.01, 0, 0.029, 0.029, l * 2 + 0.011)
+}
+function local(e: Edificio, tipo: Exclude<Barrio, 'refugio'>) {
+  const b = new Taller(e)
+  const { modelo, frente, cubierta: indice, pintura } = e.barrio!
+  const t = chapas[indice],
+    pared = muros[tipo][pintura]
+  const hotel = tipo === 'hosteria',
+    w = hotel ? 0.354 : 0.328,
+    d = hotel ? 0.293 : 0.255
+  const h = 0.064 + 0.417 * e.pisos
+  const rise = hotel ? (modelo === 1 ? 0.414 : 0.322) : 0.224
+  const base = hotel ? 0.452 : 0.121
+  b.caja(laja[3], 0, (base - 0.092) / 2, 0, 2 * w, base + 0.092, 2 * d)
+  b.caja(pared, 0, (h + base) / 2, 0, 2 * w, h - base, 2 * d)
+  for (const s of [-1, 1]) {
+    const z = d * s,
+      x = w * s,
+      p = fachada(b, false, z),
+      q = fachada(b, true, x)
+    if (hotel) {
+      piedra(p, -w, w, 0.011, base, 5)
+      piedra(q, -d, d, 0.011, base, 5)
+    }
+    b.cara(pared, [-x, h, z], [x, h, z], [0, h + rise, z])
+    ventana(p, 0, h + rise * 0.33, 0.097, 0.095, luz, true)
+    for (let i = 0; i < e.pisos; i++) {
+      const y = 0.272 + i * 0.417
+      for (const j of [-1, 1]) {
+        ventana(q, j * d * 0.46, y, 0.135, 0.167, j === s || i === 0 ? luz : vidrio, true)
+        ventana(p, j * w * 0.562, y, 0.143, 0.163, luz, true)
+      }
+      p(hotel ? marco : crema, -w, y + 0.171, w, y + 0.197, 0.01)
+      q(hotel ? marco : crema, -d, y + 0.171, d, y + 0.197, 0.01)
+    }
+    for (const j of [-1, 1]) b.caja(hotel ? viga : crema, x, h / 2, j * z, 0.023, h, 0.023)
+  }
+  b.caja(marco, 0, 0.207, d + 0.021, 0.139, 0.326, 0.041)
+  b.caja(luz, 0, 0.267, d + 0.045, 0.092, 0.116, 0.011)
+  if (!hotel && modelo !== 2) carpa(b, w, d, h, rise, lonas[pintura])
+  else cubierta(b, w, d, h, rise, t, hotel, false)
+  if (hotel) {
+    galeriaBlanca(b, w - 0.023, d, e.pisos, t, frente)
+    if (modelo === 1) galeriaBlanca(b, w - 0.039, -d, e.pisos, t, 1)
+    lucarna(b, 1, w, h, rise, t)
+    if (frente === 2) lucarna(b, -1, w, h, rise, t)
+    fogon(b, -0.133, h + rise + 0.127)
+  } else {
+    puesto(b, w + 0.028, d, lonas[pintura], modelo === 1 ? 2 : frente)
+    puesto(b, w + 0.018, -d, lonas[pintura], 0)
+    if (modelo === 1 || frente === 2) {
+      const base = h + rise
+      b.caja(viga, 0.009, base + 0.147, 0.102, 0.018, 0.327, 0.018)
+      b.cara(lonas[pintura], [0.019, base + 0.293, 0.102], [0.246, base + 0.236, 0.102], [0.019, base + 0.177, 0.102])
+    }
+  }
+  return b.terminar()
+}
+
 const clave = (r: number, g: number, b: number) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255)
 function tintes(zona: Zona) {
   const antes = [0xb73725, 0xdf5731, 0x683b2b, 0x226765, 0x993b27, 0xb87749, 0xc98e54, 0x9b5535, 0xffe1ab, 0x81482c, 0xffefd0]
@@ -340,16 +537,30 @@ function tintes(zona: Zona) {
   return new Map(antes.map((t, i) => [clave(color(t).r, color(t).g, color(t).b), color(despues[i])]))
 }
 const materiales = { bariloche: tintes('bariloche'), lacar: tintes('lacar') }
+function claveTinta(c: number) {
+  const { r, g, b } = color(c)
+  return clave(r, g, b)
+}
+const chapasBase = [0xb73725, 0xdf5731, 0x683b2b, 0x226765, 0x993b27].map(claveTinta)
+const murosBase = [0xb87749, 0xc98e54, 0x9b5535, 0xffe1ab, 0x81482c].map(claveTinta)
 
 export function edificar(e: Edificio, zona: Zona): BufferGeometry {
   const a = e.ala
-  if (!a) return individual(e, zona)
+  const estilo = e.barrio
+  if (!a) {
+    if (!estilo || estilo.tipo === 'pueblo') return individual(e, zona)
+    return estilo.tipo === 'refugio' ? alpina(e) : local(e, estilo.tipo)
+  }
   // Se conserva exactamente el encuentro de las medianeras. La cara de
   // calle recibe los materiales locales sin invadir la unión ni el paso.
   const g = hosteria(a)
   const p = g.getAttribute('position'),
     rgb = g.getAttribute('color')
-  const tintas = materiales[zona]
+  const tintas = estilo ? new Map(materiales[zona]) : materiales[zona]
+  if (estilo) {
+    tintas.set(chapasBase[a.techo], color(chapas[estilo.cubierta]))
+    if (estilo.tipo !== 'pueblo') tintas.set(murosBase[a.paleta], color(muros[estilo.tipo][estilo.pintura]))
+  }
   for (let i = 0; i < p.count; i++) {
     if (p.getY(i) < -0.04) p.setY(i, -0.09)
     const destino = tintas.get(clave(rgb.getX(i), rgb.getY(i), rgb.getZ(i)))
@@ -359,13 +570,19 @@ export function edificar(e: Edificio, zona: Zona): BufferGeometry {
   const w = a.modo === 'mirador' ? 0.237 : 0.298
   const fin = a.modo === 'hilera' ? a.largo : a.modo === 'galeria' ? 0.216 : a.largo - 0.17
   const frente = fachada(b, false, -0.297)
-  if (zona === 'bariloche') {
+  if (estilo?.tipo === 'mercado') {
+    puesto(b, w + 0.027, -0.3, lonas[estilo.pintura], estilo.modelo === 1 ? 2 : estilo.frente)
+  } else if (estilo?.tipo === 'refugio') {
+    for (let y = 0.152; y < 0.055 + 0.445 * a.pisos; y += 0.069) frente(viga, -w, y, w, y + 0.01, 0.002)
+    for (const j of [-1, 1]) b.caja(cipres, j * (w - 0.006), 0.271, -0.317, 0.039, 0.455, 0.038)
+  } else if (zona === 'bariloche' || estilo?.tipo === 'hosteria') {
     piedra(frente, -w, w, 0.142, 0.46, 4)
     piedra(fachada(b, true, w), -fin, 0.297, 0.142, 0.46, 4)
     piedra(fachada(b, true, -w), -0.297, fin, 0.142, 0.46, 4)
   } else {
     for (let i = -5; i <= 5; i++) frente(viga, (i * w) / 6 - 0.004, 0.142, (i * w) / 6 + 0.004, 0.055 + 0.445 * a.pisos, 0.002)
   }
+  if (estilo?.tipo === 'hosteria') galeriaBlanca(b, w - 0.021, -0.299, a.pisos, chapas[estilo.cubierta], estilo.frente, true)
   // Una única malla por edificio conserva el sombreado y el picking de la obra.
   for (const [name, extra] of [
     ['position', b.pos],

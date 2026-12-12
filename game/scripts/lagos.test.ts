@@ -1,16 +1,33 @@
+import { Group, Mesh } from 'three'
+import { nevar } from '../demos/09-dos-lagos/invierno.ts'
+import { resolverParajes, construirParaje } from '../demos/09-dos-lagos/parajes.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { axialToWorld, hexRegion, neighbor } from '../src/shared/hex.ts'
 import { createRng } from '../src/shared/random.ts'
 import { alturas } from '../demos/08-bahia/isla.ts'
-import { resolver } from '../demos/08-bahia/manzana.ts'
+import { resolver } from '../demos/09-dos-lagos/barrios.ts'
+import { chacra } from '../demos/09-dos-lagos/chacra.ts'
 import { civico } from '../demos/09-dos-lagos/civico.ts'
 import { costa } from '../demos/09-dos-lagos/costa.ts'
-import { BASE, ESQUINA, ESTRENO, PREMIO, UNION, estrellas, metas, paisajes, puntuar } from '../demos/09-dos-lagos/encargos.ts'
+import {
+  BASE,
+  ESQUINA,
+  ESTRENO,
+  PREMIO,
+  UNION,
+  clasicas,
+  estrellas,
+  metas,
+  paisajes,
+  puntuar,
+} from '../demos/09-dos-lagos/encargos.ts'
+import { faro } from '../demos/09-dos-lagos/faro.ts'
 import { lanin } from '../demos/09-dos-lagos/lanin.ts'
 import { muelle } from '../demos/09-dos-lagos/muelle.ts'
+import { termas } from '../demos/09-dos-lagos/termas.ts'
 import { agua } from '../demos/09-dos-lagos/agua.ts'
-import { Partida, TURNOS, amarres, celda, id, type Pieza } from '../demos/09-dos-lagos/partida.ts'
+import { Partida, TURNOS, ficha, vecinas, amarres, celda, id, tipoDe, type Pieza } from '../demos/09-dos-lagos/partida.ts'
 
 const centro = { q: 0, r: 0 }
 
@@ -31,7 +48,9 @@ test('los toques a ambos lados de cada borde eligen la Celda correcta', () => {
 const este = neighbor(centro, 0)
 const norte = neighbor(centro, 1)
 const estado = (p: Partida) => ({
+  clasico: p.clasico,
   mano: p.mano,
+  nuevas: p.nuevas,
   puntos: p.puntos,
   restantes: p.restantes,
   logros: p.logros,
@@ -261,8 +280,170 @@ test('el guardado restaura la mano, el puntaje y el historial. Rechaza el modo l
   assert.equal(Partida.load('{'), null)
 })
 
+test('un guardado anterior conserva el reparto clásico incluso después del primer Puerto', () => {
+  // Partida real de la versión 3. Su cuarta mano no incluía la Hostería.
+  const guardado = {
+    version: 3,
+    seed: 0,
+    turno: 3,
+    acciones: [
+      [0, 0, 'pueblo', 0],
+      [1, 0, 'lago', 0],
+      [0, 1, 'linde', 0],
+      [-1, 1, 'lago', 0],
+      [-1, 0, 'linde', 0],
+      [0, -1, 'lago', 0],
+    ],
+  }
+  const p = Partida.load(JSON.stringify(guardado))!
+  assert.ok(p.clasico)
+  assert.deepEqual(p.mano, ['bosque', 'lago', 'soto'])
+  assert.deepEqual(p.nuevas, [])
+  assert.ok(!p.place({ q: 1, r: 1 }, 'hosteria'))
+  assert.ok(p.redo() && p.redo() && p.redo())
+  assert.deepEqual(p.mano, ['linde', 'bosque', 'lago'])
+  assert.equal(p.puntos, 170)
+  assert.equal(p.restantes, 20)
+  assert.equal(p.logros[2], 4)
+  assert.deepEqual(JSON.parse(p.save()), { ...guardado, turno: 6 })
+  for (const [i, meta] of clasicas.entries()) {
+    assert.equal(estrellas(meta - 1, true), i)
+    assert.equal(estrellas(meta, true), i + 1)
+  }
+})
+
+test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vista previa', () => {
+  // Cerrar el segundo trío en la cara opuesta de un lado del primero.
+  // Reutilizar luego otro de sus lados para cerrar el tercer trío.
+  const rutas = [
+    [2, ['bosque', 'monte', 'lago'], 'refugio', { q: 1, r: -1 }, 'termas', { q: 2, r: -1 }],
+    [23, ['pueblo', 'pueblo', 'soto'], 'mercado', { q: -1, r: 1 }, 'chacra', { q: -1, r: 0 }],
+    [0, ['pueblo', 'lago', 'linde'], 'hosteria', { q: 1, r: 1 }, 'faro', { q: 2, r: 0 }],
+  ] as const
+  for (const [ruta, [seed, inicio, barrio, c, especial, d]] of rutas.entries()) {
+    const p = new Partida(seed)
+    assert.equal(JSON.parse(p.save()).version, 4)
+    assert.equal(paisajes[ruta].abre, barrio)
+    assert.equal(paisajes[ruta + 3].abre, especial)
+    assert.equal(paisajes[ruta + 6].abre, null)
+    assert.ok(p.place(centro, inicio[0]))
+    assert.ok(p.place(este, inicio[1]))
+    const jugadas = [
+      [norte, inicio[2], barrio],
+      [c, barrio, especial],
+      [d, especial, null],
+    ] as const
+    for (const [nivel, [celda, tipo, abre]] of jugadas.entries()) {
+      if (abre) assert.ok(!p.mano.includes(abre))
+      const antes = estado(p)
+      const premio = p.calcular(celda, tipo)!
+      assert.deepEqual(premio.esquinas, [ruta + 3 * nivel])
+      assert.equal(premio.extra, PREMIO)
+      const previa = p.preview(celda, tipo)
+      assert.equal(tipoDe(previa.get(celda)!.def), tipo)
+      assert.deepEqual(estado(p), antes)
+      assert.ok(p.place(celda, tipo))
+      assert.deepEqual(p.board.cells, previa.cells)
+      assert.equal(p.logros[ruta + 3 * nivel], 1)
+      assert.equal(p.puntos, antes.puntos + premio.puntos)
+      assert.equal(p.restantes, antes.restantes - 1 + PREMIO)
+      assert.deepEqual(p.nuevas, abre ? [abre] : [])
+      if (abre) assert.ok(p.mano.includes(abre))
+      const despues = estado(p)
+      assert.ok(p.undo())
+      assert.deepEqual(estado(p), antes)
+      if (abre) assert.ok(!p.place(celda, abre))
+      assert.ok(p.redo())
+      assert.deepEqual(estado(p), despues)
+      assert.deepEqual(estado(Partida.load(p.save())!), despues)
+      if (abre === 'faro') assert.ok(!p.place({ q: -1, r: 0 }, abre))
+    }
+    assert.equal(p.restantes, TURNOS - 5 + 3 * PREMIO)
+    const solares = resolver(p.board)
+    const casa = solares.find((h) => id(h.cell) === id(c))!
+    assert.equal(casa.barrio?.tipo, barrio)
+    for (const solar of solares.filter((e) => e.ala && e.barrio)) {
+      const otros = solares.filter((e) => e.esquina === solar.esquina && e !== solar)
+      assert.ok(otros.length)
+      assert.ok(otros.every((e) => e.barrio?.cubierta === solar.barrio!.cubierta && e.pisos === solar.pisos))
+    }
+    const altura = casa.pisos === 4 ? 1 : 4
+    const antes = estado(p)
+    assert.ok(p.setFloor(c, casa.sector, altura))
+    assert.equal(alturas(p.board, c)[casa.sector], altura)
+    assert.equal(tipoDe(p.board.get(c)!.def), barrio)
+    assert.deepEqual(estado(p), antes)
+    assert.deepEqual(resolver(Partida.load(p.save())!.board), resolver(p.board))
+    assert.ok(!p.setFloor(d, 0, 2))
+  }
+})
+
+test('una sola Celda cierra Centro y Puerto y ofrece ambos barrios en la mano siguiente', () => {
+  const p = new Partida(8)
+  assert.ok(p.place(norte, 'pueblo'))
+  assert.ok(p.place(este, 'soto'))
+  assert.ok(p.place(neighbor(centro, 5), 'lago'))
+  assert.ok(p.place(neighbor(centro, 4), 'linde'))
+  const premio = p.calcular(centro, 'pueblo')!
+  assert.equal(premio.extra, PREMIO * 2)
+  assert.ok(p.place(centro, 'pueblo'))
+  assert.deepEqual(new Set(p.nuevas), new Set(['mercado', 'hosteria']))
+  assert.equal(p.mano.length, 3)
+  assert.ok(p.nuevas.every((tipo) => p.mano.includes(tipo)))
+  assert.equal(p.restantes, TURNOS - 5 + PREMIO * 2)
+})
+
+test('si la Costanera cierra la última orilla, el Faro queda pendiente hasta abrir otra', () => {
+  const p = new Partida(19)
+  assert.ok(p.place(centro, 'lago'))
+  const anillo: Pieza[] = ['monte', 'pueblo', 'monte', 'pueblo', 'linde', 'hosteria']
+  for (const [i, tipo] of anillo.entries()) assert.ok(p.place(neighbor(centro, 4 - i), tipo))
+  assert.equal(p.logros[5], 1)
+  assert.ok(!p.mano.includes('faro'))
+  const retomada = Partida.load(p.save())!
+  assert.ok(retomada.place({ q: 2, r: 0 }, 'lago'))
+  assert.deepEqual(retomada.nuevas, ['faro'])
+  assert.ok(retomada.mano.includes('faro'))
+  assert.ok(retomada.place({ q: 3, r: 0 }, 'faro'))
+})
+
+test('es posible completar los nueve tríos en un Mapa y jugar los 42 turnos', () => {
+  const p = new Partida(14)
+  const recorrido: [number, number, Pieza][] = [
+    [0, 0, 'bosque'],
+    [1, 0, 'monte'],
+    [0, 1, 'lago'],
+    [1, -1, 'refugio'],
+    [2, -1, 'termas'],
+    [-1, 1, 'linde'],
+    [-1, 0, 'lago'],
+    [-2, 1, 'pueblo'],
+    [-1, 2, 'hosteria'],
+    [0, 2, 'faro'],
+    [-2, 0, 'pueblo'],
+    [-3, 1, 'soto'],
+    [-3, 0, 'mercado'],
+    [-2, -1, 'chacra'],
+  ]
+  for (const [q, r, tipo] of recorrido) assert.ok(p.place({ q, r }, tipo))
+  assert.deepEqual(p.logros, Array(9).fill(1))
+  const limite = TURNOS + PREMIO * paisajes.length
+  assert.equal(p.restantes, limite - recorrido.length)
+  for (let turno = recorrido.length; turno < limite; turno++) {
+    const tipo = p.mano[0]
+    const celda = p.abiertos.find((c) => p.calcular(c, tipo))
+    assert.ok(celda && p.place(celda, tipo))
+    assert.equal(p.restantes, limite - turno - 1)
+    assert.deepEqual(p.nuevas, [])
+  }
+  assert.ok(p.fin)
+  assert.equal(p.board.cells.size, limite)
+  assert.deepEqual(estado(Partida.load(p.save())!), estado(p))
+})
+
 test('cada mano tiene tres opciones distintas y jugables hasta que se consume el último turno', () => {
   const rng = createRng(5234)
+  const iniciales = new Set<Pieza>(['bosque', 'pueblo', 'monte', 'lago', 'soto', 'linde'])
   const vistas = new Set<Pieza>()
   for (let seed = 0; seed < 12; seed++) {
     const p = new Partida(seed)
@@ -276,6 +457,7 @@ test('cada mano tiene tres opciones distintas y jugables hasta que se consume el
       assert.notDeepEqual([...p.mano].sort(), [...anterior].sort())
       for (const tipo of p.mano) {
         vistas.add(tipo)
+        if (!iniciales.has(tipo)) assert.ok(paisajes.some((meta, i) => meta.abre === tipo && logrados[i] > 0))
         assert.ok(p.abiertos.some((c) => p.calcular(c, tipo)))
       }
       const opciones = p.mano.flatMap((tipo) =>
@@ -314,7 +496,7 @@ test('cada mano tiene tres opciones distintas y jugables hasta que se consume el
     assert.ok(p.redo())
     assert.deepEqual(estado(p), final)
   }
-  assert.equal(vistas.size, 6)
+  for (const tipo of iniciales) assert.ok(vistas.has(tipo))
 })
 
 test('la costa aparece sólo al juntar agua y tierra. Las mallas tienen datos completos y finitos', () => {
@@ -341,6 +523,7 @@ test('la costa aparece sólo al juntar agua y tierra. Las mallas tienen datos co
     muelle('bariloche'),
     muelle('lacar', 5),
     muelle('lacar', -1),
+    ...[termas, chacra, faro].flatMap((modelo) => [0, 1, 2].map((modo) => modelo(modo, modo))),
   ]) {
     const n = g.getAttribute('position').count
     assert.ok(n > 0 && n % 3 === 0)
@@ -352,4 +535,81 @@ test('la costa aparece sólo al juntar agua y tierra. Las mallas tienen datos co
     }
     g.dispose()
   }
+})
+
+test('WFC conecta ambos extremos de cada camino y mantiene abiertas las entradas', () => {
+  const tipos: Pieza[] = ['termas', 'chacra', 'faro']
+  for (let s = 1; s <= 36; s++) {
+    const b = new Partida(s).board
+    const lugares = [centro, ...vecinas(centro)]
+    lugares.forEach((c, i) => b.put(ficha(tipos[(i + s) % 3], s * 100 + i)!, 0, c))
+    const planos = resolverParajes(b)
+    assert.equal(planos.size, lugares.length)
+    assert.deepEqual(planos, resolverParajes(b))
+    for (const c of lugares) {
+      const p = planos.get(id(c))!
+      assert.equal(p.bordes[p.entrada], 1)
+      vecinas(c).forEach((v, i) => {
+        const otro = planos.get(id(v))
+        if (otro) assert.equal(p.bordes[i], otro.bordes[(i + 3) % 6])
+      })
+      if (s === 1) {
+        const g = construirParaje(p)
+        for (const atributo of ['position', 'normal', 'color']) assert.ok(g.getAttribute(atributo).array.every(Number.isFinite))
+        g.dispose()
+      }
+    }
+  }
+})
+
+test('Invierno cubre el pueblo, preserva el agua y restaura la paleta original', () => {
+  const raiz = new Group()
+  const casa = new Mesh(civico()),
+    lago = new Mesh(civico())
+  lago.userData.agua = true
+  raiz.add(casa, lago)
+  const colores = (m: Mesh) => m.geometry.getAttribute('color').array
+  const base = colores(casa).slice(),
+    agua = colores(lago).slice()
+  for (let i = 0; i < 2; i++) {
+    nevar(raiz, true)
+    assert.notDeepEqual(colores(casa), base)
+    assert.deepEqual(colores(lago), agua)
+    nevar(raiz, false)
+    assert.deepEqual(colores(casa), base)
+  }
+  casa.geometry.dispose()
+  lago.geometry.dispose()
+})
+
+test('WFC abre los frentes hacia el paisaje y unifica las cubiertas de barrios vecinos', () => {
+  for (const [tipo, vecino] of [
+    ['hosteria', 'lago'],
+    ['mercado', 'soto'],
+    ['refugio', 'monte'],
+  ] as const) {
+    const b = new Partida(13).board
+    b.put(ficha(tipo, 121)!, 0, centro)
+    const antes = resolver(b)
+    assert.ok(antes.length && antes.every((h) => h.barrio?.tipo === tipo && h.barrio.modelo !== 1))
+    b.put(ficha(vecino, 122)!, 0, este)
+    const despues = resolver(b)
+    assert.ok(despues.some((h) => h.barrio?.tipo === tipo && h.barrio.modelo === 1 && h.barrio.frente !== 0))
+    assert.deepEqual(resolver(b.clone()), despues)
+  }
+  let compartidas = 0
+  for (let i = 0; i < 12; i++) {
+    const b = new Partida(i).board
+    b.put(ficha('mercado', 200 + i)!, 0, centro)
+    b.put(ficha('hosteria', 230 + i)!, 0, este)
+    b.put(ficha('refugio', 260 + i)!, 0, norte)
+    const casas = resolver(b)
+    for (const a of casas)
+      for (const otra of casas) {
+        if (a === otra || a.esquina !== otra.esquina) continue
+        compartidas++
+        assert.equal(a.barrio!.cubierta, otra.barrio!.cubierta)
+      }
+  }
+  assert.ok(compartidas > 0)
 })

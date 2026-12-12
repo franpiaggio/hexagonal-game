@@ -2,24 +2,41 @@ import type { Pieza } from './partida.ts'
 
 // Cada vértice pertenece a tres Celdas. Sólo se puntúa cuando se ocupa
 // la última, sin importar el orden de llegada ni la orientación.
+
+export const rutas = ['Cordillera', 'Pueblo', 'Costa']
 export const paisajes = [
-  { titulo: 'Parque', trio: ['bosque', 'monte', 'lago'] },
-  { titulo: 'Centro', trio: ['pueblo', 'pueblo', 'soto'] },
-  { titulo: 'Puerto', trio: ['pueblo', 'linde', 'lago'] },
-] as const
+  { titulo: 'Parque', trio: ['bosque', 'monte', 'lago'], abre: 'refugio' },
+  { titulo: 'Centro', trio: ['pueblo', 'pueblo', 'soto'], abre: 'mercado' },
+  { titulo: 'Puerto', trio: ['pueblo', 'linde', 'lago'], abre: 'hosteria' },
+  { titulo: 'Sendero', trio: ['bosque', 'monte', 'refugio'], abre: 'termas' },
+  { titulo: 'Feria', trio: ['pueblo', 'soto', 'mercado'], abre: 'chacra' },
+  { titulo: 'Costanera', trio: ['hosteria', 'linde', 'lago'], abre: 'faro' },
+  { titulo: 'Manantial', trio: ['refugio', 'monte', 'termas'], abre: null },
+  { titulo: 'Cosecha', trio: ['pueblo', 'mercado', 'chacra'], abre: null },
+  { titulo: 'Bahía', trio: ['hosteria', 'faro', 'lago'], abre: null },
+] as const satisfies readonly { titulo: string; trio: readonly [Pieza, Pieza, Pieza]; abre: Pieza | null }[]
+export const camino = (r: number) => [r, r + 3, r + 6]
+export const siguiente = (logros: number[], r: number) => camino(r).find((i) => !logros[i]) ?? r + 6
 export const BASE = 10,
   UNION = 5,
   ESQUINA = 20,
   PREMIO = 2,
   ESTRENO = 30
-export const metas = [450, 750, 1000]
-export const estrellas = (puntos: number) => metas.filter((meta) => puntos >= meta).length
+export const clasicas = [450, 750, 1000]
+export const metas = [450, 900, 1450]
+export const estrellas = (puntos: number, clasico = false) => (clasico ? clasicas : metas).filter((meta) => puntos >= meta).length
 export const labels: Record<Pieza, string> = {
   pueblo: 'Casas',
   lago: 'Lago',
   bosque: 'Bosque',
   monte: 'Cerro',
   linde: 'Muelle',
+  refugio: 'Refugio',
+  mercado: 'Mercado',
+  hosteria: 'Hostería',
+  termas: 'Termas',
+  chacra: 'Chacra',
+  faro: 'Faro',
   soto: 'Plaza',
 }
 
@@ -41,9 +58,10 @@ export function puntuar(kind: Pieza, lados: (string | undefined)[], hechos: numb
     const idx = indices.get(kind + a + b)
     if (idx !== undefined) esquinas.push(idx)
   }
-  const nuevos = new Set(esquinas.filter((i) => !hechos[i])).size
+  const estrenos = [...new Set(esquinas.filter((i) => !hechos[i]))]
+  const nuevos = estrenos.length
   const extra = nuevos * PREMIO
   const puntos = BASE + nuevos * ESTRENO + iguales * UNION + esquinas.length * ESQUINA
-  return { puntos, extra, iguales, esquinas, nuevos }
+  return { puntos, extra, iguales, esquinas, nuevos, estrenos }
 }
 export type Premio = ReturnType<typeof puntuar>

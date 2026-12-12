@@ -304,7 +304,7 @@ export class Lago {
     }
     this.palette = ''
   }
-  compose(c: Camara, mood: Luz, cells: readonly Axial[] = []) {
+  compose(c: Camara, mood: Luz, cells: readonly Axial[] = [], invierno = false) {
     const w = this.width,
       h = this.height,
       g = this.ctx
@@ -332,6 +332,12 @@ export class Lago {
       g.globalAlpha = clamp(y / (h * 0.1), 0, 1)
       for (let x = inicio; x < w; x += paso) g.drawImage(this.hills, x, yBase, paso + 0.3, this.hills.height * s)
       g.globalAlpha = 1
+    }
+    if (invierno) {
+      g.save()
+      g.fillStyle = mood === 'noche' ? '#90bee91c' : '#dff4ff7a'
+      g.fillRect(0, 0, w, h)
+      g.restore()
     }
     sombra(g, c, cells, mood === 'noche')
     this.dirty = true

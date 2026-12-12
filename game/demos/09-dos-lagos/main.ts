@@ -1,8 +1,23 @@
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
-import { id, Partida, TURNOS, type Pieza, type Zona } from './partida.ts'
-import { labels, paisajes, BASE, UNION, ESQUINA, PREMIO, ESTRENO, estrellas, metas as objetivos, type Premio } from './encargos.ts'
+import { id, Partida, TURNOS, esBarrio, type Pieza, type Zona } from './partida.ts'
+import {
+  labels,
+  paisajes,
+  BASE,
+  UNION,
+  ESQUINA,
+  PREMIO,
+  ESTRENO,
+  estrellas,
+  metas as progresivas,
+  clasicas,
+  rutas,
+  camino,
+  siguiente,
+  type Premio,
+} from './encargos.ts'
 import type { Edificio } from '../08-bahia/manzana.ts'
 import { Escena, tarjeta } from './escena.ts'
 import type { Luz } from './lago.ts'
@@ -42,8 +57,27 @@ function write(k: string, s: string) {
   }
 }
 const semilla = () => Math.floor(Math.random() * 2 ** 32)
-let partida = Partida.load(read('partida')) ?? new Partida(semilla())
-let record = Number(read('record')) || 0
+// Mantener separadas la partida y la marca de cada modo. La clave
+// original sigue abriendo las manos de tres fichas previas a Travesía.
+const partidas = new Map<boolean, Partida>()
+const clave = (cl: boolean) => (cl ? 'partida' : 'travesia')
+const marca = (cl: boolean) => (cl ? 'record' : 'record4')
+function abrir(cl: boolean) {
+  let p = partidas.get(cl)
+  if (!p) {
+    const cargada = Partida.load(read(clave(cl)))
+    p = cargada?.clasico === cl ? cargada : new Partida(semilla(), cl)
+    partidas.set(cl, p)
+  }
+  return p
+}
+let partida = abrir(read('modo') === 'clasico')
+let record = Number(read(marca(partida.clasico))) || 0
+const objetivos = () => (partida.clasico ? clasicas : progresivas)
+let ruta = 0
+let sellos = (Number(read('sellos')) || 0) & 7
+let invierno = sellos === 7 && read('estacion') === 'invierno'
+
 let zona: Zona = read('follaje') === 'lacar' ? 'lacar' : 'bariloche'
 let light: Luz = 'tarde'
 let pieza: Pieza = partida.mano[0] ?? 'pueblo'
@@ -62,26 +96,38 @@ const dibujitos = new Map<Pieza, string>()
 const cartas = new Map<Pieza, HTMLButtonElement>()
 let avisando = 0
 
-function notify(texto: string) {
+function notify(texto: string, duracion = 2300) {
   clearTimeout(avisando)
   $('toast').hidden = !texto
   $('toast').textContent = texto
   if (texto)
     avisando = window.setTimeout(() => {
       $('toast').hidden = true
-    }, 2300)
+    }, duracion)
 }
 function save() {
-  write('partida', partida.save())
+  partidas.set(partida.clasico, partida)
+  write(clave(partida.clasico), partida.save())
+  // Los sellos de los tres recorridos son del jugador. Deshacer revierte
+  // la mano y los puntos pero no borra estas recompensas cosméticas.
+  if (!partida.clasico) {
+    const antes = sellos
+    rutas.forEach((_, i) => {
+      if (partida.logros[6 + i]) sellos |= 1 << i
+    })
+    if (antes !== sellos) write('sellos', String(sellos))
+  }
   if (partida.fin && partida.puntos > record) {
     record = partida.puntos
-    write('record', String(record))
+    write(marca(partida.clasico), String(record))
   }
   if (!writable) notify('El guardado local está desactivado')
 }
 const imagen = (k: Pieza) => '<img src="' + dibujitos.get(k) + '" alt="' + labels[k] + '">'
 const puntaje = (p: number) =>
-  objetivos.map((m) => (p >= m ? icon('star') : icon('star').replace('<svg', '<svg class="sin"'))).join('')
+  objetivos()
+    .map((m) => (p >= m ? icon('star') : icon('star').replace('<svg', '<svg class="sin"')))
+    .join('')
 function marcador() {
   const { puntos, restantes, fin, logros } = partida
   $('intro').hidden = partida.moves !== 0 || !!plan || camera.currentView !== 'map'
@@ -92,21 +138,86 @@ function marcador() {
     icon('tiles') + '<span><b>' + restantes + '</b><small>' + (restantes === 1 ? 'turno' : 'turnos') + '</small></span>'
   $('left').classList.toggle('pocos', restantes <= 3)
   btn('tarea').setAttribute('aria-label', puntos + ' puntos · ' + restantes + ' turnos · Cómo sumar puntos')
-  const previo = logros.join(',')
+  const previo = partida.clasico + '|' + logros.join(',')
   if ($('recetas').dataset.trios === previo) return
   $('recetas').dataset.trios = previo
-  $('recetas').innerHTML = paisajes
-    .map(
-      ({ trio }, i) =>
-        '<span class="' + (logros[i] ? 'hecho' : '') + '">' + trio.map(imagen).join('') + (logros[i] ? icon('check') : '') + '</span>',
-    )
+
+  const botones = rutas.map((nombre, r) => {
+    const indice = partida.clasico ? r : siguiente(logros, r)
+    const hechos = partida.clasico ? [logros[r]] : camino(r).map((i) => logros[i])
+    const listo = hechos.every(Boolean)
+    const progreso = hechos.filter(Boolean).length
+    const b = document.createElement('button')
+    b.setAttribute('aria-label', nombre + ' · ' + paisajes[indice].titulo + ' · ' + progreso + ' de ' + hechos.length)
+    b.className = listo ? 'hecho' : ''
+    const avance = partida.clasico ? '' : '<em>' + hechos.map((x) => '<i class="' + (x ? 'ganado' : '') + '"></i>').join('') + '</em>'
+    b.innerHTML = '<span>' + paisajes[indice].trio.map(imagen).join('') + (listo ? icon('check') : '') + '</span>' + avance
+    b.onclick = () => {
+      ruta = r
+      objetivosDialog()
+    }
+    return b
+  })
+  $('recetas').replaceChildren(...botones)
+}
+function mostrarRuta() {
+  const { logros, clasico } = partida
+  const indices = clasico ? [0, 1, 2] : camino(ruta)
+  const actual = siguiente(logros, ruta)
+  const tabs = $('rutas')
+  tabs.hidden = clasico
+  if (!clasico) {
+    const botones = rutas.map((nombre, r) => {
+      const b = document.createElement('button')
+      b.setAttribute('aria-pressed', String(ruta === r))
+      b.innerHTML =
+        nombre + '<small>' + camino(r).filter((i) => logros[i]).length + ' / 3' + (sellos & (1 << r) ? ' ✦' : '') + '</small>'
+      b.onclick = () => {
+        ruta = r
+        mostrarRuta()
+      }
+      return b
+    })
+    tabs.replaceChildren(...botones)
+  }
+  $('pasos').innerHTML = indices
+    .map((i) => {
+      const { trio, titulo, abre } = paisajes[i]
+      const hecho = logros[i]
+      const activa = !clasico && i === actual && !hecho
+      const premio = clasico ? '' : abre ? 'Abre ' + labels[abre] : 'Sello de ' + rutas[ruta].toLowerCase()
+      return (
+        '<article class="' +
+        (hecho ? 'alcanzado' : activa ? 'ahora' : '') +
+        '"><div class="trio">' +
+        trio.map(imagen).join('') +
+        '</div><div><b>' +
+        titulo +
+        '</b><small>' +
+        trio.map((k) => labels[k]).join(' · ') +
+        '</small>' +
+        (premio ? '<small class="premio">' + premio + '</small>' : '') +
+        '</div><strong>' +
+        (hecho ? '×' + hecho : activa ? '→' : '') +
+        '</strong></article>'
+      )
+    })
     .join('')
+  $('sellos').hidden = clasico
+  $('sellos').textContent =
+    sellos === 7
+      ? '✦ Invierno disponible en el menú'
+      : 'Sellos ' + rutas.filter((_, i) => sellos & (1 << i)).length + '/3 · Reunilos para desbloquear Invierno'
 }
 function objetivosDialog() {
   menu.close()
   const { fin, puntos, logros } = partida
   metas.classList.remove('postal')
-  $('titulo').textContent = fin ? 'Fin de la partida' : 'Cómo sumar'
+  $('titulo').textContent = fin
+    ? 'Fin de la partida'
+    : partida.clasico
+      ? 'Cómo sumar'
+      : 'Travesía · ' + logros.filter(Boolean).length + '/9'
   $('otro').hidden = !partida.moves
   $('lista').hidden = false
   $('guardar').hidden = $('postal').hidden = true
@@ -135,24 +246,14 @@ function objetivosDialog() {
       ' turnos</b>.</p>'
   $('lista').innerHTML =
     detalle +
-    paisajes
-      .map(
-        ({ titulo, trio }, i) =>
-          '<article><div class="trio">' +
-          trio.map(imagen).join('') +
-          '</div><div><b>' +
-          titulo +
-          '</b><small>' +
-          trio.map((k) => labels[k]).join(' · ') +
-          '</small></div><strong>' +
-          (logros[i] ? '×' + logros[i] : '—') +
-          '</strong></article>',
-      )
-      .join('') +
+    '<section id="rutas"></section><div id="pasos"></div><small id="sellos"></small>' +
     '<div class="metas">' +
-    objetivos.map((m) => '<span class="' + (puntos >= m ? '' : 'sin') + '">' + icon('star') + m + '</span>').join('') +
+    objetivos()
+      .map((m) => '<span class="' + (puntos >= m ? '' : 'sin') + '">' + icon('star') + m + '</span>')
+      .join('') +
     '</div>' +
     (fin ? '' : '<small>' + TURNOS + ' turnos iniciales · Récord de ' + record + ' puntos</small>')
+  mostrarRuta()
   if (!metas.open) metas.showModal()
   metas.scrollTop = 0
 }
@@ -160,7 +261,10 @@ function postal() {
   if (plan) cancel()
   const guardar = $<HTMLAnchorElement>('guardar')
   const img = $<HTMLImageElement>('postal')
-  img.src = guardar.href = escena.postal('Dos Lagos', partida.puntos + ' puntos · ' + (zona === 'lacar' ? 'Otoño' : 'Verano'))
+  img.src = guardar.href = escena.postal(
+    'Dos Lagos',
+    partida.puntos + ' puntos · ' + (invierno ? 'Invierno' : zona === 'lacar' ? 'Otoño' : 'Verano'),
+  )
   guardar.download = 'Dos-Lagos-' + partida.puntos + '.jpg'
   metas.classList.add('postal')
   img.hidden = guardar.hidden = false
@@ -186,9 +290,13 @@ function mostrarMano() {
     mano.replaceChildren(...partida.mano.map((k) => cartas.get(k)!))
     mano.dataset.actual = partida.mano.join('-')
   }
-  for (const [k, el] of cartas) el.setAttribute('aria-pressed', String(k === pieza))
+  for (const [k, el] of cartas) {
+    el.setAttribute('aria-pressed', String(k === pieza))
+    el.classList.toggle('nueva', partida.nuevas.includes(k))
+  }
 }
 function sync() {
+  escena.invierno = invierno
   mostrarMano()
   marcador()
   const altura = plan && 'sector' in plan ? plan : null
@@ -213,7 +321,7 @@ function sync() {
     escena.sync(partida.previewFloor(cell, sector, pisos), zona, [], cell, sector)
   } else if (plan && 'kind' in plan) {
     const { cell, kind, design, premio } = plan
-    $('reroll').hidden = kind !== 'soto' && kind !== 'pueblo'
+    $('reroll').hidden = kind !== 'soto' && !esBarrio(kind)
     const nombres = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
     const detalle = premio.extra
       ? '+' + premio.extra + ' turnos'
@@ -246,6 +354,7 @@ function seleccionar(kind: Pieza) {
     mostrarMano()
     guias()
   }
+  if (!plan && kind === 'faro') notify('Faro junto a un lago')
   if (!plan && kind === 'linde') notify('Muelle junto a un lago libre')
   if (!plan && kind === 'soto') notify('Plaza junto a las casas')
 }
@@ -254,11 +363,13 @@ function probar(cell: Axial) {
   if (!premio) {
     sonido.play('no')
     notify(
-      pieza === 'linde'
-        ? 'Elegí un lago sin muelle'
-        : pieza === 'soto'
-          ? 'Buscá un lugar junto a las casas'
-          : 'Tocá un hueco junto al mapa',
+      pieza === 'faro'
+        ? 'Buscá una orilla libre'
+        : pieza === 'linde'
+          ? 'Elegí un lago sin muelle'
+          : pieza === 'soto'
+            ? 'Buscá un lugar junto a las casas'
+            : 'Tocá un hueco junto al mapa',
     )
     return
   }
@@ -292,14 +403,15 @@ function confirmar() {
     return
   }
   const { cell, kind, design, premio } = plan
-  const prev = estrellas(partida.puntos)
+  const prev = estrellas(partida.puntos, partida.clasico)
+  const antes = sellos
   if (!partida.place(cell, kind, design)) return cancel()
   pieza = partida.mano[0] ?? 'pueblo'
   cancel()
   save()
   camera.ajustar()
   escena.onda(cell)
-  const nueva = estrellas(partida.puntos) > prev
+  const nueva = estrellas(partida.puntos, partida.clasico) > prev
   sonido.play(partida.fin ? 'finish' : nueva || premio.esquinas.length ? 'reward' : 'place')
   if (partida.fin) {
     objetivosDialog()
@@ -307,9 +419,22 @@ function confirmar() {
   }
   const texto = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
   if (!nueva && !texto && pieza === 'linde') notify('Muelle junto a un lago libre')
+  if (!nueva && !texto && pieza === 'faro') notify('Faro junto a un lago')
   if (!nueva && !texto && pieza === 'soto') notify('Plaza junto a las casas')
-  if (nueva || texto)
+  if ((nueva || texto) && !partida.nuevas.length && antes === sellos)
     notify((nueva ? '★ ' : '') + texto + ' +' + premio.puntos + ' pts' + (premio.extra ? ' · +' + premio.extra + ' turnos' : ''))
+  if (!partida.clasico && premio.estrenos.length) ruta = premio.estrenos[0] % 3
+  if (partida.nuevas.length) {
+    const avance = partida.nuevas.map((k) => labels[k]).join(' y ')
+    notify((texto ? texto + ' → ' : 'Nueva ficha · ') + avance + (premio.extra ? ' · +' + premio.extra + ' turnos' : ''), 3200)
+  }
+  if (sellos !== antes) {
+    const nombres = rutas.filter((_, i) => (sellos ^ antes) & (1 << i))
+    notify(
+      sellos === 7 ? '✦ Tres sellos · Invierno en el menú' : '✦ Sello de ' + nombres.join(' y ') + ' · +' + premio.extra + ' turnos',
+      3600,
+    )
+  }
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
     $('score').animate([{ transform: 'scale(1.22)' }, { transform: 'scale(1)' }], { duration: 370 })
 }
@@ -326,7 +451,8 @@ function undo() {
 function nueva(seed: number) {
   menu.close()
   metas.close()
-  partida = new Partida(seed)
+  partida = new Partida(seed, partida.clasico)
+  ruta = 0
   pieza = partida.mano[0]
   cancel()
   save()
@@ -484,23 +610,49 @@ function question(ask: boolean) {
 }
 btn('menu').onclick = () => {
   question(false)
+  opcionesMenu()
   soundButton()
   $('saved').textContent = writable ? 'Guardado en este dispositivo' : 'Guardado local desactivado'
   menu.showModal()
 }
 btn('close').onclick = () => menu.close()
 btn('restart').onclick = () => question(true)
-for (const z of ['bariloche', 'lacar'] as const) {
+
+function opcionesMenu() {
+  for (const z of ['bariloche', 'lacar', 'invierno']) btn(z).setAttribute('aria-pressed', String((invierno ? 'invierno' : zona) === z))
+  btn('invierno').disabled = sellos !== 7
+  btn('invierno').textContent = sellos === 7 ? 'Invierno' : 'Invierno ✦'
+  for (const cl of [false, true]) btn(cl ? 'clasico' : 'travesia').setAttribute('aria-pressed', String(partida.clasico === cl))
+}
+for (const cl of [false, true]) {
+  btn(cl ? 'clasico' : 'travesia').onclick = () => {
+    menu.close()
+    if (cl === partida.clasico) return
+    save()
+    partida = abrir(cl)
+    pieza = partida.mano[0] ?? 'pueblo'
+    record = Number(read(marca(cl))) || 0
+    write('modo', cl ? 'clasico' : 'travesia')
+    ruta = 0
+    cancel()
+    save()
+    camera.map()
+    notify(cl ? 'Clásico · 3 tríos' : 'Travesía · 9 tríos')
+  }
+}
+for (const z of ['bariloche', 'lacar', 'invierno'] as const) {
   btn(z).onclick = () => {
     menu.close()
-    zona = z
-    write('follaje', z)
-    for (const k of ['bariloche', 'lacar']) btn(k).setAttribute('aria-pressed', String(z === k))
+    invierno = z === 'invierno'
+    if (z !== 'invierno') {
+      zona = z
+      write('follaje', z)
+    }
+    write('estacion', z)
     sync()
   }
-  btn(z).setAttribute('aria-pressed', String(zona === z))
 }
-for (const k of ['tarea', 'recetas', 'result', 'rules']) btn(k).onclick = objetivosDialog
+for (const k of ['tarea', 'result', 'rules']) btn(k).onclick = objetivosDialog
 btn('otro').onclick = postal
 btn('seguir').onclick = btn('volver').onclick = () => metas.close()
 btn('back').onclick = () => question(false)
@@ -567,7 +719,7 @@ addEventListener('resize', resize)
 sync()
 resize()
 main.hidden = false
-if (!read('partida')) save()
+save()
 let shown: string | null | undefined
 function frame(t: number) {
   escena.frame(t)

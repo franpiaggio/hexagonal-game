@@ -7,7 +7,15 @@ import type { Zona } from './partida.ts'
 
 // Una cámara independiente hace la postal con las mismas mallas del Mapa.
 // No depende de los píxeles que el navegador conserve del último cuadro WebGL.
-export function imprimir(scene: Scene, zona: Zona, luz: Luz, nombre: string, subtitulo: string, cells: Axial[] = []) {
+export function imprimir(
+  scene: Scene,
+  zona: Zona,
+  luz: Luz,
+  nombre: string,
+  subtitulo: string,
+  cells: Axial[] = [],
+  invierno = false,
+) {
   const w = 1200,
     h = 782
   const lienzo = () => document.createElement('canvas')
@@ -25,7 +33,7 @@ export function imprimir(scene: Scene, zona: Zona, luz: Luz, nombre: string, sub
   const render = new Software(vista)
   render.setSize(w, h)
   render.render(scene, cam.cam)
-  agua.compose(cam, luz, cells)
+  agua.compose(cam, luz, cells, invierno)
   agua.draw(0, false)
   papel.width = w + 56
   papel.height = h + 175

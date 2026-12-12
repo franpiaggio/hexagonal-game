@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#d0d2ae" />
-    <title>Dos Lagos · Tres fichas</title>
+    <title>Dos Lagos · Travesía</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -40,7 +40,7 @@
         <h1>Dos Lagos</h1>
         <p>Elegí una ficha y tocá un <b>+</b></p>
       </div>
-      <button id="recetas" aria-label="Ver combinaciones y puntos" hidden></button>
+      <div id="recetas" role="group" aria-label="Próximos tríos" hidden></div>
       <section id="dock">
         <output aria-live="polite" id="toast" hidden></output>
         <nav aria-label="Cámara">
@@ -73,10 +73,15 @@
         <button class="circle" id="close" aria-label="Cerrar"></button>
       </div>
       <div id="guide">
-        <div class="estaciones"><button id="bariloche">Verano</button><button id="lacar">Otoño</button></div>
+        <div class="modos">
+          <button id="travesia">Travesía<small>9 tríos</small></button><button id="clasico">Clásico<small>3 tríos</small></button>
+        </div>
+        <div class="estaciones">
+          <button id="bariloche">Verano</button><button id="lacar">Otoño</button><button id="invierno">Invierno ✦</button>
+        </div>
         <p>Elegí una de las tres fichas. Tocá un hueco o arrastrala hasta ahí y confirmá con el tilde. Las otras dos se descartan.</p>
         <p>Girá con un dedo. Con dos podés mover y acercar. Tocá un techo para ajustar los pisos.</p>
-        <button class="primary" id="rules">Cómo sumar puntos</button>
+        <button class="primary" id="rules">Tríos y puntaje</button>
         <div class="options"><button id="sound"></button><button id="redo"></button></div>
         <button id="restart">Nueva partida</button>
         <small id="saved"></small>
