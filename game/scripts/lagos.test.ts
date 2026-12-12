@@ -1,9 +1,11 @@
+import { Camara, world, MAR } from '../demos/09-dos-lagos/camara.ts'
+import { proyectarGuias, tocarGuia } from '../demos/09-dos-lagos/guias.ts'
 import { Group, Mesh } from 'three'
 import { nevar } from '../demos/09-dos-lagos/invierno.ts'
 import { resolverParajes, construirParaje } from '../demos/09-dos-lagos/parajes.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { axialToWorld, hexRegion, neighbor } from '../src/shared/hex.ts'
+import { axialToWorld, hexRegion, neighbor, type Axial } from '../src/shared/hex.ts'
 import { createRng } from '../src/shared/random.ts'
 import { alturas } from '../demos/08-bahia/isla.ts'
 import { resolver } from '../demos/09-dos-lagos/barrios.ts'
@@ -612,4 +614,167 @@ test('WFC abre los frentes hacia el paisaje y unifica las cubiertas de barrios v
       }
   }
   assert.ok(compartidas > 0)
+})
+
+test('cada posición legal tiene el mismo toque y puntaje aunque quede detrás de un cerro', () => {
+  const partida = new Partida(14)
+  assert.ok(partida.place(centro, 'bosque'))
+  assert.ok(partida.place(este, 'monte'))
+  const camara = new Camara()
+  camara.setCells(partida.cells)
+  camara.resize(390, 844)
+  const lugares = partida.abiertos
+  const puntos = new Map(lugares.map((cell) => [id(cell), partida.calcular(cell, 'lago')!.puntos]))
+  for (const [dx, dy] of [
+    [0, 0],
+    [24, -173],
+    [12, -95],
+    [66, 74],
+    [129, 108],
+    [-194, 211],
+  ]) {
+    camara.orbit(dx, dy)
+    camara.update()
+    const g = proyectarGuias(camara, lugares, puntos, false)
+    assert.equal(g.length, 8)
+    assert.equal(g.filter((p) => p.puntos === 60).length, 2)
+    for (const marca of g) {
+      assert.equal(tocarGuia(g, marca)?.cell, marca.cell)
+      const preview = proyectarGuias(camara, lugares, puntos, false, marca.cell)
+      const seleccion = tocarGuia(preview, marca)
+      assert.ok(seleccion?.elegida)
+      assert.equal(seleccion.cell, marca.cell)
+      assert.equal(seleccion.puntos, puntos.get(id(marca.cell)))
+    }
+  }
+})
+
+test('los marcadores de una fila muy inclinada se separan sin perder opciones ni invadir los controles', () => {
+  const fila = Array.from({ length: 13 }, (_, i) => ({ q: i - 6, r: 0 }))
+  const ocupadas = new Set(fila.map(id))
+  const libres = [
+    ...new Map(
+      fila
+        .flatMap(vecinas)
+        .filter((c) => !ocupadas.has(id(c)))
+        .map((c) => [id(c), c]),
+    ).values(),
+  ]
+  const puntos = new Map(libres.map((c, i) => [id(c), i % 3 ? 10 : 60]))
+  for (const [ancho, alto] of [
+    [320, 568],
+    [678, 375],
+  ]) {
+    const camara = new Camara()
+    camara.setCells(fila)
+    camara.resize(ancho, alto)
+    camara.orbit(0, -1000)
+    for (let giro = 0; giro < 36; giro++) {
+      camara.orbit((Math.min(ancho, alto) * Math.PI) / 18 / 3.25, 0)
+      camara.update()
+      const g = proyectarGuias(camara, libres, puntos, false)
+      assert.equal(g.length, libres.length)
+      const { left, top, right, bottom } = camara.area
+      for (let i = 0; i < g.length; i++) {
+        const p = g[i]
+        assert.ok(Math.min(p.x - left, right - p.x, p.y - top, bottom - p.y) >= p.radio)
+        assert.equal(tocarGuia(g, p), p)
+        for (let j = 0; j < i; j++) {
+          assert.ok(Math.hypot(p.x - g[j].x, p.y - g[j].y) >= p.radio + g[j].radio)
+        }
+      }
+    }
+  }
+})
+
+test('el acercamiento al barrio se puede revertir sin cambiar los lugares de una ficha restringida', () => {
+  const p = new Partida(14)
+  for (const [q, r, k] of [
+    [0, 0, 'bosque'],
+    [1, 0, 'monte'],
+    [0, 1, 'lago'],
+    [1, -1, 'refugio'],
+    [2, -1, 'termas'],
+  ] as const)
+    assert.ok(p.place({ q, r }, k))
+  const camara = new Camara()
+  camara.setCells(p.cells)
+  camara.resize(390, 844)
+  const libres = p.abiertos.filter((c) => p.calcular(c, 'linde'))
+  const revisar = () => {
+    camara.update()
+    return proyectarGuias(camara, libres, new Map(), false).map((g) => id(g.cell))
+  }
+  assert.ok(libres.length)
+  assert.deepEqual(revisar(), libres.map(id))
+  camara.focus(este)
+  assert.ok(revisar().length < libres.length)
+  camara.map()
+  assert.deepEqual(revisar(), libres.map(id))
+})
+
+const pantallas = [
+  [320, 568],
+  [390, 844],
+  [568, 320],
+  [678, 375],
+  [1366, 768],
+]
+const linea = Array.from({ length: 13 }, (_, i) => ({ q: 0, r: i - 6 }))
+function comprobarBorde(cam: Camara, mapa: Axial[]) {
+  cam.update()
+  const { left, right, top, bottom } = cam.area
+  for (const cell of mapa.length ? mapa : [centro]) {
+    for (let lado = 0; lado < 6; lado++) {
+      const p = cam.project(world(neighbor(cell, lado), MAR))
+      assert.ok(p.visible && Math.min(p.x - left, right - p.x, p.y - top, bottom - p.y) >= 20.999)
+    }
+  }
+}
+for (const vista of ['map', 'home'] as const)
+  test(
+    (vista === 'map' ? 'Mapa' : 'Cordillera') + ' conserva todos los bordes jugables al girar e inclinar en vertical y horizontal',
+    () => {
+      for (const [w, h] of pantallas)
+        for (const mapa of [[], hexRegion(3), linea]) {
+          const cam = new Camara()
+          cam.setCells(mapa)
+          cam.resize(w, h)
+          cam[vista]()
+          comprobarBorde(cam, mapa)
+          const paso = (Math.min(w, h) * Math.PI) / 60 / 3.25
+          for (let i = 0; i < 120; i++) {
+            cam.orbit(paso, i === 30 ? -1000 : i === 90 ? 1000 : 0)
+            assert.equal(cam.currentView, vista)
+            comprobarBorde(cam, mapa)
+          }
+        }
+    },
+  )
+test('Al ampliar el Mapa se conserva el giro y al acercarse se libera el encuadre', () => {
+  const cam = new Camara()
+  cam.resize(390, 844)
+  cam.orbit(78, -20)
+  const giro = cam.yaw,
+    inclinacion = cam.tilt
+  for (const cell of linea) {
+    const mapa = linea.slice(0, linea.indexOf(cell) + 1)
+    cam.setCells(mapa)
+    cam.ajustar()
+    comprobarBorde(cam, mapa)
+    assert.equal(cam.yaw, giro)
+    assert.equal(cam.tilt, inclinacion)
+  }
+  cam.resize(844, 390)
+  comprobarBorde(cam, linea)
+  assert.equal(cam.yaw, giro)
+  const punto = { x: 275, y: 193 }
+  cam.pan(punto, punto, 2)
+  const cerca = cam.distance
+  cam.orbit(160, -5)
+  cam.ajustar()
+  assert.equal(cam.currentView, null)
+  assert.equal(cam.distance, cerca)
+  cam.map()
+  comprobarBorde(cam, linea)
 })

@@ -38,6 +38,7 @@ import { imprimir } from './postal.ts'
 import { muelle } from './muelle.ts'
 import { agua } from './agua.ts'
 import { BASE } from './encargos.ts'
+import { proyectarGuias, tocarGuia, type Guia } from './guias.ts'
 import { costa } from './costa.ts'
 
 const amber = new Color(0xffbe53)
@@ -153,7 +154,10 @@ export class Escena {
     this.visibles = this.guias()
     this.lastFx = -Infinity
   }
-  private visibles: Axial[] = []
+  private visibles: Guia[] = []
+  get fueraDeVista() {
+    return this.open.length - this.visibles.length
+  }
   private celdas: Axial[] = []
   private mallas = new Map<string, Mesh>()
   private ribera?: Mesh
@@ -451,45 +455,14 @@ export class Escena {
   onda(c: Axial) {
     if (!this.still) this.pulso = { p: world(c, MAR), t: performance.now() }
   }
-  private marca(cell: Axial) {
-    return this.camera.project(world(cell, MAR))
-  }
-  // La proyección de una Celda de agua puede caer justo en un techo.
-  // Filtrar las guías una vez por encuadre, sin leer píxeles de WebGL ni
-  // recorrer los triángulos de todas las casas por cada signo.
   private guias() {
-    const c = this.camera
-    if (!this.open.length || this.arranque || c.tilt > 0.96) return this.open
-    const siluetas = this.celdas.map((cell) => {
-      const base = world(cell, MAR)
-      const pie = c.project(base)
-      const alto = c.project(world(cell, 3.15))
-      const radio = (2.1 * c.focal) / Math.max(0.2, c.cam.position.distanceTo(base))
-      return { pie, alto, radio }
-    })
-    return this.open.filter((cell) => {
-      const p = this.marca(cell)
-      if (!p.visible || p.x < 0 || p.y < 0 || p.x > this.w || p.y > this.h) return false
-      return !siluetas.some(
-        ({ pie, alto, radio }) =>
-          Math.abs(p.x - pie.x) < radio + 6 &&
-          p.y > alto.y - radio * Math.sin(c.tilt) - 6 &&
-          p.y < pie.y + radio * Math.sin(c.tilt) + 6,
-      )
-    })
+    return proyectarGuias(this.camera, this.open, this.valores, this.arranque, this.chosen)
   }
   pick(point: Point): { cell: Axial; casa?: Edificio } | undefined {
-    let cerca: Axial | undefined,
-      d = this.arranque ? 22 : 18
-    for (const c of this.visibles) {
-      const p = this.marca(c)
-      const dist = Math.hypot(point.x - p.x, point.y - p.y)
-      if (p.visible && dist < d) {
-        cerca = c
-        d = dist
-      }
-    }
-    if (cerca && this.camera.tilt > 0.96) return { cell: cerca }
+    // Una guía dibujada encima de un techo recibe el toque antes que el
+    // edificio, sin depender de la inclinación ni de la técnica de render.
+    const guia = tocarGuia(this.visibles, point)
+    if (guia) return { cell: guia.cell }
     const hit = this.camera
       .cast(point)
       .intersectObject(this.root, true)
@@ -498,7 +471,6 @@ export class Escena {
       const cell = hit.object.userData.cell ?? hit.object.parent?.userData.cell
       if (cell) return { cell, casa: hit.object.userData.casa }
     }
-    if (cerca) return { cell: cerca }
     const plano = this.camera.plane(point, MAR)
     if (!plano) return
     const cell = celda(plano.x, plano.z)
@@ -529,7 +501,7 @@ export class Escena {
       c.dirty = false
     }
     this.agua.draw(time, busy)
-    if (redraw || (!this.still && time - this.lastFx > 48)) {
+    if (redraw || this.lastFx === -Infinity || (!this.still && time - this.lastFx > 48)) {
       this.overlay(this.still ? 0 : time * 0.001)
       this.lastFx = time
     }
@@ -572,66 +544,6 @@ export class Escena {
         }
       }
     }
-    if (this.visibles.length) {
-      const cerca = c.focal / c.distance
-      const escala = clamp(cerca / 22, 0.56, 1)
-      for (const cell of this.visibles) {
-        const p = this.marca(cell)
-        if (!p.visible || p.x < 0 || p.x > this.w || p.y < 0 || p.y > this.h) continue
-        const central = this.arranque && cell.q === 0 && cell.r === 0
-        const puntos = this.valores.get(id(cell)) ?? BASE
-        const premio = puntos > BASE && !this.arranque
-        const combo = puntos >= BASE + 20
-        if (this.arranque || c.tilt > 0.57) {
-          const center = world(cell, MAR)
-          g.beginPath()
-          for (let i = 0; i < 6; i++) {
-            const [x, z] = cornerOf(i, 1.9)
-            const v = c.project(new Vector3(x, 0, z).add(center))
-            g.lineTo(v.x, v.y)
-          }
-          g.closePath()
-          g.lineWidth = central ? 2 : 1
-          g.fillStyle = central ? '#fffbdfbd' : combo ? '#ffcf676b' : premio ? '#fff9db6b' : '#fffde733'
-          g.fill()
-          if (!central) g.setLineDash([4, 4])
-          g.strokeStyle = central ? '#b16931' : night ? '#fff6ca7a' : combo ? '#a75e1d' : '#345b4575'
-          g.stroke()
-          g.setLineDash([])
-        }
-        const r = central ? 20 : premio ? Math.max(11, 16 * escala) : Math.max(7, 12 * escala)
-        if (central) {
-          g.beginPath()
-          g.arc(p.x, p.y, r + 5 + 1.3 * Math.sin(t * 3), 0, Math.PI * 2)
-          g.fillStyle = '#fffad737'
-          g.fill()
-        }
-        g.beginPath()
-        g.arc(p.x, p.y, r, 0, Math.PI * 2)
-        g.fillStyle = central ? '#b7552f' : combo ? '#ba5126' : premio ? '#216353' : '#2957499e'
-        g.fill()
-        g.strokeStyle = central || combo ? '#fff4cf' : '#ffffe7b8'
-        g.lineWidth = 1.25
-        g.stroke()
-        g.beginPath()
-        if (premio) {
-          g.font = 'bold ' + Math.floor(r * 0.87) + 'px DM, sans-serif'
-          g.textAlign = 'center'
-          g.textBaseline = 'middle'
-          g.fillStyle = '#ffffec'
-          g.fillText(String(puntos), p.x, p.y + 0.4, r * 1.7)
-          continue
-        }
-        g.moveTo(p.x - r * 0.44, p.y)
-        g.lineTo(p.x + r * 0.44, p.y)
-        g.moveTo(p.x, p.y - r * 0.44)
-        g.lineTo(p.x, p.y + r * 0.44)
-        g.strokeStyle = '#fffceb'
-        g.lineCap = 'round'
-        g.lineWidth = central ? 2.6 : 1.8
-        g.stroke()
-      }
-    }
     if (this.selected.length) {
       // Un pequeño indicador sobre cada ala muestra hasta dónde llega la obra.
       for (const [i, e] of this.selected.entries()) {
@@ -655,23 +567,130 @@ export class Escena {
         g.fill()
       }
     }
-    if (this.chosen) {
-      const center = world(this.chosen, 0.13)
-      g.beginPath()
-      for (let i = 0; i < 6; i++) {
-        const [x, z] = cornerOf(i, 1.985)
-        const pt = c.project(new Vector3(x, 0, z).add(center))
-        if (!pt.visible) return
-        g.lineTo(pt.x, pt.y)
+    if (this.chosen) this.contorno(this.chosen)
+    if (this.visibles.length) this.pintarGuias(t, night)
+  }
+
+  private contorno(cell: Axial) {
+    const g = this.fx,
+      c = this.camera
+    const center = world(cell, 0.13)
+    g.beginPath()
+    for (let i = 0; i < 6; i++) {
+      const [x, z] = cornerOf(i, 1.985)
+      const pt = c.project(new Vector3(x, 0, z).add(center))
+      if (!pt.visible) return
+      g.lineTo(pt.x, pt.y)
+    }
+    g.closePath()
+    g.lineJoin = 'round'
+    g.lineWidth = 5
+    g.strokeStyle = '#402c2850'
+    g.stroke()
+    g.lineWidth = 2.5
+    g.strokeStyle = '#fff1a8'
+    g.stroke()
+  }
+
+  private pintarGuias(t: number, night: boolean) {
+    const g = this.fx,
+      c = this.camera
+    // Primero la grilla completa. Ningún hexágono posterior tapa los puntos.
+    const opacidad = this.arranque ? 1 : clamp((c.tilt - 0.32) / 0.54, 0, 1)
+    g.save()
+    if (opacidad) {
+      g.globalAlpha = opacidad
+      for (const { cell, central, puntos, elegida } of this.visibles) {
+        if (elegida) continue
+        const premio = puntos > BASE,
+          combo = puntos >= BASE + 20
+        const center = world(cell, MAR)
+        g.beginPath()
+        let completa = true
+        for (let i = 0; i < 6; i++) {
+          const [x, z] = cornerOf(i, 1.9)
+          const v = c.project(new Vector3(x, 0, z).add(center))
+          if (!v.visible) {
+            completa = false
+            break
+          }
+          g.lineTo(v.x, v.y)
+        }
+        if (!completa) continue
+        g.closePath()
+        g.lineWidth = central ? 2 : 1
+        g.fillStyle = central ? '#fffbdfbd' : combo ? '#ffcf676b' : premio ? '#fff9db6b' : '#fffde733'
+        g.fill()
+        if (!central) g.setLineDash([4, 4])
+        g.strokeStyle = central ? '#b16931' : night ? '#fff6ca7a' : combo ? '#a75e1d' : '#345b4575'
+        g.stroke()
+        g.setLineDash([])
       }
-      g.closePath()
-      g.lineJoin = 'round'
-      g.lineWidth = 5
-      g.strokeStyle = '#402c2850'
+      g.globalAlpha = 1
+    }
+    g.lineCap = 'round'
+    for (const p of this.visibles) {
+      if (Math.hypot(p.x - p.ancla.x, p.y - p.ancla.y) <= p.radio + 1) continue
+      g.beginPath()
+      g.moveTo(p.ancla.x, p.ancla.y)
+      g.lineTo(p.x, p.y)
+      g.strokeStyle = '#203f37ab'
+      g.lineWidth = 3
       g.stroke()
-      g.lineWidth = 2.5
-      g.strokeStyle = '#fff1a8'
+      g.strokeStyle = '#fff7dd'
+      g.lineWidth = 1.5
+      g.stroke()
+      g.beginPath()
+      g.arc(p.ancla.x, p.ancla.y, 2.3, 0, Math.PI * 2)
+      g.fillStyle = '#fff7dd'
+      g.fill()
+    }
+    for (const p of this.visibles) {
+      const { central, radio: r, puntos, elegida } = p
+      const premio = puntos > BASE,
+        combo = puntos >= BASE + 20
+      const velo = elegida && Math.hypot(p.x - p.ancla.x, p.y - p.ancla.y) <= r ? clamp((1.04 - c.tilt) / 0.24, 0, 1) : 1
+      if (!velo) continue
+      g.globalAlpha = velo
+      if (central) {
+        g.beginPath()
+        g.arc(p.x, p.y, r + 5 + 1.3 * Math.sin(t * 3), 0, Math.PI * 2)
+        g.fillStyle = '#fffad737'
+        g.fill()
+      }
+      g.beginPath()
+      g.arc(p.x, p.y, r, 0, Math.PI * 2)
+      g.fillStyle = elegida ? '#ffdf94' : central ? '#b7552f' : combo ? '#ba5126' : premio ? '#216353' : '#285749e3'
+      g.fill()
+      g.strokeStyle = elegida ? '#275044' : central || combo ? '#fff4cf' : '#ffffe7dd'
+      g.lineWidth = 1.5
+      g.stroke()
+      g.beginPath()
+      if (elegida) {
+        g.moveTo(p.x - r * 0.43, p.y)
+        g.lineTo(p.x - r * 0.1, p.y + r * 0.3)
+        g.lineTo(p.x + r * 0.47, p.y - r * 0.34)
+        g.strokeStyle = '#204f42'
+        g.lineWidth = 2.5
+        g.stroke()
+        continue
+      }
+      if (premio) {
+        g.font = 'bold ' + Math.round(r * 0.9) + 'px DM, sans-serif'
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillStyle = '#ffffec'
+        g.fillText(String(puntos), p.x, p.y + 0.4, r * 1.7)
+        continue
+      }
+      g.moveTo(p.x - r * 0.44, p.y)
+      g.lineTo(p.x + r * 0.44, p.y)
+      g.moveTo(p.x, p.y - r * 0.44)
+      g.lineTo(p.x, p.y + r * 0.44)
+      g.strokeStyle = '#fffceb'
+      g.lineWidth = central ? 2.6 : 1.8
       g.stroke()
     }
+    g.restore()
   }
 }

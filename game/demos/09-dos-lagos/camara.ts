@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector2, Vector3, Raycaster } from 'three'
 import type { Point } from '../06-valle/gestos.ts'
 import { Gestos } from '../06-valle/gestos.ts'
-import { axialToWorld, hexDistance, type Axial } from '../../src/shared/hex.ts'
+import { AXIAL_DIRS, axialToWorld, hexDistance, type Axial } from '../../src/shared/hex.ts'
 
 export const MAR = -0.38
 export const world = (c: Axial, y = 0) => {
@@ -10,16 +10,23 @@ export const world = (c: Axial, y = 0) => {
 }
 export const clamp = (a: number, l: number, r: number) => Math.min(r, Math.max(l, a))
 const deg = Math.PI / 180
+const cenital = 63 * deg
+const borde = AXIAL_DIRS.map((c) => world(c))
+const margen = 21
 type Pose = { yaw: number; pitch: number; dist: number; x: number; z: number; y: number }
-type Flight = { start: number; from: Pose; to: Pose }
+type General = 'map' | 'home'
+type Flight = { start: number; from: Pose; to: Pose; plano: number }
 
 export class Camara {
   readonly cam = new PerspectiveCamera(52, 1, 0.095, 700)
   readonly ray = new Raycaster()
-  private pose: Pose = { yaw: 0.31, pitch: 0.31, dist: 22, x: 0, y: 0.45, z: 0 }
+  private pose: Pose = { yaw: 0, pitch: cenital, dist: 22, x: 0, y: 0.45, z: 0 }
   private flight: Flight | null = null
   private w = 1
   private h = 1
+  private zona = { left: 0, top: 0, right: 1, bottom: 1 }
+  private intro = 0
+  private plano = 1
   private motion = typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches
   private max = 68
   private preset: 'port' | 'map' | 'home' | null = 'map'
@@ -63,6 +70,46 @@ export class Camara {
   private get sideways() {
     return this.w > this.h && this.h <= 550
   }
+  get area() {
+    return this.zona
+  }
+  // El primer resize ocurre con el menú oculto. Leemos los márgenes de
+  // estilo, que incluyen los insets de iOS, y reservamos también la altura
+  // de los objetivos y el botón de confirmar antes de que aparezcan.
+  private medirArea() {
+    const w = this.w,
+      h = this.h
+    const compacto = w <= 355 || h <= 680
+    const gap = compacto ? 9 : clamp(0.026 * Math.min(w, h), 12, 24)
+    const espacio = clamp(0.0155 * h, 9, 16)
+    const medir = (selector: string, lado: 'left' | 'top' | 'right' | 'bottom', base: number) => {
+      const el = typeof document === 'undefined' ? null : document.querySelector(selector)
+      return (el && parseFloat(getComputedStyle(el)[lado])) || base
+    }
+    if (this.sideways) {
+      this.intro = 0
+      const carta = clamp(0.24 * h, 61, 95)
+      const left = medir('header', 'left', gap) + 72
+      const right = w - medir('#dock', 'right', gap) - (carta + 12 + espacio + 80)
+      return { left, top: 0, right, bottom: h }
+    }
+    const carta = clamp(Math.min(0.263 * w, 0.12 * h), 79, 116)
+    const fila = Math.max(42, clamp(0.062 * w, 23, 31) + 15)
+    const controles = clamp(0.06 * Math.min(w, h), 44, 57) + 10
+    const inset = medir('header', 'top', gap)
+    const top = inset + (compacto ? 54 : 65) + fila
+    // En pantallas anchas una Celda puede girar debajo del título.
+    // Reservar su altura solo en el encuadre inicial, sin mover el pivote.
+    this.intro = compacto
+      ? inset + 120
+      : Math.max(inset + 64, 0.143 * h) +
+        (clamp(0.16 * h, 100, 175) * 32) / 148 +
+        clamp(0.067 * h, 40, 68) +
+        16 +
+        1.34 * clamp(0.0175 * h, 13, 17)
+    const bottom = h - medir('#dock', 'bottom', gap + 5) - (carta + 12 + espacio + controles)
+    return { left: 0, top, right: w, bottom }
+  }
   // Centrar la silueta en los ejes de la vista. Con la cámara girada el
   // punto medio de las coordenadas del mundo puede caer lejos del pueblo.
   private bounds(yaw: number) {
@@ -73,28 +120,22 @@ export class Camara {
       vs = points.map((p) => p.x * s + p.z * c)
     const u = (Math.max(...us) + Math.min(...us)) / 2,
       v = (Math.max(...vs) + Math.min(...vs)) / 2
-    return { x: u * c + v * s, z: v * c - u * s, points: us.map((a, i) => ({ u: a - u, v: vs[i] - v })) }
+    return { x: u * c + v * s, z: v * c - u * s }
   }
-  private start(): Pose {
-    const tall = this.h > this.w
-    const yaw = 0.19,
-      pitch = (tall ? 15 : 13.3) * deg
-    const { x, z, points } = this.bounds(yaw)
-    const y = 0.32,
-      margin = this.extent.length <= 1 ? 4.95 : 2.26
-    const half = Math.max(90, this.w * 0.5 - (this.sideways ? 99 : 21))
-    const low = this.h * (this.sideways ? 0.34 : tall ? 0.19 : 0.16)
-    const sin = Math.sin(pitch),
-      cos = Math.cos(pitch)
-    let dist = 13.6
-    for (const { u, v } of points) {
-      // El borde más cercano parece mayor. Comprobarlo en perspectiva.
-      const depth = v * cos
-      const side = Math.abs(u) + margin
-      const ground = (v + margin) * sin + (y - MAR) * cos
-      dist = Math.max(dist, depth + 0.35 + (this.focal * side) / half, depth + margin * cos + (this.focal * ground) / low)
-    }
-    return { x, z, y, dist, yaw, pitch }
+  private centro(plano: number) {
+    const { left, top, right, bottom } = this.zona
+    const x = this.w / 2 - (this.sideways ? 56 : 0)
+    const horizonte = this.h * (this.h > this.w ? 0.556 : 0.576)
+    const y = Math.min(horizonte, bottom - Math.min(80, (bottom - top) / 3))
+    return { x: x * (1 - plano) + ((left + right) / 2) * plano, y: y * (1 - plano) + ((top + bottom) / 2) * plano }
+  }
+  // En el Mapa, centrar la proyección entre los controles. En las vistas
+  // panorámicas conservar el horizonte alto de la cordillera y las postales.
+  private centrar(plano: number, forzar = false) {
+    if (this.plano === plano && !forzar) return
+    this.plano = plano
+    const { x, y } = this.centro(plano)
+    this.cam.setViewOffset(this.w, this.h, this.w / 2 - x, this.h / 2 - y, this.w, this.h)
   }
   resize(w: number, h: number) {
     this.reframing = true
@@ -102,11 +143,13 @@ export class Camara {
     this.h = h = Math.max(1, h)
     this.cam.aspect = w / h
     this.cam.fov = h > w ? 52 : 46
-    this.cam.setViewOffset(w, h, this.sideways ? 56 : 0, -(h > w ? 0.056 : 0.076) * h, w, h)
-    this.cam.updateProjectionMatrix()
+    this.zona = this.medirArea()
+    this.centrar(this.plano, true)
     this.max = Math.max(58, this.pose.dist, Math.min(425, (76 * this.focal) / Math.min(w, h)))
-    if (this.preset === 'home') this.home()
-    if (this.preset === 'map') this.map(this.extent)
+    if (this.preset === 'home' || this.preset === 'map') {
+      const { yaw, pitch } = this.flight?.to ?? this.pose
+      this.encuadrar(this.preset, yaw, pitch)
+    }
     if (this.preset === 'port') this.port()
     this.reframing = false
     this.dirty = true
@@ -116,15 +159,16 @@ export class Camara {
     this.preset = preset
     const from = this.pose
     to.yaw = from.yaw + Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw))
-    if (this.motion && !this.reframing) this.flight = { from, to, start: performance.now() }
+    if (this.motion && !this.reframing) this.flight = { from, to, start: performance.now(), plano: this.plano }
     else {
       this.flight = null
       this.pose = to
+      this.centrar(this.preset === 'map' ? 1 : 0)
     }
     this.dirty = true
   }
   home() {
-    this.go(this.start(), 'home')
+    this.encuadrar('home', 0.19, (this.h > this.w ? 15 : 13.3) * deg)
   }
   port() {
     if (!this.extent.length) return this.home()
@@ -169,52 +213,55 @@ export class Camara {
   private lookHeight(v: Vector3) {
     return Math.max(0.65, 0.5 * (this.surface?.(v.x, v.z) ?? 0))
   }
-  // En vista de Mapa sólo alejamos si ya no entran los bordes jugables.
-  // Cuando el jugador mueve la cámara, el encuadre queda bajo su control.
+  // Distancia mínima en perspectiva para los seis vecinos de cada Celda.
+  // También cubre el interior por convexidad, aunque aún no haya fichas.
+  private minima(p: Pose, vista: General) {
+    const { left, top, right, bottom } = this.zona
+    const mapa = vista === 'map'
+    const techo = !this.extent.length && mapa ? Math.max(top, this.intro) : top
+    // El horizonte de Cordillera desplaza el punto de fuga. Cada extremo
+    // dispone de una cantidad distinta de píxeles hasta los controles.
+    const centro = this.centro(mapa ? 1 : 0)
+    const escala = (px: number) => this.focal / Math.max(20, px - margen)
+    const izq = escala(centro.x - left),
+      der = escala(right - centro.x)
+    const arriba = escala(centro.y - techo),
+      abajo = escala(bottom - centro.y)
+    const sin = Math.sin(p.pitch),
+      cos = Math.cos(p.pitch)
+    const sx = Math.sin(p.yaw),
+      cx = Math.cos(p.yaw)
+    const altura = p.y - MAR
+    let dist = mapa ? Math.max(12, (12.85 * this.focal) / this.w) : 13.6
+    if (!mapa && this.extent.length <= 1) dist = Math.max(dist, 4.95 * Math.max(izq, der))
+    for (const cell of this.extent.length ? this.extent : [{ q: 0, r: 0 }]) {
+      const [x, z] = axialToWorld(cell.q, cell.r, 2)
+      for (const offset of borde) {
+        const dx = x + offset.x - p.x,
+          dz = z + offset.z - p.z
+        const u = dx * cx - dz * sx
+        const v = dx * sx + dz * cx
+        const depth = v * cos - altura * sin
+        const vertical = v * sin + altura * cos
+        dist = Math.max(dist, depth + Math.max(der * u, -izq * u, abajo * vertical, -arriba * vertical))
+      }
+    }
+    return dist
+  }
+  private encuadrar(vista: General, yaw: number, pitch: number, anterior = 0) {
+    const { x, z } = this.bounds(yaw)
+    const p = { x, z, y: vista === 'map' ? 0.25 : 0.32, yaw, pitch, dist: anterior }
+    p.dist = Math.max(anterior, this.minima(p, vista))
+    this.go(p, vista)
+  }
   ajustar() {
-    if (this.preset !== 'map') return
-    const d = this.sideways ? 150 : 15
-    const fuera = this.extent.some((cell) => {
-      const p = this.project(world(cell))
-      const margen = Math.min(100, (3.8 * this.focal) / this.distance)
-      return (
-        !p.visible ||
-        p.x < margen + 8 ||
-        p.x > this.w - margen - d ||
-        p.y < margen + (this.sideways ? 5 : 83) ||
-        p.y > this.h - margen - (this.sideways ? 8 : Math.min(184, this.h * 0.24))
-      )
-    })
-    if (fuera) this.map()
+    if (this.preset !== 'map' && this.preset !== 'home') return
+    const p = this.flight?.to ?? this.pose
+    if (this.minima(p, this.preset) > p.dist + 1e-5) this.encuadrar(this.preset, p.yaw, p.pitch, p.dist)
   }
   map(cells: Axial[] = this.extent) {
     this.extent = cells
-    const { x, z, points } = this.bounds(0)
-    const pitch = 63 * deg,
-      si = Math.sin(pitch),
-      co = Math.cos(pitch)
-    // Reservar el espacio de los controles y las seis Celdas donde puede
-    // continuar la construcción. La grilla vacía usa el origen sin NaN.
-    const half = Math.max(95, this.w / 2 - (this.sideways ? 156 : 20))
-    const top = this.sideways ? 26 : Math.min(138, this.h * 0.19)
-    const bottom = this.h - (this.sideways ? 23 : Math.min(224, this.h * 0.28))
-    const mid = (bottom + top) / 2
-    const base = ((1 + this.cam.projectionMatrix.elements[9]) * this.h) / 2
-    const margin = Math.max(64, (bottom - top) / 2 - 17)
-    const slope = (base - mid) / this.focal
-    // Corrimiento del objetivo sobre el plano horizontal para situar el
-    // Mapa en el centro útil sin modificar la proyección durante el vuelo.
-    const shift = slope / (si - slope * co)
-    const scale = 1 + shift * co
-    const y = 0.25
-    let dist = Math.max(12, (12.85 * this.focal) / this.w)
-    for (const { u, v } of points) {
-      const front = (v + 3.49) * co
-      const side = ((Math.abs(u) + 3.49) * this.focal) / half
-      const vertical = (((Math.abs(v) + 3.49) * Math.abs(si - slope * co) + 0.68 * Math.abs(co + slope * si)) * this.focal) / margin
-      dist = Math.max(dist, (front + 0.17 + Math.max(side, vertical)) / scale)
-    }
-    this.go({ x, z: z + dist * shift, y, yaw: 0, pitch, dist }, 'map')
+    this.encuadrar('map', 0, cenital)
   }
   detail(x: number, z: number, floors: number, yaw: number, tilt: number) {
     this.go({ x, z, y: 0.28 + floors * 0.21, yaw, pitch: tilt * deg, dist: this.h > this.w ? 7.3 : 6.6 })
@@ -232,9 +279,15 @@ export class Camara {
   }
   orbit(dx: number, dy: number) {
     this.flight = null
-    this.preset = null
+    if (this.preset !== 'map' && this.preset !== 'home') this.preset = null
     this.pose.yaw -= (dx * 3.25) / Math.min(this.w, this.h)
     this.pose.pitch = clamp(this.pose.pitch + (dy * 1.95) / Math.min(this.w, this.h), 7 * deg, 78 * deg)
+    // La rotación conserva el pivote y la escala. Sólo alejamos lo que
+    // haga falta, sin acercar al pasar de una esquina a la siguiente.
+    if (this.preset === 'map' || this.preset === 'home') {
+      this.pose.dist = Math.max(this.pose.dist, this.minima(this.pose, this.preset))
+      this.max = Math.max(this.max, this.pose.dist)
+    }
     this.dirty = true
   }
   cast(p: Point) {
@@ -274,9 +327,10 @@ export class Camara {
   }
   update(now = performance.now()) {
     if (this.flight) {
-      const { from, to, start } = this.flight
+      const { from, to, start, plano } = this.flight
       const t = clamp((now - start) / 580, 0, 1),
         f = t * t * (3 - 2 * t)
+      this.centrar(plano * (1 - f) + (this.preset === 'map' ? f : 0))
       this.pose = { ...from }
       for (const k of Object.keys(to) as (keyof Pose)[]) this.pose[k] = from[k] + (to[k] - from[k]) * f
       if (t === 1) this.flight = null
@@ -312,8 +366,11 @@ export class Camara {
         this.moved = false
       }
       if (this.flight) {
+        // Un toque rápido durante el reajuste detiene el viaje justo donde
+        // está el dedo, pero las siguientes rotaciones todavía deben encuadrar.
+        const ajustando = (this.preset === 'map' && this.plano === 1) || (this.preset === 'home' && this.plano === 0)
         this.flight = null
-        this.preset = null
+        if (!ajustando) this.preset = null
       }
       el.setPointerCapture(e.pointerId)
       fingers.down(e.pointerId, point(e), e.pointerType !== 'mouse')

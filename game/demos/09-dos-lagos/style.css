@@ -271,6 +271,26 @@ nav {
 #views {
   gap: 2px;
 }
+#map {
+  position: relative;
+}
+#map[data-fuera]::after {
+  content: attr(data-fuera);
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  padding: 0 5px;
+  border-radius: 12px;
+  font:
+    800 12px/20px DM,
+    sans-serif;
+  background: #ffda89;
+  color: #21463d;
+  box-shadow:
+    0 0 0 1.5px var(--pine),
+    0 2px 5px #33270932;
+  pointer-events: none;
+}
 #views button[aria-pressed='true'] {
   background: var(--cream);
   color: var(--pine);

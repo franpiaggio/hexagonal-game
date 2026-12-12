@@ -52,6 +52,8 @@ Un primer Parque sin bordes iguales vale 10 + 20 + 30 = 60 puntos y da 2 turnos 
 
 - Tocá un techo para ajustar la altura entre uno y cuatro pisos sin gastar turnos ni alterar el puntaje. Deshacer recupera la mano y el Mapa anteriores. Rehacer está en el menú.
 - Girá con un dedo y mové o acercá con dos. En la compu usá la rueda y Shift con arrastre. Las teclas 1, 2 y 3 eligen una ficha. F vuelve a encuadrar el Mapa. Z deshace y Shift + Z rehace.
+- En las vistas de Mapa y Cordillera, girar e inclinar mantiene a la vista los lugares válidos. Si un cerro o un techo queda delante, tocá directamente el marcador. Cuando se juntan varios, una línea une cada marcador desplazado con su Celda.
+- Si te acercás y quedan opciones fuera de vista, el botón de Mapa muestra cuántas. Tocá ese botón para volver a verlas todas.
 - La casa acerca la cámara al barrio. Las montañas muestran la cordillera. El ojo oculta los controles. El sol cambia la luz. En el menú podés elegir Verano, Otoño o, con los tres sellos, Invierno.
 - Tocá el puntaje para ver el récord local o crear una postal. El navegador guarda la Semilla, las acciones y el cursor del historial. Al terminar podés repetir la misma Semilla o pedir una partida nueva.
 

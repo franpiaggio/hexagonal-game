@@ -273,10 +273,9 @@ function postal() {
   $('seguir').textContent = 'Volver al mapa'
   metas.scrollTop = 0
 }
-function guias(excepto?: Axial) {
+function guias() {
   const valores = new Map<string, number>()
   const celdas = partida.abiertos.filter((c) => {
-    if (excepto && id(excepto) === id(c)) return false
     const p = partida.calcular(c, pieza)
     if (p) valores.set(id(c), p.puntos)
     return !!p
@@ -330,7 +329,7 @@ function sync() {
         : nombres || (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
     $('delta').innerHTML = '<b>+' + premio.puntos + ' pts</b><small>' + detalle + '</small>'
     escena.sync(partida.preview(cell, kind, design), zona, [], cell)
-    if (partida.moves) guias(cell)
+    if (partida.moves) guias()
   } else {
     escena.sync(partida.board, zona)
     if (!oculto && !partida.fin) guias()
@@ -721,8 +720,18 @@ resize()
 main.hidden = false
 save()
 let shown: string | null | undefined
+let fuera = 0
+const verMapa = btn('map')
+const textoMapa = verMapa.title
 function frame(t: number) {
   escena.frame(t)
+  if (fuera !== escena.fueraDeVista) {
+    fuera = escena.fueraDeVista
+    if (fuera) verMapa.dataset.fuera = '+' + fuera
+    else delete verMapa.dataset.fuera
+    verMapa.title = textoMapa + (fuera ? ' · ' + fuera + (fuera === 1 ? ' opción fuera de vista' : ' opciones fuera de vista') : '')
+    verMapa.setAttribute('aria-label', verMapa.title)
+  }
   if (shown !== camera.currentView) {
     shown = camera.currentView
     for (const v of views) btn(v).setAttribute('aria-pressed', String(v === shown))
