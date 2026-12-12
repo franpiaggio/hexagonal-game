@@ -311,21 +311,55 @@ function alero(b: Taller, z: number, w: number, t: number, tienda: boolean) {
   }
 }
 
+// La casa del borde recibe el sendero desde la plaza a 30° del umbral.
+// Del lado opuesto, una terraza de ciprés mira al bosque o a la caleta.
+function terraza(b: Taller, d: number, mano: number, flores: number) {
+  b.caja(laja[3], mano * 0.057, 0.028, d + 0.085, 0.342, 0.094, 0.166)
+  b.caja(cipres, mano * 0.057, 0.086, d + 0.076, 0.351, 0.027, 0.161)
+  const fin = -d - 0.237
+  b.caja(viga, 0, 0.056, fin + 0.12, 0.543, 0.044, 0.253)
+  for (let i = 0; i < 5; i++) b.caja(i % 2 ? 0xb9804b : 0xd3995c, 0, 0.084, fin + i * 0.049 + 0.021, 0.553, 0.017, 0.043)
+  for (const s of [-1, 1]) {
+    b.caja(marco, s * 0.25, 0.065, fin + 0.021, 0.038, 0.308, 0.038)
+    b.caja(cipres, s * 0.25, 0.198, fin + 0.13, 0.031, 0.026, 0.217)
+  }
+  b.caja(cipres, 0, 0.198, fin + 0.021, 0.508, 0.026, 0.025)
+  b.caja(viga, 0, 0.111, fin - 0.029, 0.449, 0.078, 0.08)
+  b.caja(0x477942, 0, 0.157, fin - 0.03, 0.454, 0.047, 0.087)
+  for (let i = 0; i < 7; i++) {
+    b.caja(i % 2 ? flores : 0xffd17b, 0.065 * (i - 3), i % 2 ? 0.19 : 0.182, fin - 0.049, 0.049, 0.042, 0.045)
+  }
+}
+
+const chapaBaja = [0x2c615c, 0x65574a, 0x7d4639, 0x426961, 0x44565a]
+
 function individual(e: Edificio, zona: Zona) {
   const b = new Taller(e)
-  const { tipo, anexo, pintura: k } = e.vivienda!
+  const { tipo, anexo, pintura: k, vista } = e.vivienda!
+  const retiro = vista !== undefined
   const lacar = zona === 'lacar',
     torre = tipo === 'capilla',
     piedraEntera = tipo === 'piedra',
     mono = tipo === 'ventanal'
-  const madera = tipo === 'cabana' || tipo === 'galeria'
+  const madera = tipo === 'cabana' || tipo === 'galeria' || retiro
   const w = tipo === 'ele' ? 0.217 : tipo === 'galeria' ? 0.31 : torre ? 0.244 : 0.274
-  const d = tipo === 'galeria' ? 0.202 : tipo === 'almacen' ? 0.23 : 0.267
-  const h = 0.494 + (e.pisos - 1) * 0.405
-  const rise =
-    tipo === 'chalet' ? 0.479 : tipo === 'almacen' ? 0.227 : tipo === 'ele' ? 0.34 : tipo === 'galeria' ? 0.322 : lacar ? 0.397 : 0.346
-  const t = paleta[zona].techo[e.casa.paleta]
-  const pared = torre ? marfil : paleta[zona].muro[k]
+  const d = tipo === 'galeria' || retiro ? 0.202 : tipo === 'almacen' ? 0.23 : 0.267
+  const h = (retiro ? 0.46 : 0.494) + (e.pisos - 1) * 0.405
+  const rise = retiro
+    ? 0.302
+    : tipo === 'chalet'
+      ? 0.479
+      : tipo === 'almacen'
+        ? 0.227
+        : tipo === 'ele'
+          ? 0.34
+          : tipo === 'galeria'
+            ? 0.322
+            : lacar
+              ? 0.397
+              : 0.346
+  const t = retiro ? chapaBaja[k] : paleta[zona].techo[e.casa.paleta]
+  const pared = torre ? marfil : retiro ? [0xa36b43, 0xbd8653, 0x865038, 0xc08a59, 0x995b39][k] : paleta[zona].muro[k]
   const colorPostigo = [0x17706b, 0x80371f, 0xa7361b, 0x456748, 0x2c5d6b][k]
   const base = piedraEntera ? h : tipo === 'chalet' ? 0.468 : madera || lacar ? 0.135 : 0.335
   const revoque = tipo === 'chalet'
@@ -386,13 +420,14 @@ function individual(e: Edificio, zona: Zona) {
   if (mono) costa(b, w, d, h, t, pared)
   else cubierta(b, w, d, h, rise, t, lacar || tipo === 'chalet', tipo === 'chalet')
   if (tipo === 'ele') alaCorta(b, h, pared, t)
-  if (tipo === 'galeria' || (tipo === 'cabana' && anexo === 'porche')) balcon(b, w - 0.035, d, 0.093, true, t)
+  if (retiro) terraza(b, d, vista === e.sector ? 1 : -1, mono ? 0xd493dc : 0xec5c46)
+  else if (tipo === 'galeria' || (tipo === 'cabana' && anexo === 'porche')) balcon(b, w - 0.035, d, 0.093, true, t)
   else {
     b.caja(laja[0], 0, 0.044, d + 0.066, 0.225, 0.109, 0.121)
     if (anexo === 'porche' || tipo === 'almacen')
       alero(b, d, tipo === 'almacen' ? 0.282 : 0.139, tipo === 'almacen' ? colorPostigo : t, tipo === 'almacen')
   }
-  if ((tipo === 'chalet' || anexo === 'balcon') && e.pisos > 1) balcon(b, w - 0.026, d, h - 0.423, false, t)
+  if (!retiro && (tipo === 'chalet' || anexo === 'balcon') && e.pisos > 1) balcon(b, w - 0.026, d, h - 0.423, false, t)
   if (anexo === 'lucarna') lucarna(b, 1, w, h, rise, t)
   if (torre) capilla(b, h, d, t)
   else fogon(b, -0.121, mono ? h + 0.384 : h + rise + 0.125)
@@ -669,7 +704,7 @@ export function edificar(e: Edificio, zona: Zona): BufferGeometry {
       for (const j of [-1, 1])
         frente([0x2c5d6b, 0xa7361b][pintura % 2], j * w * 0.599 - 0.089, 0.17, j * w * 0.599 + 0.089, 0.388, 0.004)
     }
-    if (tipo === 'ventanal' || tipo === 'galeria' || anexo === 'balcon') {
+    if (tipo === 'ventanal' || tipo === 'galeria' || anexo === 'balcon' || e.vivienda.vista !== undefined) {
       const y = 0.055 + 0.445 * (a.pisos - 1) + 0.093
       for (const side of [-1, 1]) {
         const x = side * w * 0.59

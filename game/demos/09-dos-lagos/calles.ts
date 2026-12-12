@@ -6,14 +6,16 @@ import { Wave } from '../../src/shared/wfc.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 import { APOTHEM, R, dirOf, withStreets, type Field } from '../05-juego/terrain.ts'
 import { plaza, type Plantar } from '../08-bahia/plaza.ts'
-import { esBarrio, tipoDe, type Pieza } from './partida.ts'
+import { esBarrio, esSitio, tipoDe, type Pieza } from './partida.ts'
 
 const lados = [0, 1, 2, 3, 4, 5]
 const centros = ['jardín', 'ripio', 'adoquines', 'rosetón'] as const
-const pisos = ['ripio', 'adoquines', 'tablones'] as const
+const pisos = ['ripio', 'adoquines', 'tablones', 'sendero'] as const
 const orillas = ['canto', 'cordón', 'durmiente'] as const
 const adornos = ['libre', 'farol', 'balizas'] as const
-const ancho = [0.164, 0.202, 0.189]
+const ancho = [0.164, 0.202, 0.189, 0.136]
+const sendero = pisos.indexOf('sendero')
+export const urbano = (t?: Pieza) => !!t && (esBarrio(t) || t === 'soto' || t === 'linde')
 const semilla = (p: Placed) => Math.imul(p.def.id + 989, 0x9e3779b1) ^ Math.imul(variante(p.def), 0x85ebca6b)
 
 // Cada par de vecinos propone una superficie para la boca de calle.
@@ -42,19 +44,24 @@ function boca(a: Placed, b: Placed) {
 // calzada hacia las veredas y de allí al alumbrado en el anillo de seis
 // salidas. Nunca debe retroceder sobre una calle de otra Celda.
 export function planCalles(p: Placed, board: Board) {
-  const barrio = p.def.center === 'pueblo'
-  const acceso = p.def.kind === 'soto' || p.def.kind === 'linde'
+  const origen = tipoDe(p.def)
   const calles = lados.map((i) => {
-    if (!barrio && !acceso) return null
     const vecino = board.get(neighbor(p.cell, i))
     const tipo = tipoDe(vecino?.def)
-    if (!vecino || !tipo || !(esBarrio(tipo) || (barrio && (tipo === 'soto' || tipo === 'linde')))) return null
+    if (!vecino || !tipo || !origen) return null
+    // El sendero rural se conoce por los dos tipos. La resolución de
+    // los Parajes puede elegir libremente la fachada sin cortar el paso.
+    if ((urbano(origen) && esSitio(tipo)) || (esSitio(origen) && urbano(tipo))) return sendero
+    if (!urbano(origen) || !urbano(tipo)) return null
+    if (!esBarrio(origen) && !esBarrio(tipo) && origen !== tipo) return sendero
     return i < 3 ? boca(p, vecino) : boca(vecino, p)
   })
   const cantidad = calles.filter((v) => v !== null).length
   const ola = new Wave()
   const centro = ola.add(
-    cantidad === 0 ? [1, 0, 0, 0] : [0, calles.includes(0) ? 7 : 0, calles.includes(1) ? 8 : 1, cantidad >= 3 ? 6 : 1],
+    cantidad === 0
+      ? [1, 0, 0, 0]
+      : [0, calles.includes(0) || calles.includes(sendero) ? 7 : 0, calles.includes(1) ? 8 : 1, cantidad >= 3 ? 6 : 0],
   )
   const tramos = calles.map((piso) => {
     if (piso === null) return null
@@ -63,10 +70,11 @@ export function planCalles(p: Placed, board: Board) {
         [7, 2, 1],
         [1, 8, 0],
         [0, 1, 9],
+        [1, 0, 0],
       ][piso],
     )
-    const adorno = ola.add(cantidad > 3 ? [5, 3, 2] : [2, 5, 3])
-    ola.link(centro, vereda, (c, v) => (c === 1 ? v !== 1 || piso === 1 : c !== 3 || v !== 0))
+    const adorno = ola.add(piso === sendero ? [1, 0, 0] : cantidad > 3 ? [6, 2, 1] : [3, 4, 2])
+    ola.link(centro, vereda, (c, v) => piso === sendero || (c === 1 ? v !== 1 || piso === 1 : c !== 3 || v !== 0))
     ola.link(vereda, adorno, (v, d) => (v === 1 ? d !== 2 : d !== 1))
     return { piso, vereda, adorno }
   })
@@ -133,26 +141,40 @@ function pavimento(cx: number, cz: number) {
       cara(c, d, e, k, j)
       cara(c, e, a, f, k)
     }
-    function tramo(t: Salida, inicio: number) {
-      const n = Math.ceil((APOTHEM - inicio) / 0.11)
-      const step = (APOTHEM - inicio) / n
-      const semiancho = (v: number) => 0.13 + (t.ancho - 0.13) * Math.max(0, (v - 1) / (APOTHEM - 1))
+    function tramo(t: Salida, inicio: number, desvio = 0, fin = APOTHEM) {
+      const rural = t.piso === 'sendero'
+      const n = Math.ceil((fin - inicio) / (rural ? 0.14 : 0.11))
+      const step = (fin - inicio) / n
+      // De la plaza principal al embarcadero se lee una calle más ancha.
+      // El sendero de tierra serpentea y vuelve a la normal antes de la junta.
+      const media = rural ? 0.105 : t.piso === 'ripio' ? 0.132 : 0.145
+      const semiancho = (v: number) => media + (t.ancho - media) * Math.max(0, (v - 1) / (APOTHEM - 1))
+      const centro = (v: number) => {
+        if ((!rural && !desvio) || v === fin) return 0
+        const fase = (Math.PI * (v - inicio)) / (fin - inicio)
+        const sin = Math.sin(fase)
+        return sin * (desvio * sin + (rural ? 0.023 * Math.sin(2 * fase) : 0))
+      }
       const madera = t.piso === 'tablones'
       const adoquin = t.piso === 'adoquines'
       const orilla = t.vereda === 'cordón' ? 0xcdbaa3 : t.vereda === 'durmiente' ? pino : 0xb58862
-      const marco = madera ? pino : adoquin ? piedra : 0xb48451
+      const marco = madera ? pino : adoquin ? piedra : rural ? 0xb97f4a : 0xb48451
       for (let j = 0; j < n; j++) {
         const a = inicio + j * step,
-          b = inicio + (j + 1) * step
+          b = j + 1 === n ? fin : inicio + (j + 1) * step
         function banda(c: number, izq: number, der: number, h: number, margen = 0) {
           const v = a + margen,
             w = b - margen
           const r = semiancho(v),
             s = semiancho(w)
-          cara(c, punto(r * izq, v, h), punto(r * der, v, h), punto(s * der, w, h), punto(s * izq, w, h))
+          const u = centro(v)
+          const z = centro(w)
+          cara(c, punto(u + r * izq, v, h), punto(u + r * der, v, h), punto(z + s * der, w, h), punto(z + s * izq, w, h))
         }
         banda(marco, -1, 1, y)
-        if (j === n - 1) {
+        if (rural) {
+          banda(ripio[(n - j - 1) % 4], -0.86, 0.86, y + 0.005)
+        } else if (j === n - 1) {
           banda(madera ? miel : adoquin ? lajas[0] : ripio[0], -0.78, 0.78, y + 0.006, 0.003)
         } else if (adoquin) {
           const corte = j % 2 ? 0.2 : -0.2
@@ -164,9 +186,9 @@ function pavimento(cx: number, cz: number) {
         for (const lado of [-1, 1]) {
           const l = lado === 1 ? 0.8 : -1,
             r = lado === 1 ? 1 : -0.8
-          banda(j === n - 1 ? marco : orilla, l, r, y + 0.012, 0.003)
-          const u = lado * semiancho(a),
-            v = lado * semiancho(b)
+          if (!rural) banda(j === n - 1 ? marco : orilla, l, r, y + 0.012, 0.003)
+          const u = centro(a) + lado * semiancho(a),
+            v = centro(b) + lado * semiancho(b)
           const p = punto(u, a, y),
             q = punto(v, b, y),
             s = punto(v, b, -0.04),
@@ -191,14 +213,20 @@ function pavimento(cx: number, cz: number) {
         }
       }
     }
-    function acceso(piedras: boolean) {
-      for (let j = 0; j < 5; j++) {
+    function acceso(piedras: boolean, recta: boolean) {
+      for (let j = recta ? -2 : 0; j < 5; j++) {
         const v = 0.478 + j * 0.095
         const r = j % 2 ? 0.095 : 0.081
-        caja(piedras ? lajas[j % 4] : tablas[j % 4], 0, v, -0.037, r, 0.042, 0.044)
+        caja((piedras ? lajas : tablas)[(j + 4) % 4], 0, v, -0.037, r, 0.042, 0.044)
       }
     }
-    return { tramo, acceso }
+    function travesia(adoquin: boolean) {
+      // Dos calles enfrentadas atraviesan la manzana sin otra rotonda.
+      const tonos = adoquin ? lajas : ripio
+      caja(adoquin ? piedra : 0xad8054, 0, 0, -0.015, 0.168, 0.409, 0.048)
+      for (let j = -3; j <= 3; j++) caja(tonos[(j + 3) % 4], 0, 0.116 * j, 0.047, 0.137, 0.055, 0.055)
+    }
+    return { tramo, acceso, travesia }
   }
   function cruce(centro: Plano['centro']) {
     const roseton = centro === 'rosetón'
@@ -221,6 +249,37 @@ function pavimento(cx: number, cz: number) {
       cara(piedra, p(i, 0.424, -0.015), p(k, 0.424, -0.015), p(k, 0.42, 0.052), p(i, 0.42, 0.052))
     }
   }
+  // El tramo más corto de paseo que reúne las bocas. Se omite el
+  // intervalo libre más largo para dejar respirar el jardín trasero.
+  function paseo(abiertas: number[], muelle: boolean) {
+    if (abiertas.length < 2) return
+    let primero = 0,
+      hueco = 0
+    for (let i = 0; i < abiertas.length; i++) {
+      const siguiente = abiertas[(i + 1) % abiertas.length]
+      const salto = (siguiente + 6 - abiertas[i]) % 6
+      if (salto > hueco) {
+        primero = siguiente
+        hueco = salto
+      }
+    }
+    const radio = muelle ? 1.522 : 1.408
+    const divisiones = muelle ? 15 : 10
+    const ancho = muelle ? 0.112 : 0.092
+    const p = (j: number, r: number, h: number): Punto => {
+      const a = ((primero + j / divisiones) * Math.PI) / 3
+      const d = radio + r + (muelle ? 0 : 0.025 * Math.sin(6 * a))
+      return [cx + d * Math.cos(a), h, cz - d * Math.sin(a)]
+    }
+    for (let i = 0; i < (6 - hueco) * divisiones; i++) {
+      const j = i + 1
+      const m = muelle ? 0.032 : 0
+      const r = ancho * 0.83
+      const color = (muelle ? tablas : ripio)[i % 4]
+      cara(muelle ? pino : 0xb97f4a, p(i, -ancho, 0.033), p(i, ancho, 0.033), p(j, ancho, 0.033), p(j, -ancho, 0.033))
+      cara(color, p(i + m, -r, 0.037), p(i + m, r, 0.037), p(j - m, r, 0.037), p(j - m, -r, 0.037))
+    }
+  }
   function armar() {
     const g = new BufferGeometry()
     g.setAttribute('position', new Float32BufferAttribute(pos, 3))
@@ -228,16 +287,19 @@ function pavimento(cx: number, cz: number) {
     g.computeVertexNormals()
     return g
   }
-  return { eje, cruce, armar }
+  return { eje, cruce, paseo, armar }
 }
 
 export function calle(p: Placed, f: Field, vecinas: Field[], ocupados: readonly number[], plantar: Plantar, board: Board) {
   const plan = planCalles(p, board)
   const piso = pavimento(f.cx, f.cz)
   const nuevos: number[] = []
-  piso.cruce(plan.centro)
+  const abiertas = lados.filter((i) => plan.salidas[i])
+  const recta = abiertas.length === 2 && abiertas[1] === abiertas[0] + 3
+  if (recta) piso.eje(abiertas[0]).travesia(plan.centro === 'adoquines')
+  else piso.cruce(plan.centro)
   for (const lado of lados) {
-    if (ocupados.includes(lado)) piso.eje(lado + 0.5).acceso(plan.centro !== 'jardín' && plan.centro !== 'ripio')
+    if (ocupados.includes(lado)) piso.eje(lado + 0.5).acceso(plan.centro !== 'jardín' && plan.centro !== 'ripio', recta)
     const t = plan.salidas[lado]
     if (!t) continue
     piso.eje(lado).tramo(t, 0.36)
@@ -256,29 +318,50 @@ export function calle(p: Placed, f: Field, vecinas: Field[], ocupados: readonly 
   return unido
 }
 
-// Del lado de la Plaza o del Muelle sólo se abre el umbral de la
-// calle. La longitud respeta los jardines, las alas del Centro Cívico,
-// la hilera de cipreses del Lanín y el espacio de maniobra del puerto.
+// La glorieta conserva su anillo de piedra. El paseo del Muelle
+// conecta los tablones con la orilla sin depender del amarre elegido.
 export function accesos(p: Placed, board: Board) {
   if (p.def.kind !== 'soto' && p.def.kind !== 'linde') return null
+  const { salidas } = planCalles(p, board)
+  if (!salidas.some(Boolean)) return null
   const [cx, cz] = axialToWorld(p.cell.q, p.cell.r, R)
   const piso = pavimento(cx, cz)
-  let abierto = false
-  const inicio =
-    p.def.kind === 'linde'
-      ? [1.43, 1.43, 1.43]
-      : [
-          [1.48, 1.4, 1.45],
-          [1.615, 1.36, 1.51],
-          [1.608, 1.57, 1.47],
-        ][variante(p.def)]
+  const muelle = p.def.kind === 'linde'
+  const glorieta = !muelle && variante(p.def) === 0
+  // Las alas del Centro Cívico y los cipreses del Lanín necesitan
+  // umbrales cortos. Hacia la explanada queda más espacio.
+  const inicio = muelle
+    ? [1.48, 1.48, 1.48]
+    : [
+        [0.974, 0.974, 0.974],
+        [1.6, 1.2, 1.25],
+        [1.608, 1.57, 1.47],
+      ][variante(p.def)]
   for (const i of lados) {
-    const vecino = board.get(neighbor(p.cell, i))
-    if (vecino?.def.center !== 'pueblo') continue
-    const material = boca(p, vecino)
+    const t = salidas[i]
+    if (!t) continue
     const v = inicio[i === 0 || i === 3 ? 0 : i < 3 ? 1 : 2]
-    piso.eje(i).tramo({ piso: pisos[material], ancho: ancho[material], vereda: 'cordón', adorno: 'libre' }, v)
-    abierto = true
+    const desvio = glorieta ? (i === 2 ? -0.165 : 0.167) : 0
+    piso.eje(i).tramo({ ...t, adorno: 'libre' }, v, desvio)
   }
-  return abierto ? piso.armar() : null
+  if (muelle)
+    piso.paseo(
+      lados.filter((i) => salidas[i] || board.get(neighbor(p.cell, i))?.def.kind === 'lago'),
+      true,
+    )
+  return piso.armar()
+}
+
+// La entrada y las salidas secundarias de cada Paraje usan el mismo
+// perfil de ripio que la calle vecina, en coordenadas locales.
+export function senderos(bordes: number[], entrada: number, entradaLibre: boolean) {
+  const piso = pavimento(0, 0)
+  const abiertas = lados.filter((i) => bordes[i] === 1)
+  const t: Salida = { piso: 'sendero', ancho: ancho[sendero], vereda: 'canto', adorno: 'libre' }
+  for (const lado of abiertas) {
+    const frente = lado === entrada
+    piso.eje(lado).tramo(t, frente ? 0.99 : 1.37, 0, frente && entradaLibre ? 1.56 : APOTHEM)
+  }
+  piso.paseo(abiertas, false)
+  return piso.armar()
 }

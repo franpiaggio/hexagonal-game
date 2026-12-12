@@ -3,13 +3,23 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Wave } from '../../src/shared/wfc.ts'
 import { createRng } from '../../src/shared/random.ts'
 import type { Board } from '../05-juego/rules.ts'
-import { esBarrio, esSitio, id, tipoDe, vecinas, type Pieza } from './partida.ts'
+import { APOTHEM } from '../05-juego/terrain.ts'
+import { esSitio, id, tipoDe, vecinas, type Pieza } from './partida.ts'
+import { senderos, urbano } from './calles.ts'
 import { faro } from './faro.ts'
 import { termas } from './termas.ts'
 import { chacra } from './chacra.ts'
 
 type Sitio = 'termas' | 'chacra' | 'faro'
-export type Plano = { tipo: Sitio; entrada: number; modo: number; color: number; bordes: number[]; semilla: number }
+export type Plano = {
+  tipo: Sitio
+  entrada: number
+  entradaLibre: boolean
+  modo: number
+  color: number
+  bordes: number[]
+  semilla: number
+}
 const afinidades: Record<Sitio, Pieza[]> = {
   faro: ['hosteria', 'linde', 'lago'],
   termas: ['refugio', 'monte', 'bosque'],
@@ -48,8 +58,16 @@ export function resolverParajes(board: Board) {
       const cerca = vecinas(cell)
       const tipos = cerca.map((c) => tipoDe(board.get(c)?.def))
       const preferidos = afinidades[tipo]
-      const elegido = preferidos.find((t) => tipos.includes(t))
-      const entrada = ola.add(tipos.map((t) => (elegido ? Number(t === elegido) : t && esBarrio(t) ? 8 : 1)))
+      const elegido = preferidos.find((t) => urbano(t) && tipos.includes(t))
+      const conCalle = tipos.some(urbano)
+      const preferido = preferidos.find((t) => tipos.includes(t))
+      const entrada = ola.add(
+        tipos.map((t) => {
+          if (elegido) return Number(t === elegido)
+          if (conCalle) return Number(urbano(t))
+          return preferido ? Number(t === preferido) : esSitio(t) ? 6 : 1
+        }),
+      )
       // Un faro expuesto sale sobre roca, las termas junto al cerro
       // admiten cascada y la chacra junto al bosque favorece frutales.
       const pesos =
@@ -76,22 +94,24 @@ export function resolverParajes(board: Board) {
       // 0 mata baja, 1 paso, 2 pedregal, 3 flores, 4 cerco.
       const bordes = tipos.map((t, i) => {
         const p = ola.add(
-          t === 'lago'
-            ? [1, 2, 9, 0, 0]
-            : t === 'monte'
-              ? [3, 2, 7, 1, 0]
-              : t === 'bosque'
-                ? [8, 2, 1, 4, 1]
-                : t && esBarrio(t)
-                  ? [1, 10, 1, 4, 1]
+          urbano(t)
+            ? [0, 1, 0, 0, 0]
+            : t === 'lago'
+              ? [1, 2, 9, 0, 0]
+              : t === 'monte'
+                ? [3, 2, 7, 1, 0]
+                : t === 'bosque'
+                  ? [8, 2, 1, 4, 1]
                   : [4, 2, 2, 4, 4],
         )
-        ola.link(entrada, p, (lado, b) => (lado === i ? b === 1 : b !== 1 || !!t))
+        // Nadie dibuja la segunda mitad de un camino en un lago o un
+        // baldío. Allí sólo puede haber un corto acceso al frente.
+        ola.link(entrada, p, (lado, b) => (lado === i ? b === 1 : b !== 1 || urbano(t) || esSitio(t)))
         ola.link(modo, p, (m, b) => b === 1 || b === 0 || ((m !== 2 || b !== 4) && (m !== 1 || b !== 2)))
         return p
       })
       bordes.forEach((p, i) => ola.link(p, bordes[(i + 1) % 6], (a, b) => a !== 3 || b !== 3))
-      return { k, tipo, entrada, modo, color, bordes, semilla, cerca }
+      return { k, tipo, entrada, modo, color, bordes, semilla, cerca, tipos }
     })
     const porClave = new Map(lotes.map((p) => [p.k, p]))
     for (const p of lotes)
@@ -103,15 +123,18 @@ export function resolverParajes(board: Board) {
       }
     const solucion = ola.solve(seed)
     if (!solucion) throw new Error('Parajes sin solución')
-    for (const p of lotes)
+    for (const p of lotes) {
+      const frente = p.tipos[solucion[p.entrada]]
       salida.set(p.k, {
         tipo: p.tipo,
         modo: solucion[p.modo],
         color: solucion[p.color],
         entrada: solucion[p.entrada],
+        entradaLibre: !urbano(frente) && !esSitio(frente),
         bordes: p.bordes.map((n) => solucion[n]),
         semilla: p.semilla,
       })
+    }
   }
   return salida
 }
@@ -122,6 +145,7 @@ function jardin(p: Plano) {
     xyz: number[] = []
   const rng = createRng(p.semilla)
   const tint = new Color()
+  const paseo = p.bordes.filter((b) => b === 1).length > 1
   type V = [number, number, number]
   for (const i of ejes) {
     const borde = p.bordes[i],
@@ -146,30 +170,25 @@ function jardin(p: Plano) {
     }
     function piedra(c: number, u: number, h: number, v: number, r: number, alto: number) {
       const cima = punto(u, h + alto, v)
-      const base = ejes.map((j) => punto(u + Math.sin(angulo(j)) * r, h, v + Math.cos(angulo(j)) * r))
+      const radio = Math.min(r, APOTHEM - v - 0.006)
+      const base = ejes.map((j) => punto(u + Math.sin(angulo(j)) * radio, h, v + Math.cos(angulo(j)) * radio))
       for (const j of ejes) cara(c, base[j], base[(j + 1) % 6], cima)
     }
-    if (borde === 1) {
-      const agua = p.tipo === 'faro'
-      const largo = i === p.entrada ? 0.73 : 0.42
-      banda(0xae7e51, 0.035, 0, 0.166, 1.732 - largo, largo)
-      for (let j = 0; j < 5; j++) banda(agua ? 0xdd9953 : 0xe6b66b, 0.04, 0, 0.155, 1.732 - largo + (j * largo) / 5, largo / 5 - 0.013)
-    }
     if (borde === 4) {
-      for (const u of [-0.52, 0, 0.52]) piedra(0x633e2a, u, -0.03, 1.53, 0.071, 0.36)
+      for (const u of [-0.52, 0, 0.52]) piedra(0x633e2a, u, -0.03, 1.588, 0.071, 0.36)
       for (const y of [0.11, 0.19]) {
-        const a = punto(-0.55, y, 1.53),
-          b = punto(0.55, y, 1.53),
-          e = punto(0.55, y + 0.053, 1.53),
-          f = punto(-0.55, y + 0.053, 1.53)
+        const a = punto(-0.55, y, 1.588),
+          b = punto(0.55, y, 1.588),
+          e = punto(0.55, y + 0.053, 1.588),
+          f = punto(-0.55, y + 0.053, 1.588)
         cara(0x965529, a, b, e, a, e, f)
-        banda(0xe6ac65, y + 0.053, 0, 0.55, 1.507, 0.046)
+        banda(0xe6ac65, y + 0.053, 0, 0.55, 1.565, 0.046)
       }
     }
     for (let j = 0; j < 9; j++) {
       const u = -0.72 + j * 0.18 + 0.06 * rng(),
-        v = 1.44 + rng() * 0.14
-      if (borde === 1 && Math.abs(u) < 0.22) continue
+        v = paseo ? 1.584 + rng() * 0.016 : 1.44 + rng() * 0.14
+      if (borde === 1 && Math.abs(u) < 0.29) continue
       if (borde === 2) piedra(rng.pick([0x6b6262, 0x9f9685, 0xbea38b]), u, -0.01, v, 0.08 + rng() * 0.08, 0.08 + rng() * 0.18)
       else if (borde === 3) {
         const h = 0.16 + rng() * 0.22
@@ -192,11 +211,13 @@ export function construirParaje(p: Plano) {
   const axis = new Vector3(0, 1, 0)
   g.rotateY(giro)
   const exterior = jardin(p)
-  const conjunto = mergeGeometries([g, exterior])!
+  const pasos = senderos(p.bordes, p.entrada, p.entradaLibre)
+  const conjunto = mergeGeometries([g, exterior, pasos])!
   conjunto.userData.chimneys = (g.userData.chimneys ?? []).map((v: number[]) =>
     new Vector3().fromArray(v).applyAxisAngle(axis, giro).toArray(),
   )
   g.dispose()
   exterior.dispose()
+  pasos.dispose()
   return conjunto
 }

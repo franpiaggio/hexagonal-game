@@ -1,3 +1,4 @@
+import { viajes, contornoRegion } from '../demos/09-dos-lagos/regiones.ts'
 // Desde game/ con Node 24 ejecutar node scripts/lagos-jugabilidad.ts 500
 // Cada partida se repite con dado y sin dado. Se usa el motor de reglas
 // de la demo, sin renderer. La Semilla determina los desempates de cada bot.
@@ -38,7 +39,7 @@ function preparar(p: Partida, o: Opcion, activos: number[]) {
 }
 
 function estado(p: Partida) {
-  return [p.puntos, p.restantes, p.logros, p.mano, p.nuevas, p.abiertos]
+  return [p.puntos, p.restantes, p.logros, p.mano, p.nuevas, p.abiertos, p.regiones]
 }
 function jugar(seed: number, clasico: boolean, perfil: Perfil) {
   const p = new Partida(seed, clasico)
@@ -118,6 +119,7 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
     const antes = estado(p)
     const puntos = p.puntos
     assert.ok(p.place(c, tipo), ctx)
+    if (!clasico) assert.deepEqual(p.regiones, premio.regiones, ctx)
     assert.ok(dado.place(c, tipo, n), ctx)
     assert.equal(variante(dado.board.get(c)!.def), n, ctx)
     assert.equal(p.puntos, puntos + premio.puntos, ctx)
@@ -150,7 +152,13 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
   assert.deepEqual(estado(cargada), estado(p))
   const trios = p.logros.filter(Boolean).length
   assert.equal(p.moves, TURNOS + PREMIO * trios)
+  const metas = p.regiones.map((v, i) => v.cantidad >= viajes[i].meta)
+  const macizos = basicas.map((tipo) =>
+    p.cells.some((c) => tipoDe(p.board.get(c)?.def) === tipo && contornoRegion(p.board, c).length >= 3),
+  )
   return {
+    metas,
+    macizos,
     puntos: p.puntos,
     turnos: p.moves,
     trios,
@@ -195,6 +203,11 @@ function resumir(perfil: Perfil, clasico: boolean) {
     todos: porcentaje(suma((p) => p.completa)),
     tresEstrellas: porcentaje(suma((p) => p.estrellas === 3)),
     ...Object.fromEntries(basicas.map((k) => ['par_' + k, porcentaje(suma((p) => p.pares.has(k)))])),
+    ...Object.fromEntries(basicas.slice(1).map((k, i) => ['grupo3_' + k, porcentaje(suma((p) => p.macizos[i + 1]))])),
+    ...(clasico ? {} : Object.fromEntries(viajes.map((v, i) => [v.titulo, porcentaje(suma((p) => p.metas[i]))]))),
+    ...(clasico
+      ? {}
+      : { todasRegiones: porcentaje(suma((p) => p.metas.every(Boolean))), regiones: media((p) => p.metas.filter(Boolean).length) }),
     cuatroPares: porcentaje(suma((p) => basicas.every((k) => p.pares.has(k)))),
   }
 }

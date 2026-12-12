@@ -3,7 +3,8 @@ import test from 'node:test'
 import { neighbor } from '../src/shared/hex.ts'
 import { APOTHEM, dirOf } from '../demos/05-juego/terrain.ts'
 import { agua, NIVEL_LAGO } from '../demos/09-dos-lagos/agua.ts'
-import { firmaLago, resolverLago } from '../demos/09-dos-lagos/cuenca.ts'
+import { costa } from '../demos/09-dos-lagos/costa.ts'
+import { cortesPlaya, riberas, firmaLago, resolverLago } from '../demos/09-dos-lagos/cuenca.ts'
 import { Partida, ficha, ORIGEN, vecinas, type Pieza } from '../demos/09-dos-lagos/partida.ts'
 
 test('los cuatro estilos de Lago conservan puntos, reparto, historial y la reserva de un Muelle', () => {
@@ -101,4 +102,87 @@ test('la lámina y los reflejos coinciden a ambos lados de cada canal en las sei
         ga.dispose()
         gb.dispose()
       }
+})
+
+test('las playas doblan las esquinas compartidas y se afilan al alcanzar el perímetro abierto', () => {
+  for (let mascara = 1; mascara < 64; mascara++) {
+    const b = new Partida().board
+    b.put(ficha('lago', 45, 1)!, 0, ORIGEN)
+    vecinas(ORIGEN).forEach((c, k) => {
+      if (mascara & (1 << k)) b.put(ficha(k % 2 ? 'monte' : 'bosque', k + 11)!, 0, c)
+    })
+    const r = riberas(ORIGEN, resolverLago(b, ORIGEN))
+    r.forEach((a, i) => {
+      if (!a) return
+      const siguiente = r[(i + 1) % 6]
+      const anterior = r[(i + 5) % 6]
+      assert.equal(a[0], anterior?.[cortesPlaya] ?? 0)
+      assert.equal(a[cortesPlaya], siguiente?.[0] ?? 0)
+      if (siguiente) assert.ok(a[cortesPlaya] > 0.3)
+      assert.ok(a.every((t) => t >= 0 && t < 0.8))
+      assert.ok(Math.max(...a) - Math.min(...a) > 0.075)
+    })
+  }
+})
+
+const orientada = (tipo: Pieza, id: number, n: number, rumbo: number) => ({ ...ficha(tipo, id, n)!, rumbo })
+
+test('la caleta gira antes de poner tierra y el paso queda abierto al sumar un segundo Lago', () => {
+  for (let k = 0; k < 6; k++) {
+    const b = new Partida().board
+    b.put(orientada('lago', 32, 1, k), 0, ORIGEN)
+    const [nx, nz] = dirOf(k)
+    const perfil = riberas(ORIGEN, resolverLago(b, ORIGEN))
+    assert.equal(perfil.filter(Boolean).length, 1)
+    assert.ok(Math.max(...perfil[k]!) > 0.45)
+    const g = agua(b, ORIGEN)
+    const pos = g.getAttribute('position')
+    let cipres = false
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) < 0.3) continue
+      cipres = true
+      assert.ok(pos.getX(i) * nx + pos.getZ(i) * nz > 1.4)
+    }
+    assert.ok(cipres)
+    g.dispose()
+    const c = neighbor(ORIGEN, k)
+    b.put(orientada('lago', 33, 2, (k + 3) % 6), 0, c)
+    assert.equal(riberas(ORIGEN, resolverLago(b, ORIGEN))[k], null)
+    const ga = agua(b, ORIGEN),
+      gb = agua(b, c)
+    assert.deepEqual(borde(ga, k), borde(gb, (k + 3) % 6))
+    ga.dispose()
+    gb.dispose()
+  }
+})
+
+test('la boca del arroyo atraviesa la costa húmeda y la seca sin ningún escalón de arena', () => {
+  for (let k = 0; k < 6; k++) {
+    const b = new Partida().board
+    const c = neighbor(ORIGEN, k)
+    b.put(orientada('lago', 45, 1, k), 0, ORIGEN)
+    b.put(ficha('bosque', 71)!, 0, c)
+    const antes = firmaLago(b, ORIGEN)
+    b.put(orientada('bosque', 71, 0, (k + 3) % 6), 0, c)
+    assert.notEqual(firmaLago(b, ORIGEN), antes)
+    const plano = resolverLago(b, ORIGEN)
+    assert.ok(plano.bocas[k])
+    const perfil = riberas(ORIGEN, plano)[k]!
+    for (let i = 0; i <= cortesPlaya; i++) if (Math.abs((2 * i) / cortesPlaya - 1) <= 0.25) assert.equal(perfil[i], 0)
+    const [nx, nz] = dirOf(k)
+    for (const g of [agua(b, ORIGEN), costa(b, 'bariloche')!]) {
+      const pos = g.getAttribute('position')
+      let orilla = false
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) < NIVEL_LAGO + 0.016) continue
+        const d = APOTHEM - pos.getX(i) * nx - pos.getZ(i) * nz
+        if (Math.abs(d) > 0.33) continue
+        orilla = true
+        const u = pos.getX(i) * nz - pos.getZ(i) * nx
+        assert.ok(Math.abs(u) >= 0.25 - 0.00001)
+      }
+      assert.ok(orilla)
+      g.dispose()
+    }
+  }
 })

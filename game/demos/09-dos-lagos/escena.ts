@@ -1,3 +1,6 @@
+import { contornoRegion } from './regiones.ts'
+import { rumbo, cauces } from './mixtas.ts'
+import { firmaBosque } from './flora.ts'
 import { arteDelMapa, detalle, maqueta, pintarCorte, sinLagos } from './maqueta.ts'
 import { nevar, copos } from './invierno.ts'
 import {
@@ -17,7 +20,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three'
-import { type Axial } from '../../src/shared/hex.ts'
+import { type Axial, neighbor } from '../../src/shared/hex.ts'
 import { Board } from '../05-juego/rules.ts'
 import { APOTHEM, cornerOf } from '../05-juego/terrain.ts'
 import { Landscape, release } from '../06-valle/paisaje.ts'
@@ -131,6 +134,69 @@ export class Escena {
     this.lastFx = -Infinity
   }
   private visibles: Guia[] = []
+  private seleccionRegion: Axial[] = []
+  private relojRegion = 0
+  destacar(celdas: Axial[], duracion = 2950) {
+    clearTimeout(this.relojRegion)
+    this.seleccionRegion = celdas
+    this.lastFx = -Infinity
+    if (duracion && celdas.length) this.relojRegion = window.setTimeout(() => this.destacar([]), duracion)
+  }
+  // El contorno recorre únicamente la frontera exterior de toda la región.
+  // Así una cadena de seis Cerros tiene una sola silueta al consultarla.
+  private marcarRegion(celdas: Axial[], t: number) {
+    if (!celdas.length) return
+    const ids = new Set(celdas.map(id))
+    const g = this.fx
+    g.save()
+    g.lineJoin = g.lineCap = 'round'
+    g.beginPath()
+    for (const cell of celdas) {
+      const esAgua = this.mapa?.get(cell)?.def.kind === 'lago'
+      const centro = world(cell, esAgua ? -0.21 : 0.07)
+      for (let k = 0; k < 6; k++) {
+        if (ids.has(id(neighbor(cell, k)))) continue
+        for (const i of [k - 1, k]) {
+          const [x, z] = cornerOf(i)
+          const p = this.camera.project(new Vector3(x, 0, z).add(centro))
+          if (i === k) g.lineTo(p.x, p.y)
+          else g.moveTo(p.x, p.y)
+        }
+      }
+    }
+    g.globalAlpha = 0.58
+    g.strokeStyle = '#4a361b'
+    g.lineWidth = 4
+    g.stroke()
+    g.globalAlpha = 0.86 + 0.13 * Math.cos(t * 4)
+    g.lineWidth = 2.1
+    g.strokeStyle = '#ffea88'
+    g.stroke()
+    g.restore()
+  }
+  private marcarRumbo(cell: Axial, giro: number, tipo: Pieza) {
+    if (giro < 0) return
+    const g = this.fx
+    const lados = tipo === 'bosque' ? [giro, (giro + 2) % 6] : [giro]
+    g.save()
+    const centro = world(cell, tipo === 'lago' ? -0.18 : 0.14)
+    for (const k of lados) {
+      const a = (k * Math.PI) / 3
+      const pt = this.camera.project(new Vector3(Math.cos(a) * 1.7, 0, -Math.sin(a) * 1.7).add(centro))
+      if (!pt.visible) continue
+      g.beginPath()
+      g.arc(pt.x, pt.y, 4.2, 0, 2 * Math.PI)
+      g.fillStyle = tipo === 'bosque' || tipo === 'lago' ? '#46d4ea' : '#ffce65'
+      g.lineWidth = 4
+      g.strokeStyle = '#23594e'
+      g.stroke()
+      g.lineWidth = 1.6
+      g.strokeStyle = '#fff9d5'
+      g.stroke()
+      g.fill()
+    }
+    g.restore()
+  }
   get fueraDeVista() {
     return this.open.length - this.visibles.length
   }
@@ -141,7 +207,7 @@ export class Escena {
   private arranque = false
   private pulso?: { p: Vector3; t: number; tipo: Pieza }
   private asiento = new Asiento()
-  private foco?: { nombre?: string; cell: Axial; tipo: Pieza; obj?: Group; inicio: number; premio?: Premio }
+  private foco?: { grupo?: Axial[]; nombre?: string; cell: Axial; tipo: Pieza; obj?: Group; inicio: number; premio?: Premio }
   private entorno = new Group()
   private ocultas = new Set<Group | Mesh>()
   private mapa?: Board
@@ -230,7 +296,7 @@ export class Escena {
       zona +
       '|' +
       [...board.cells]
-        .map(([k, p]) => k + p.def.kind)
+        .map(([k, p]) => [k, tipoDe(p.def), rumbo(p), cauces(p, board).join(''), variante(p.def)].join(':'))
         .sort()
         .join(';')
     if (this.borde !== borde) {
@@ -258,7 +324,7 @@ export class Escena {
       if (!plano && tipo !== 'lago' && tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
       const lado = barcos.get(k) ?? -1
       const vecindad = tipo === 'lago' ? firmaLago(board, p.cell) : ''
-      const clave = [k, tipo, p.def.id, n, lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
+      const clave = [k, tipo, p.def.id, n, rumbo(p), lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
       let mesh = this.mallas.get(clave)
       if (!mesh) {
         const g = detalle(board, p.cell, tipo, zona, n, lado, plano)!
@@ -279,6 +345,7 @@ export class Escena {
     this.mallas = activos
   }
   sync(board: Board, zona: Zona, open: Axial[] = [], chosen?: Axial, sector?: number) {
+    this.destacar([])
     const previa = this.foco?.obj && chosen && id(this.foco.cell) === id(chosen) ? this.foco.obj.position.y : undefined
     this.quitarFoco()
     this.asiento.terminar()
@@ -451,10 +518,24 @@ export class Escena {
         const otra = tipoDe(tablero.get(c)?.def)
         return otra && cambiaVecina(tipo, otra)
       })
+      if (this.mapa && (tipo === 'lago' || tipo === 'bosque' || tipo === 'monte')) {
+        for (const [k, anterior] of this.mapa.cells) {
+          if (anterior.def.kind !== 'bosque' || borde.some((c) => id(c) === k)) continue
+          const nuevo = tablero.cells.get(k)!
+          if (firmaBosque(anterior, this.mapa) !== firmaBosque(nuevo, tablero)) borde.push(anterior.cell)
+        }
+      }
       // Una sola resolución para la ficha y todos los frentes vecinos.
       const casas = esBarrio(tipo) || borde.some((c) => tablero.villages.has(id(c))) ? resolver(tablero) : []
       obj = maqueta(tablero, cell, this.zona!, this.material, casas)
       this.scene.add(obj)
+      // Probar la costa completa para que aparezca la misma desembocadura
+      // que al apoyar la ficha, sin dejar la playa anterior por encima.
+      if (tipo === 'lago' || borde.some((c) => tablero.get(c)?.def.kind === 'lago')) {
+        this.ocultar(this.ribera)
+        const franja = costa(tablero, this.zona!)
+        if (franja) this.entorno.add(new Mesh(franja, this.material))
+      }
       obj.updateMatrixWorld(true)
       if (this.light === 'noche') this.windows(obj)
       if (this.invierno) nevar(obj, true)
@@ -468,7 +549,7 @@ export class Escena {
             if (mesh instanceof Mesh && id(mesh.userData.cell) === id(vecina)) this.ocultar(mesh)
         }
       }
-      if (borde.length) {
+      if (this.entorno.children.length) {
         this.scene.add(this.entorno)
         this.entorno.updateMatrixWorld(true)
         if (this.light === 'noche') this.windows(this.entorno)
@@ -482,7 +563,8 @@ export class Escena {
       const suelo = this.land.at(cell)
       if (suelo) this.asiento.brisa(suelo, performance.now())
     }
-    this.foco = { obj, cell, tipo, premio, nombre, inicio: performance.now() }
+    const grupo = tablero && (premio?.crece || premio?.fusion || premio?.iguales) ? contornoRegion(tablero, cell) : undefined
+    this.foco = { obj, cell, tipo, premio, nombre, inicio: performance.now(), grupo }
     this.lastFx = -Infinity
   }
   private guias() {
@@ -604,6 +686,13 @@ export class Escena {
         g.fill()
       }
     }
+    const foco = this.foco
+    if (this.seleccionRegion.length) this.marcarRegion(this.seleccionRegion, t)
+    else if (foco?.grupo?.length) this.marcarRegion(foco.grupo, t)
+    if (this.chosen && this.mapa) {
+      const p = this.mapa.get(this.chosen)
+      if (p) this.marcarRumbo(p.cell, rumbo(p), tipoDe(p.def)!)
+    } else if (foco?.premio) this.marcarRumbo(foco.cell, foco.premio.giro, foco.tipo)
     if (this.visibles.length) this.pintarGuias(t)
     if (this.foco) this.etiqueta()
   }

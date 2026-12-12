@@ -1,11 +1,68 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { neighbor } from '../src/shared/hex.ts'
+import { APOTHEM, dirOf } from '../demos/05-juego/terrain.ts'
 import { nombreBarrio, nombreVivienda, resolver } from '../demos/09-dos-lagos/barrios.ts'
 import { Partida, ficha, id, ORIGEN, type Pieza } from '../demos/09-dos-lagos/partida.ts'
 import { modeloCasa } from '../demos/09-dos-lagos/obras.ts'
 
 const este = neighbor(ORIGEN, 0)
+
+test('el giro de Casas orienta la terraza y libera el jardín contiguo sin invadir calles ni orillas', () => {
+  for (const paisaje of [undefined, 'bosque', 'lago'] as const) {
+    const solares = new Set<number>()
+    for (let giro = 0; giro < 6; giro++) {
+      const b = new Partida().board
+      const casa = { ...ficha('pueblo', 150)!, rumbo: giro }
+      b.put(casa, 0, ORIGEN)
+      if (paisaje) b.put(ficha(paisaje, 160)!, 0, neighbor(ORIGEN, giro))
+      const casas = resolver(b)
+      assert.equal(casas.length, 1)
+      assert.equal(b.villages.get(id(ORIGEN))!.level, 1)
+      const [e] = casas
+      solares.add(e.sector)
+      assert.equal(e.pisos, 1)
+      assert.equal(e.vivienda?.tipo, paisaje === 'lago' ? 'ventanal' : 'cabana')
+      const [nx, nz] = dirOf(giro)
+      assert.ok(Math.hypot(nx + Math.sin(e.casa.angle), nz + Math.cos(e.casa.angle)) < 1e-6)
+      const g = modeloCasa(e)
+      const a = g.getAttribute('position')
+      for (const lado of [e.sector, (e.sector + 1) % 6]) {
+        const [dx, dz] = dirOf(lado)
+        for (let i = 0; i < a.count; i++) {
+          const x = a.getX(i),
+            z = a.getZ(i)
+          assert.ok(Math.abs(x * dz - z * dx) > 0.16)
+          assert.ok(x * dx + z * dz < APOTHEM - 0.15)
+        }
+      }
+      g.dispose()
+    }
+    assert.equal(solares.size, 6)
+  }
+})
+
+test('la cabaña cede el lugar a la medianera vecina y mantiene los pisos que eligió el jugador', () => {
+  for (let giro = 0; giro < 6; giro++) {
+    const b = new Partida().board
+    const alturas = [0, 0, 0, 0, 0, 0]
+    alturas[giro] = 4
+    const def = { ...ficha('pueblo', 150)!, rumbo: giro, alturas }
+    b.put(def, 0, ORIGEN)
+    const antes = resolver(b)
+    assert.equal(antes[0].pisos, 4)
+    const unido = b.clone()
+    unido.put(ficha('pueblo', 151)!, 0, neighbor(ORIGEN, giro + 1))
+    const casas = resolver(unido)
+    const medianera = casas.filter((e) => e.esquina === antes[0].esquina)
+    assert.equal(medianera.length, 2)
+    assert.ok(medianera.every((e) => e.ala && e.pisos === 4 && e.ala.techo === medianera[0].ala!.techo))
+    const cabana = casas.find((e) => e.vivienda?.vista === giro)!
+    assert.equal(cabana.sector, (giro + 5) % 6)
+    assert.equal(cabana.pisos, 1)
+    assert.deepEqual(resolver(b), antes)
+  }
+})
 
 test('una casa suelta crece al abrir la calle y recupera el diseño y los pisos al deshacer', () => {
   for (const editar of [false, true]) {

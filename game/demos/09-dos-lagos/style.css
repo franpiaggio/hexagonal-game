@@ -680,6 +680,7 @@ dialog p {
 .estaciones,
 .primary,
 #otro,
+#reiniciarDesafio,
 #restart,
 #repetir {
   margin: 9px 0 0;
@@ -688,6 +689,7 @@ dialog p {
 .estaciones button,
 .primary,
 #otro,
+#reiniciarDesafio,
 #restart,
 #repetir {
   flex: 1;
@@ -1144,5 +1146,170 @@ article small {
   #pieces button:hover:not(:active) canvas {
     transition: none;
     transform: none;
+  }
+}
+
+/* Las regiones conservan el espacio de la tarjeta de su trío. */
+#recetas .regional i:not(.ganado) {
+  background-color: #ffffff41;
+}
+#recetas .regional strong {
+  padding-left: 4px;
+  color: #fff0bf;
+  font-size: clamp(14px, 3.9vw, 19px);
+  font-variant-numeric: tabular-nums;
+}
+#ampliado {
+  max-height: calc(100svh - var(--top) - var(--bottom) - var(--mini) - 124px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#ampliado.conRegiones #fichasTrio img {
+  width: min(65px, 9svh);
+}
+#viajesTrio .verRegion {
+  width: 100%;
+  display: flex;
+  gap: 9px;
+  min-height: 54px;
+  text-align: left;
+  line-height: 1.2;
+  border-radius: 13px;
+  padding: 5px 8px;
+  background: #e6e3bb;
+  margin: 6px 0;
+}
+#viajesTrio img,
+#regiones img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+.verRegion span {
+  flex: 1;
+}
+.verRegion b {
+  font-size: 14px;
+}
+.verRegion small {
+  font-size: 12px;
+  display: block;
+}
+.verRegion svg {
+  width: 19px;
+  height: 19px;
+}
+#regiones h3 {
+  font-size: 14px;
+  text-align: left;
+  margin: 14px 0 4px;
+}
+#regiones .viaje {
+  min-height: 50px;
+  gap: 10px;
+  font-size: 14px;
+  padding: 5px 9px;
+}
+#regiones .viaje.ahora {
+  background: #e4e6bd;
+}
+#regiones .viaje small {
+  font-size: 12px;
+}
+#lista details {
+  font-size: 14px;
+  cursor: pointer;
+  padding: 5px 0;
+}
+#lista details p {
+  font-size: 13px;
+}
+#lista summary {
+  font-weight: 700;
+}
+#preview #giro {
+  background: #f6d799;
+  border-radius: 16px;
+  width: 70px;
+  font-weight: 750;
+  font-size: 12px;
+  line-height: 1.1;
+  flex-direction: column;
+  gap: 3px;
+}
+#preview #giro.encaja {
+  background: #207363;
+  color: #fff8db;
+}
+#preview #giro svg {
+  width: 21px;
+  height: 21px;
+}
+@media (max-width: 445px) and (orientation: portrait) {
+  #preview #giro {
+    width: 57px;
+    font-size: 11px;
+  }
+  #preview #delta {
+    min-width: 69px;
+    padding: 0 1px;
+    max-width: 80px;
+  }
+  #preview #delta small {
+    font-size: 11px;
+  }
+  #preview #delta b {
+    font-size: 15px;
+  }
+  #preview #reroll {
+    min-width: 44px;
+  }
+  #preview #perfil {
+    white-space: normal;
+    font-size: 11px;
+  }
+}
+@media (max-width: 355px) and (orientation: portrait) {
+  #preview {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+  #preview #giro {
+    width: 46px;
+  }
+  #preview #giro span {
+    font-size: 10px;
+  }
+  #preview #cota {
+    width: 41px;
+  }
+  #preview #delta {
+    min-width: 61px;
+    max-width: 62px;
+  }
+  #preview #delta b {
+    font-size: 13px;
+  }
+  #preview #delta small {
+    font-size: 10px;
+  }
+  #preview #perfil {
+    font-size: 10px;
+  }
+  #preview #reroll {
+    min-width: 50px;
+    padding-inline: 0;
+  }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  #ampliado {
+    max-height: calc(100svh - var(--top) - var(--bottom) - var(--mini) - 49px);
+  }
+  #preview {
+    gap: 3px;
+  }
+  #preview #giro {
+    width: 72px;
   }
 }

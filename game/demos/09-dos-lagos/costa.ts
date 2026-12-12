@@ -3,6 +3,7 @@ import { axialToWorld, neighbor } from '../../src/shared/hex.ts'
 import { createRng, valueNoise } from '../../src/shared/random.ts'
 import type { Board } from '../05-juego/rules.ts'
 import { APOTHEM, R, fieldOf, sampleAt } from '../05-juego/terrain.ts'
+import { cauces, rumbo } from './mixtas.ts'
 import { amarres, id } from './partida.ts'
 
 type Punto = [x: number, y: number, z: number]
@@ -34,15 +35,31 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     const { cell, def } = p
     const vecinos = [0, 1, 2, 3, 4, 5].map((k) => board.get(neighbor(cell, k)))
     const campos = [fieldOf(p), ...vecinos.flatMap((v) => (v && v.def.kind !== 'lago' ? [fieldOf(v)] : []))]
-    return vecinos.flatMap((v, k) => (v?.def.kind === 'lago' ? [{ cell, k, campos, monte: def.kind === 'monte' }] : []))
+    const salidas = cauces(p, board)
+    return vecinos.flatMap((v, k) =>
+      v?.def.kind === 'lago'
+        ? [
+            {
+              cell,
+              k,
+              campos,
+              monte: def.kind === 'monte',
+              arroyo: salidas.includes(k),
+              caleta: rumbo(v) === (k + 3) % 6,
+            },
+          ]
+        : [],
+    )
   })
   if (!tramos.length) return null
 
   // Acotar el detalle de los cantos incluso con muchas costas.
   const limite = Math.floor(15000 / tramos.length)
-  const cortes = Math.min(12, Math.max(2, Math.floor(limite / 12)))
+  const divisiones = Math.min(12, Math.max(2, Math.floor(limite / 12)))
   const sur = zona === 'lacar'
-  for (const { cell, k, monte, campos } of tramos) {
+  for (const { cell, k, monte, campos, arroyo, caleta } of tramos) {
+    // Ocho divisiones incluyen los dos extremos de la desembocadura.
+    const cortes = arroyo ? 8 : divisiones
     const hasta = xyz.length + limite * 9
     const entra = (caras: number) => xyz.length + caras * 9 <= hasta
     const [x, z] = axialToWorld(cell.q, cell.r, R)
@@ -52,7 +69,8 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     const seed = Math.imul(cell.q, 73856093) ^ Math.imul(cell.r, 19349663) ^ Math.imul(k + 7, 83492791)
     const rng = createRng(seed)
     const embarcadero = puertos.get(id(cell)) === k
-    const roca = monte || rng.chance(sur ? 0.24 : 0.48)
+    const corriente = valueNoise((x + nx * APOTHEM) * 0.41, (z + nz * APOTHEM) * 0.41, 906)
+    const roca = !caleta && (monte || corriente < (sur ? 0.245 : 0.477))
     const paleta = roca ? granito : toba
 
     // Muestrear el mismo Terreno que hay debajo. La franja se angosta
@@ -61,10 +79,12 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
       const dx = x + nx * APOTHEM - nz * u
       const dz = z + nz * APOTHEM + nx * u
       const onda = valueNoise(dx * 2.4, dz * 2.4, 720)
-      const ancho = 0.088 + 0.083 * onda + (1 - u * u) * (roca ? 0.038 : 0.119)
+      const banco = valueNoise(dx * 0.82, dz * 0.82, 421)
+      const ancho = 0.042 + 0.134 * onda + (1 - u * u) * (0.174 * banco + (caleta ? 0.085 : roca ? 0 : 0.047))
+      const extremo = arroyo ? 0.25 * Math.sign(u) : 0
       const pie = (t: number, h: number): Punto => {
         const d = ancho * t
-        const l = u * (1 - d / APOTHEM)
+        const l = u - ((u - extremo) * d) / (APOTHEM * (1 - Math.abs(extremo)))
         const px = x + nx * (APOTHEM - d) - nz * l
         const pz = z + nz * (APOTHEM - d) + nx * l
         return [px, sampleAt(campos, px, pz).h + h, pz]
@@ -76,6 +96,7 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     const borde = Array.from({ length: cortes + 1 }, (_, j) => seccion(-1 + (2 * j) / cortes))
     const tintes = roca ? [0x94897d, 0xc4af90, 0x8d7e72] : sur ? [0xb68a56, 0xefc684, 0xae8058] : [0xae885d, 0xdcb885, 0xa07f69]
     for (let j = 0; j < cortes; j++) {
+      if (arroyo && Math.abs((2 * j + 1) / cortes - 1) < 0.25) continue
       const a = borde[j],
         b = borde[j + 1]
       for (let i = 0; i < 3; i++) {
@@ -123,7 +144,7 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     const mano = rng.chance(0.5) ? -1 : 1
     for (let j = 0; j < (roca ? 4 : 2); j++) {
       const u = centro + mano * [0, 0.31, -0.27, 0.5][j]
-      if (embarcadero && Math.abs(u) < 0.57) continue
+      if ((embarcadero && Math.abs(u) < 0.57) || (arroyo && Math.abs(u) < 0.52)) continue
       const p = orilla(u, 2)
       const ancho = APOTHEM - (p[0] - x) * nx - (p[2] - z) * nz
       const r = Math.min(ancho * 0.83, (roca ? 0.151 : 0.081) * [1, 0.72, 0.56, 0.45][j] * (0.83 + 0.33 * rng()))
@@ -133,7 +154,7 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     const matas = roca ? 1 : rng.int(2, 4)
     for (let j = 0; j < matas && entra(5); j++) {
       const u = -mano * (0.42 + j * 0.119 + 0.09 * rng())
-      if (embarcadero && Math.abs(u) < 0.63) continue
+      if ((embarcadero && Math.abs(u) < 0.63) || (arroyo && Math.abs(u) < 0.405)) continue
       const [px, y, pz] = orilla(u, 2)
       const h = 0.1 + rng() * 0.16
       c.setHex(rng.pick(sur ? [0x9ea039, 0xd6a73c, 0x7f923d] : [0x81a93e, 0x5e9138, 0xa4bb3f]))
@@ -167,6 +188,7 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     }
     for (let j = 0; j < 14 && entra(4); j++) {
       const u = rng() * 1.73 - 0.865
+      if (arroyo && Math.abs(u) < 0.341) continue
       const p = interpolar(orilla(u, 1), orilla(u, 2), 0.23 + 0.73 * rng())
       piedra(p, 0.011 + rng() ** 2 * 0.024, false)
     }

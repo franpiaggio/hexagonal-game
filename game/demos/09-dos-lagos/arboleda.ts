@@ -1,15 +1,31 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
-import { createRng, type Rng } from '../../src/shared/random.ts'
+import { createRng, valueNoise, type Rng } from '../../src/shared/random.ts'
+import { neighbor } from '../../src/shared/hex.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
-import { APOTHEM, type Field } from '../05-juego/terrain.ts'
+import { APOTHEM, dirOf, type Field } from '../05-juego/terrain.ts'
 import type { Plantar } from '../08-bahia/plaza.ts'
-import { rodales, sectorBosque, type Especie, type Pie } from './flora.ts'
+import { frenteArbolado, nivelDosel, rodales, sectorBosque, type Especie, type Pie } from './flora.ts'
 import type { Zona } from './partida.ts'
+import { cauces } from './mixtas.ts'
+import { distanciaArroyo } from './arroyos.ts'
 
 type Punto = [number, number, number]
 type Tronco = ReturnType<Plantar>
-type Sitio = { i: number; x: number; y: number; z: number; borde: number; normal: number }
+type Sitio = {
+  i: number
+  x: number
+  y: number
+  z: number
+  borde: number
+  normal: number
+  lado: number
+  agua: number
+  luz: number
+  ladera: number
+}
 const vuelta = Math.PI * 2
+const normales = [0, 1, 2, 3, 4, 5].map(dirOf)
+const unidad = (v: number) => Math.max(0, Math.min(1, v))
 const alturas: Record<Especie, number> = {
   coihue: 1.74,
   cipres: 1.48,
@@ -66,7 +82,7 @@ function formas(vertices: number[], colores: number[], f: Field, zona: Zona, mon
         a = viento + i * 2.4 + azar() * 0.31
       const y = 0.19 + 0.56 * t + azar() * 0.027
       const c = eje(y)
-      const radio = r * (0.8 + azar() * 0.24) * (1 - 0.54 * t)
+      const radio = r * (0.86 + azar() * 0.21) * (1 - 0.57 * t)
       const alto = h * (0.3 - 0.06 * t)
       const arriba = eje(y + 0.29 - 0.04 * t)
       const lomo = radial(c, a, radio * 0.47, alto * (0.48 + azar() * 0.19))
@@ -124,10 +140,10 @@ function formas(vertices: number[], colores: number[], f: Field, zona: Zona, mon
       const extremo = radial(pie, a, (0.4 + azar() * 0.13) * r, h * y)
       madera(radial(pie, 0, 0, h * (0.24 + i * 0.065)), extremo, 0.025 * h, 3)
       tono.set(color).multiplyScalar(0.65 + 0.1 * i + azar() * 0.24)
-      mata(extremo, r * (perenne ? 0.57 : 0.46), h * ((perenne ? 0.115 : 0.16) + azar() * 0.07), azar)
+      mata(extremo, r * (perenne ? 0.64 : 0.53), h * ((perenne ? 0.136 : 0.16) + azar() * 0.07), azar)
     }
     tono.set(color).multiplyScalar(1.25)
-    mata(cima, r * 0.63, h * 0.185, azar)
+    mata(cima, r * 0.71, h * 0.185, azar)
   }
 
   // En el pehuén adulto queda despejada la mayor parte del tronco.
@@ -199,7 +215,7 @@ function formas(vertices: number[], colores: number[], f: Field, zona: Zona, mon
     const inicio = vertices.length / 3
     if (especie === 'cipres') cipres(pie, h, r, azar, tinte)
     else if (especie === 'pehuen') pehuen(pie, h, r, azar)
-    else if (especie === 'coihue' || (especie === 'lenga' && (!monte || pie[1] < 0.47)))
+    else if (especie === 'coihue' || (especie === 'lenga' && (!monte || h > 0.51)))
       frondosa(pie, h, r, azar, tinte, especie === 'coihue')
     else matorral(pie, h, r, azar, especie)
     return { inicio, fin: vertices.length / 3, x: pie[0] - f.cx, y: pie[1], z: pie[2] - f.cz }
@@ -229,55 +245,159 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
   const arboles: Tronco[] = []
   const { plantar, tono, cara, madera, mata } = formas(vertices, colores, f, zona, monte)
 
-  // Se plantan sobre vértices de la superficie ya modelada, incluidas
-  // las agujas y laderas que se elevan después de generar la grilla base.
+  const estrato = nivelDosel(p, board)
+  const corriente = board && !monte ? cauces(p, board) : []
+  const ladera: Float32Array | undefined = ground.userData.cordillera?.ladera
+  const contorno = normales.map((_, k) => board?.get(neighbor(p.cell, k)))
+  const uniones = contorno.map((v) => !monte && v?.def.kind === 'bosque')
+  const frondosos = contorno.map((v, k) => frenteArbolado(p, k, v))
+  const unidas = uniones.filter(Boolean).length
+  const frentes: Sitio[][] = normales.map(() => [])
   const sitios: Sitio[] = []
+  const bosqueAlto = new Color(0x406437)
+  const claro = new Color(0x95b841)
+  const cobertura = new Color()
+
+  // Luz continua sobre la ladera. Un claro puede caer entre tres Celdas,
+  // o no tocar ninguna de las que forman el corazón del bosque.
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       y = pos.getY(i),
       z = pos.getZ(i)
-    const dx = Math.abs(x - f.cx),
-      dz = Math.abs(z - f.cz)
-    const borde = APOTHEM - Math.max(dx, dx * 0.5 + dz * 0.8660254)
-    if (borde > 0.065) sitios.push({ i, x, y, z, borde, normal: normal.getY(i) })
-  }
-  const a = rng() * vuelta
-  const claro = radial([f.cx, 0, f.cz], a, 0.42 + rng() * 0.65, 0)
-  // Reservar posiciones y espacio de copa antes del colapso. La costa
-  // puede cambiar la especie sin desplazar los árboles del sector opuesto.
-  const pies: (Pie & { i: number })[] = []
-  const faldeo = ground.userData.cordillera?.nivel === 1
-  const limite = monte ? (faldeo ? rng.int(12, 16) : rng.int(7, 12)) : rng.int(17, 22)
-  rng.shuffle(sitios)
-  const ocupados = new Set<number>()
-  for (let ronda = 0; ronda < (monte ? 1 : 2); ronda++)
-    for (const s of sitios) {
-      if (pies.length === limite) break
-      const x = s.x - f.cx,
-        z = s.z - f.cz
-      const lado = sectorBosque(x, z)
-      const bordePrioritario = !monte && !ronda
-      if (bordePrioritario && (ocupados.has(lado) || Math.hypot(x, z) < 1.01)) continue
-      if (s.normal < 0.49 || s.y > (faldeo ? 1.23 : 0.86)) continue
-      const azar = createRng(semilla ^ Math.imul(s.i, 0x85ebca6b))
-      const r = monte ? 0.125 + azar() * 0.099 : (bordePrioritario ? 0.295 : 0.195) + azar() * 0.136
-      if (s.borde < r * 1.12 || (!monte && Math.hypot(s.x - claro[0], s.z - claro[2]) < 0.28 + r)) continue
-      if (pies.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + r + 0.022) ** 2)) continue
-      pies.push({ x, z, r, y: s.y, i: s.i })
-      ocupados.add(lado)
+    const dx = x - f.cx,
+      dz = z - f.cz
+    const borde = APOTHEM - Math.max(Math.abs(dx), Math.abs(dx) * 0.5 + Math.abs(dz) * 0.8660254)
+    const lado = sectorBosque(dx, dz)
+    const agua = corriente.length ? distanciaArroyo(dx, dz, corriente) : Infinity
+    // La malla se ensancha apenas en el perímetro. Muestrear la arista
+    // matemática evita que el color del bosque salte al cruzarla.
+    const correccion = borde < 0 ? borde / (APOTHEM - borde) : 0
+    const wx = x + dx * correccion,
+      wz = z + dz * correccion
+    const luz = monte ? 0.5 : valueNoise(wx * 0.44, wz * 0.44, 923) * 0.75 + valueNoise(wx * 1.06, wz * 1.06, 452) * 0.25
+    if (!monte && agua > 0.2) {
+      // La sombra del dosel cruza la arista, pero se abre cuando el bosque
+      // termina, hay una ribera o se juntan dos extremos de tipos distintos.
+      let exterior = 1,
+        interior = 1
+      for (let lado = 0; lado < 6; lado++) {
+        const [nx, nz] = normales[lado]
+        const distancia = APOTHEM - (wx - f.cx) * nx - (wz - f.cz) * nz
+        if (uniones[lado]) interior = Math.min(interior, distancia)
+        else exterior = Math.min(exterior, distancia)
+      }
+      const fuerza = unidad(exterior * 3.4) * unidad((agua - 0.2) * 4)
+      const sol = unidad((luz - 0.23) * 1.65)
+      cobertura.copy(bosqueAlto).lerp(claro, sol * sol)
+      const mezcla = fuerza * (1 - 0.41 * unidad(interior * 1.35))
+      piso.setXYZ(
+        i,
+        piso.getX(i) * (1 - mezcla) + cobertura.r * mezcla,
+        piso.getY(i) * (1 - mezcla) + cobertura.g * mezcla,
+        piso.getZ(i) * (1 - mezcla) + cobertura.b * mezcla,
+      )
     }
-  const plan = rodales(p, pies, board)
-  for (const [i, { x, y, z, r, i: indice }] of pies.entries()) {
-    const { especie, porte } = plan[i]
-    const azar = createRng(semilla ^ Math.imul(indice, 0x9e3779b1))
-    const alto = alturas[especie] * (0.69 + 0.16 * porte + azar() * 0.15)
-    const altura = monte ? (y > 0.47 ? 0.21 + azar() * 0.18 : alto * 0.62) : alto
-    const radio = especie === 'cipres' ? Math.min(r, altura * 0.207) : r
-    arboles.push(plantar([x + f.cx, y, z + f.cz], altura, radio, especie, azar))
+    if (borde <= 0.065) continue
+    const sitio = { i, x, y, z, borde, normal: normal.getY(i), lado, agua, luz, ladera: ladera?.[i] ?? 0 }
+    sitios.push(sitio)
+    if (lado < 6) frentes[lado].push(sitio)
   }
 
-  // Sombra de contacto suave en la hierba. El borde común conserva su color.
-  for (const { i, x, z, borde } of sitios) {
+  // Los pies siempre coinciden con vértices reales, incluidas las laderas
+  // después de esculpir el relieve. El límite conserva una sola malla móvil.
+  const pies: (Pie & { i: number; ladera: number; luz: number })[] = []
+  const faldeo = ground.userData.cordillera?.nivel === 1
+  const limite = monte
+    ? ladera
+      ? 17
+      : faldeo
+        ? rng.int(12, 16)
+        : rng.int(7, 12)
+    : Math.min(22, rng.int(16, 19) + Math.min(3, unidas) + estrato - 1)
+  const libre = (s: Sitio, r: number) => {
+    if (s.normal < 0.49 || s.y > (faldeo ? 1.23 : 0.86) + (faldeo ? 0.12 : 0.49) * s.ladera || s.agua < 0.23 + r * 0.68) return false
+    const x = s.x - f.cx,
+      z = s.z - f.cz
+    return !pies.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < ((p.r + r) * (monte ? 1.02 : 0.93)) ** 2)
+  }
+  const ocupar = (s: Sitio, r: number) => pies.push({ x: s.x - f.cx, z: s.z - f.cz, r, y: s.y, i: s.i, ladera: s.ladera, luz: s.luz })
+
+  if (!monte || ladera) {
+    // Dos copas escalonadas a uno y otro lado de la frontera. El eje, el
+    // ancho y el desplazamiento tangencial se sortean una sola vez por par.
+    // Cuando hay arroyo, la pareja se corre a una de sus márgenes.
+    frentes.forEach((sitios, lado) => {
+      const otra = contorno[lado]
+      const unido = frondosos[lado] && otra
+      if (monte && !unido) return
+      const [nx, nz] = normales[lado]
+      const signo = lado < 3 ? 1 : -1
+      const azar = createRng(
+        unido
+          ? Math.imul(Math.min(otra.def.id, p.def.id), 0x524163) ^ Math.imul(Math.max(otra.def.id, p.def.id), 0x6c8e9cf5)
+          : semilla ^ Math.imul(lado + 1, 0x27d4eb2d),
+      )
+      const orilla = corriente.includes(lado)
+      const r = (monte ? 0.305 : unido ? 0.365 : 0.3) + azar() * 0.065
+      const u = signo * (orilla ? (azar.chance(0.5) ? -0.65 : 0.65) : (azar() - 0.5) * 0.98) + (unido && !orilla ? 0.14 : 0)
+      const retiro = unido ? 0.166 + azar() * 0.08 : r + 0.1 + azar() * 0.12
+      let mejor: Sitio | undefined
+      let d = Infinity
+      for (const s of sitios) {
+        const t = (s.z - f.cz) * nx - (s.x - f.cx) * nz
+        const distancia = (s.borde - retiro) ** 2 + (u - t) ** 2
+        if (distancia < d && s.borde >= (unido ? 0.15 : r) && libre(s, r)) {
+          d = distancia
+          mejor = s
+        }
+      }
+      if (mejor) ocupar(mejor, r)
+    })
+  }
+  rng.shuffle(sitios)
+  for (let ronda = 0; ronda < 2; ronda++) {
+    for (const s of sitios) {
+      if (pies.length === limite) break
+      if (!ronda) {
+        if (monte && (!ladera || s.ladera < 0.44 || pies.length >= 9)) continue
+        if (!monte && s.luz > 0.68 + 0.054 * estrato) continue
+      }
+      const azar = createRng(semilla ^ Math.imul(s.i, 0x85ebca6b))
+      const r = monte ? 0.125 + azar() * 0.099 + s.ladera * 0.074 : 0.205 + azar() * 0.14
+      // Una segunda fila sólo se acerca a la costura en un lado, para que
+      // dos troncos de Celdas distintas no nazcan en el mismo lugar.
+      const margen = uniones[s.lado] ? (s.lado < 3 ? 0.19 : 0.245) : r * 1.04
+      if (s.borde >= margen && libre(s, r)) ocupar(s, r)
+    }
+  }
+  const plan = rodales(p, pies, board)
+  for (const [i, { x, y, z, r, i: indice, ladera, luz }] of pies.entries()) {
+    const { especie, porte, lado } = plan[i]
+    const azar = createRng(semilla ^ Math.imul(indice, 0x9e3779b1))
+    const alto = alturas[especie] * (0.69 + 0.16 * porte + azar() * 0.15)
+    const frente = contorno[lado]?.def
+    // Se abre hacia las casas, se achaparra cerca de la roca y toma más
+    // altura y profundidad de verde en las masas cerradas.
+    const escala = frente?.center === 'pueblo' ? 0.68 : frente?.kind === 'monte' ? 0.81 : frente?.kind === 'lago' ? 0.85 : 1
+    const altura = monte
+      ? y > 0.47 + 0.36 * ladera
+        ? 0.21 + azar() * 0.18 + 0.12 * ladera
+        : alto * (0.62 + 0.18 * ladera)
+      : alto * escala * (0.94 + 0.045 * estrato + (0.5 - luz) * 0.23)
+    const radio = especie === 'cipres' ? Math.min(r, altura * 0.235) : r
+    const tronco = plantar([x + f.cx, y, z + f.cz], altura, radio, especie, azar)
+    if (!monte) {
+      const brillo = 0.79 + 0.41 * luz + (porte - 1) * 0.061
+      for (let j = tronco.inicio * 3; j < tronco.fin * 3; j += 3) {
+        colores[j] *= brillo * (0.89 + luz * 0.22)
+        colores[j + 1] *= brillo
+        colores[j + 2] *= brillo * (1.15 - luz * 0.3)
+      }
+    }
+    arboles.push(tronco)
+  }
+  for (const { i, x, z, borde, agua } of sitios) {
+    if (agua < 0.2) continue
     let luz = 1
     for (const p of pies) {
       const d = ((x - f.cx - p.x) ** 2 + (z - f.cz - p.z) ** 2) / (p.r * p.r)
@@ -286,17 +406,17 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
     const factor = 1 - (1 - luz) * Math.min(1, borde * 4)
     piso.setXYZ(i, piso.getX(i) * factor, piso.getY(i) * factor, piso.getZ(i) * factor)
   }
-  // El claro se lee desde arriba por los lupinos y las matas de pasto.
-  let flores = monte ? 0 : 3,
-    piedras = monte ? 9 : 5,
-    pastos = monte ? 12 : 33
+  let flores = monte ? 0 : 2,
+    piedras = monte ? 9 : 4,
+    pastos = monte ? 12 : 25
   const vecinos = fields.filter((v) => v !== f && v.shapes.plazas.length)
   const coihual = pies.filter((_, i) => plan[i].especie === 'coihue')
-  for (const { x, y, z, borde, normal } of sitios) {
+  for (const { x, y, z, borde, normal, agua, luz } of sitios) {
     if (!flores && !piedras && !pastos) break
-    if (y > 0.99 || normal < 0.55 || pies.some((p) => (p.x + f.cx - x) ** 2 + (p.z + f.cz - z) ** 2 < (p.r * 0.69) ** 2)) continue
+    if (agua < 0.2 || y > 0.99 || normal < 0.55 || pies.some((p) => (p.x + f.cx - x) ** 2 + (p.z + f.cz - z) ** 2 < (p.r * 0.69) ** 2))
+      continue
     const centro: Punto = [x, y - 0.018, z]
-    if (flores && borde > 0.28 && Math.hypot(x - claro[0], z - claro[2]) < 0.43) {
+    if (flores && borde > 0.25 && luz > 0.61) {
       flores--
       const color = rng.pick([0x9862cb, 0xbd78e1, 0xe975b3])
       for (let j = 0; j < 4; j++) {

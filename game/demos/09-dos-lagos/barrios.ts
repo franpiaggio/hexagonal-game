@@ -8,6 +8,7 @@ import type { Board, TileDef } from '../05-juego/rules.ts'
 import { alturas } from '../08-bahia/isla.ts'
 import { resolver as manzanas, type Edificio as Base } from '../08-bahia/manzana.ts'
 import { lotesActivos, proyectarViviendas, type Vivienda } from './viviendas.ts'
+import { rumbo } from './mixtas.ts'
 export { nombreVivienda, nombreBarrio } from './viviendas.ts'
 
 export type Barrio = 'refugio' | 'mercado' | 'hosteria'
@@ -121,7 +122,16 @@ function frentes(board: Board, solares: Edificio[]) {
 
 export function resolver(board: Board): Edificio[] {
   const solares: Edificio[] = []
-  for (const plaza of agrupar(manzanas(board), (e) => key(e.cell.q, e.cell.r))) {
+  // Para girar el caserío necesitamos los seis solares posibles de la 08,
+  // incluso al colocar la primera casa. Esto no hace crecer la aldea real.
+  let plano = board
+  for (const [k, v] of board.villages) {
+    const p = board.cells.get(k)!
+    if (v.level >= 3 || especialidad(p.def) || rumbo(p) < 0) continue
+    if (plano === board) plano = board.clone()
+    plano.villages.get(k)!.level = 3
+  }
+  for (const plaza of agrupar(manzanas(plano), (e) => key(e.cell.q, e.cell.r))) {
     const def = board.get(plaza[0].cell)!.def
     if (especialidad(def)) solares.push(...plaza)
     else {

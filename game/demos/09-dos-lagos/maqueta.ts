@@ -1,3 +1,7 @@
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { rumbo, cauces } from './mixtas.ts'
+import { arroyo } from './arroyos.ts'
+import { firmaBosque } from './flora.ts'
 import { Group, Mesh, type Material } from 'three'
 import type { Axial } from '../../src/shared/hex.ts'
 import { variante } from '../../src/shared/variante.ts'
@@ -41,10 +45,19 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
     // y el relieve sí dependen de la costa y de los solares habitados.
     keyAt(p) {
       const entorno = vecinas(p.cell).map((v) => {
-        const d = board.get(v)?.def
-        return d?.kind === 'lago' ? 'L' + variante(d) : (tipoDe(d) ?? '-')
+        const q = board.get(v)
+        if (!q) return '-'
+        const d = q.def
+        return [tipoDe(d), rumbo(q), d.kind === 'lago' ? variante(d) : ''].join(':')
       })
-      return [tipoDe(p.def), lotes.get(id(p.cell))?.join('.'), ...entorno].join('|')
+      return [
+        tipoDe(p.def),
+        rumbo(p),
+        cauces(p, board).join('.'),
+        firmaBosque(p, board),
+        lotes.get(id(p.cell))?.join('.'),
+        ...entorno,
+      ].join('|')
     },
     ground(g, f) {
       const pieza = board.get(celda(f.cx, f.cz))
@@ -73,7 +86,17 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
     flora(p, f, vecinas, g, town) {
       if (esSitio(tipoDe(p.def)) || p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
       if (p.def.kind === 'soto') return patio(f, vecinas, jardinAndino(p, f, zona))
-      if (p.def.kind === 'monte' || p.def.kind === 'bosque') return arboleda(p, f, vecinas, g, zona, board)
+      if (p.def.kind === 'monte' || p.def.kind === 'bosque') {
+        const bosque = arboleda(p, f, vecinas, g, zona, board)
+        if (p.def.kind !== 'bosque') return bosque
+        const agua = arroyo(p, board, g)
+        if (!agua) return bosque
+        const mezcla = mergeGeometries([bosque, agua])!
+        mezcla.userData = bosque.userData
+        bosque.dispose()
+        agua.dispose()
+        return mezcla
+      }
       return art.flora(p, f, vecinas, g, town)
     },
   }

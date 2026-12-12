@@ -48,3 +48,12 @@ En las demos 05 y 06, una jugada en la que la ficha nueva toca al menos cuatro v
 
 **Anillo cerrado**
 En Valle Austral, el resultado de completar los seis bordes de una ficha que ya estaba en el Mapa con seis coincidencias.
+
+**Región**
+En Dos Lagos, un conjunto de Celdas conectadas por sus bordes. Para los objetivos de Travesía se sigue la región que contiene la ficha del trío que inició el objetivo.
+
+**Fusión**
+Una jugada que conecta dos o más grupos separados de Bosque, Cerro o Lago del mismo tipo, o dos redes de calles con Casas.
+
+**Encaje**
+En Dos Lagos, la coincidencia de dos brazos de arroyo o de una caleta con cabañas o un arroyo en el borde común de dos fichas.

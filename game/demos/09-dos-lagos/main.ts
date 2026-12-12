@@ -1,3 +1,6 @@
+import { dosOrillas } from './desafio.ts'
+import { CRECER, ENCAJE, FUSION, META, viajes, porRuta, destacado, contornoRegion } from './regiones.ts'
+import { girable, rasgo, siguienteRumbo } from './mixtas.ts'
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
@@ -43,10 +46,13 @@ const shapes = {
   hide: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
   inspect: svg('<circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6M7 10h6M10 7v6"/>'),
 }
+// El desafío se reinicia al abrir el enlace y no toca el guardado, los sellos ni los récords.
+const desafio = new URLSearchParams(location.search).get('desafio') === 'dos-orillas'
 const STORE = 'dos-lagos:mano:3:'
 const sonido = new Sonido()
 let writable = true
 function read(k: string) {
+  if (desafio) return ''
   try {
     return localStorage.getItem(STORE + k) ?? ''
   } catch {
@@ -55,6 +61,7 @@ function read(k: string) {
   }
 }
 function write(k: string, s: string) {
+  if (desafio) return
   try {
     localStorage.setItem(STORE + k, s)
   } catch {
@@ -76,10 +83,10 @@ function abrir(cl: boolean) {
   }
   return p
 }
-let partida = abrir(read('modo') === 'clasico')
+let partida = desafio ? dosOrillas() : abrir(read('modo') === 'clasico')
 let record = Number(read(marca(partida.clasico))) || 0
 const objetivos = () => (partida.clasico ? clasicas : progresivas)
-let ruta = 0
+let ruta = desafio ? 2 : 0
 let sellos = (Number(read('sellos')) || 0) & 7
 let invierno = sellos === 7 && read('estacion') === 'invierno'
 
@@ -89,6 +96,7 @@ let pieza: Pieza = partida.mano[0] ?? 'pueblo'
 // premio nulo identifica una edición de una ficha que ya está en el Mapa.
 type Obra = { cell: Axial; kind: Pieza; design: number; premio: Premio | null }
 const propuestas = new Map<Pieza, number>()
+const orientaciones = new Map<Pieza, number>()
 type Altura = { cell: Axial; sector: number; pisos: number; inicial: number; esquina: string }
 let plan: Obra | Altura | null = null
 let oculto = false
@@ -135,10 +143,21 @@ const puntaje = (p: number) =>
   objetivos()
     .map((m) => (p >= m ? icon('star') : icon('star').replace('<svg', '<svg class="sin"')))
     .join('')
-const trios = crearObjetivos(imagen, (r) => {
-  ruta = r
-  objetivosDialog()
-})
+const trios = crearObjetivos(
+  imagen,
+  (r) => {
+    ruta = r
+    objetivosDialog()
+  },
+  (i) => {
+    if (plan) cancel()
+    const v = viajes[i],
+      a = partida.regiones[i]
+    camera.map()
+    escena.destacar(destacado(partida.board, a.inicio))
+    notify(v.titulo + ' · ' + a.cantidad + '/' + v.meta, 2750)
+  },
+)
 function marcador() {
   const { puntos, restantes, fin } = partida
   $('intro').hidden = partida.moves !== 0 || !!plan || camera.currentView !== 'map'
@@ -193,6 +212,35 @@ function mostrarRuta() {
       )
     })
     .join('')
+  const regiones = $('regiones')
+  regiones.hidden = clasico
+  regiones.innerHTML = clasico
+    ? ''
+    : '<h3>Regiones · +' +
+      META +
+      ' cada una</h3>' +
+      porRuta(ruta)
+        .map((i) => {
+          const v = viajes[i],
+            a = partida.regiones[i],
+            listo = a.cantidad >= v.meta
+          return (
+            '<article class="viaje ' +
+            (listo ? 'alcanzado' : a.inicio ? 'ahora' : '') +
+            '">' +
+            imagen(v.tipo) +
+            '<div><b>' +
+            v.titulo +
+            '</b><small>' +
+            v.texto +
+            '</small>' +
+            (a.inicio ? '' : '<small class="premio">Se activa con ' + paisajes[v.trio].titulo + '</small>') +
+            '</div><strong>' +
+            (listo ? '✓' : a.cantidad + '/' + v.meta) +
+            '</strong></article>'
+          )
+        })
+        .join('')
   $('sellos').hidden = clasico
   $('sellos').textContent =
     sellos === 7
@@ -221,7 +269,9 @@ function objetivosDialog() {
       puntaje(puntos) +
       '</p><p>' +
       partida.board.cells.size +
-      ' fichas · Récord de ' +
+      ' fichas · ' +
+      (partida.clasico ? '' : partida.regiones.filter((a, i) => a.cantidad >= viajes[i].meta).length + '/5 regiones · ') +
+      'Récord de ' +
       record +
       ' puntos</p>'
     : '<p><b>+' +
@@ -237,7 +287,16 @@ function objetivosDialog() {
       ' turnos</b>.</p>'
   $('lista').innerHTML =
     detalle +
-    '<section id="rutas"></section><div id="pasos"></div><small id="sellos"></small>' +
+    '<section id="rutas"></section><div id="pasos"></div><div id="regiones"></div><small id="sellos"></small>' +
+    (partida.clasico || fin
+      ? ''
+      : '<details><summary>Cómo sumar por conexiones</summary><p><b>+' +
+        CRECER +
+        '</b> por agrandar tu mayor bosque, cordillera o lago hasta su meta, o avanzar en una región activa. <b>+' +
+        FUSION +
+        '</b> por unir grupos separados. <b>+' +
+        ENCAJE +
+        '</b> por cada par de arroyos alineados o una caleta frente a cabañas o un arroyo.</p><p>La flecha gira el borde de la ficha antes de confirmar. Tocá una región en la tarjeta del objetivo para verla en el mapa.</p></details>') +
     '<div class="metas">' +
     objetivos()
       .map((m) => '<span class="' + (puntos >= m ? '' : 'sin') + '">' + icon('star') + m + '</span>')
@@ -267,7 +326,7 @@ function postal() {
 function guias() {
   const valores = new Map<string, number>()
   const celdas = partida.abiertos.filter((c) => {
-    const p = partida.calcular(c, pieza)
+    const p = partida.calcular(c, pieza, orientaciones.get(pieza))
     if (p) valores.set(id(c), p.puntos)
     return !!p
   })
@@ -310,7 +369,7 @@ function apuntar(t: number) {
     const cell = hit?.cell
     const tipo = cell && tipoDe(partida.board.get(cell)?.def)
     const ocupada = !!tipo
-    const disponible = cell && !ocupada && !!partida.calcular(cell, pieza)
+    const disponible = cell && !ocupada && !!partida.calcular(cell, pieza, orientaciones.get(pieza))
     if (!cell || (!disponible && (!ocupada || arrastre))) {
       if (arrastre) arrastre.hidden = false
       salir()
@@ -331,10 +390,10 @@ function apuntar(t: number) {
   const { cell, tipo, ocupada } = apuntada
   if (ocupada) escena.mirar(cell, tipo, undefined, undefined, apuntada.casa)
   else {
-    const premio = partida.calcular(cell, tipo)
+    const premio = partida.calcular(cell, tipo, orientaciones.get(tipo))
     if (!premio) return salir()
     tablero.dataset.vista = 'true'
-    escena.mirar(cell, tipo, partida.preview(cell, tipo, propuestas.get(tipo)), premio)
+    escena.mirar(cell, tipo, partida.preview(cell, tipo, propuestas.get(tipo), orientaciones.get(tipo)), premio)
     if (arrastre) arrastre.hidden = true
   }
   apuntada.visible = true
@@ -352,7 +411,7 @@ window.addEventListener('keydown', (e) => {
 })
 document.addEventListener('visibilitychange', salir)
 function verPropuesta({ cell, kind, design, premio }: Obra) {
-  const mapa = premio ? partida.preview(cell, kind, design) : partida.previewDesign(cell, design)
+  const mapa = premio ? partida.preview(cell, kind, design, orientaciones.get(kind)) : partida.previewDesign(cell, design)
   const ficha = mapa.get(cell)!
   escena.sync(mapa, zona, [], cell)
   const monte = kind === 'monte'
@@ -362,6 +421,15 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
   dado.hidden = total === 1
   dado.title = 'Otro diseño de ' + labels[kind] + ' · ' + ((design % total) + 1) + ' de ' + total
   dado.setAttribute('aria-label', dado.title + ' · ' + $('perfil').textContent)
+  const giro = btn('giro')
+  giro.hidden = !premio || partida.clasico || !girable(kind)
+  if (premio && !giro.hidden) {
+    const nombre = premio.giro < 0 ? 'Girar' : rasgo[kind]!
+    $('rasgo').textContent = nombre
+    giro.classList.toggle('encaja', !!premio.encajes)
+    giro.title = 'Girar ficha · ' + (premio.giro < 0 ? 'Sin borde mixto' : nombre + ' · ' + (premio.giro + 1) + ' de 6')
+    giro.setAttribute('aria-label', giro.title)
+  }
   const boton = btn('cota')
   boton.hidden = !monte
   if (monte) {
@@ -378,14 +446,27 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
     $('delta').innerHTML = '<b>Diseño</b><small>Sin costo</small>'
     return
   }
+  if (premio.crece || premio.fusion || premio.iguales) escena.destacar(contornoRegion(mapa, cell), 0)
   const nombres = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
+  const i = premio.cumplidos[0] ?? premio.progreso[0]
+  const territorio = i === undefined ? '' : viajes[i].titulo + ' ' + premio.regiones[i].cantidad + '/' + viajes[i].meta
   const detalle = premio.extra
     ? '+' + premio.extra + ' turnos'
-    : premio.esquinas.length > 1
-      ? premio.esquinas.length + ' tríos'
-      : nombres ||
-        union(ficha, mapa) ||
-        (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
+    : premio.cumplidos.length > 1
+      ? premio.cumplidos.length + ' regiones'
+      : premio.cumplidos.length === 1
+        ? viajes[premio.cumplidos[0]].titulo + ' ✓'
+        : premio.fusion
+          ? 'Fusión'
+          : territorio
+            ? territorio
+            : premio.encajes
+              ? 'Encaje'
+              : premio.esquinas.length > 1
+                ? premio.esquinas.length + ' tríos'
+                : nombres ||
+                  union(ficha, mapa) ||
+                  (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
   $('delta').innerHTML = '<b>+' + premio.puntos + ' pts</b><small>' + detalle + '</small>'
   if (partida.moves) guias()
 }
@@ -409,7 +490,7 @@ function sync() {
   btn('redo').disabled = !partida.canRedo
   if (altura) {
     const { cell, sector, pisos, inicial } = altura
-    $('reroll').hidden = $('cota').hidden = true
+    $('giro').hidden = $('reroll').hidden = $('cota').hidden = true
     $('count').textContent = String(pisos)
     btn('lower').disabled = pisos <= 1
     btn('higher').disabled = pisos >= 4
@@ -424,6 +505,7 @@ function sync() {
   salir()
 }
 function cancel() {
+  orientaciones.clear()
   propuestas.clear()
   plan = null
   notify('')
@@ -437,7 +519,7 @@ function seleccionar(kind: Pieza) {
   notify('')
   if (plan && 'kind' in plan && !plan.premio) cancel()
   if (plan && 'kind' in plan) {
-    const premio = partida.calcular(plan.cell, kind)
+    const premio = partida.calcular(plan.cell, kind, orientaciones.get(kind))
     plan = premio ? { cell: plan.cell, kind, design: propuestas.get(kind) ?? 0, premio } : null
     sync()
   } else if (!plan) {
@@ -449,7 +531,7 @@ function seleccionar(kind: Pieza) {
   if (!plan && kind === 'soto') notify('Plaza junto a las casas')
 }
 function probar(cell: Axial) {
-  const premio = partida.calcular(cell, pieza)
+  const premio = partida.calcular(cell, pieza, orientaciones.get(pieza))
   if (!premio) {
     sonido.play('no')
     notify(
@@ -503,7 +585,7 @@ function confirmar() {
   }
   const prev = estrellas(partida.puntos, partida.clasico)
   const antes = sellos
-  if (!partida.place(cell, kind, design)) return cancel()
+  if (!partida.place(cell, kind, design, orientaciones.get(kind))) return cancel()
   pieza = partida.mano[0] ?? 'pueblo'
   cancel()
   save()
@@ -531,6 +613,26 @@ function confirmar() {
     notify(
       sellos === 7 ? '✦ Tres sellos · Invierno en el menú' : '✦ Sello de ' + nombres.join(' y ') + ' · +' + premio.extra + ' turnos',
       3600,
+    )
+  }
+  if (premio.cumplidos.length) {
+    const i = premio.cumplidos[0]
+    escena.destacar(destacado(partida.board, partida.regiones[i].inicio))
+    notify(
+      premio.cumplidos.map((i) => viajes[i].titulo).join(' y ') +
+        ' ✓ · +' +
+        premio.puntos +
+        ' pts' +
+        (premio.extra ? ' · +' + premio.extra + ' turnos' : ''),
+      2850,
+    )
+  } else if (!texto && !nueva && (premio.fusion || premio.progreso.length)) {
+    const i = premio.progreso[0]
+    notify(
+      premio.fusion
+        ? 'Fusión · +' + premio.puntos + ' pts'
+        : viajes[i].titulo + ' · ' + partida.regiones[i].cantidad + '/' + viajes[i].meta,
+      1450,
     )
   }
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -688,6 +790,15 @@ function cambiarDiseno(altura: boolean, paso = 1) {
   sync()
 }
 btn('reroll').onclick = (e) => cambiarDiseno(false, e.shiftKey ? -1 : 1)
+function girarFicha(paso = 1) {
+  if (!plan || !('kind' in plan) || !plan.premio || partida.clasico || !girable(plan.kind)) return
+  const giro = siguienteRumbo(plan.premio.giro, paso)
+  orientaciones.set(plan.kind, giro)
+  plan.premio = partida.calcular(plan.cell, plan.kind, giro)
+  sonido.play('rotate')
+  sync()
+}
+btn('giro').onclick = (e) => girarFicha(e.shiftKey ? -1 : 1)
 btn('cota').onclick = () => cambiarDiseno(true)
 btn('cancel').onclick = cancel
 btn('accept').onclick = confirmar
@@ -714,7 +825,11 @@ btn('menu').onclick = () => {
   question(false)
   opcionesMenu()
   soundButton()
-  $('saved').textContent = writable ? 'Guardado en este dispositivo' : 'Guardado local desactivado'
+  $('saved').textContent = desafio
+    ? 'Partida temporal · Tu mapa sigue guardado'
+    : writable
+      ? 'Guardado en este dispositivo'
+      : 'Guardado local desactivado'
   menu.showModal()
 }
 btn('close').onclick = () => menu.close()
@@ -765,6 +880,20 @@ btn('seguir').onclick = btn('volver').onclick = () => metas.close()
 btn('back').onclick = () => question(false)
 btn('reset').onclick = btn('otra').onclick = () => nueva(semilla())
 btn('repetir').onclick = () => nueva(partida.seed)
+if (desafio) {
+  document.title = 'Dos Lagos · Dos orillas'
+  $('modos').hidden = true
+  $('nombreJuego').textContent = 'Dos orillas'
+  $('reiniciarDesafio').hidden = false
+  $('reiniciarDesafio').onclick = btn('repetir').onclick = () => location.reload()
+  $('reiniciarDesafio').textContent = $('repetir').textContent = 'Reintentar desafío'
+  $('restart').textContent = $('otra').textContent = 'Salir a mi partida'
+  btn('restart').onclick = btn('otra').onclick = () => {
+    const url = new URL(location.href)
+    url.searchParams.delete('desafio')
+    location.assign(url.href)
+  }
+}
 for (const dialog of [menu, metas])
   dialog.onclick = (e) => {
     if (e.target !== dialog) return
@@ -832,6 +961,7 @@ addEventListener('keydown', (e) => {
     if (plan && 'kind' in plan && !e.altKey && !e.repeat && !trios.abierto) {
       if (e.key.toLowerCase() === 'r') cambiarDiseno(false, e.shiftKey ? -1 : 1)
       if (e.key.toLowerCase() === 'h') cambiarDiseno(true)
+      if (e.key.toLowerCase() === 'g') girarFicha(e.shiftKey ? -1 : 1)
     }
     const k = partida.mano[Number(e.key) - 1]
     if (k) {
@@ -856,6 +986,7 @@ sync()
 resize()
 main.hidden = false
 save()
+if (desafio) notify('Dos orillas · Uní los dos lagos', 3900)
 let shown: string | null | undefined
 let fuera = 0
 const verMapa = btn('map')

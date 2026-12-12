@@ -2,12 +2,29 @@ import { neighbor } from '../../src/shared/hex.ts'
 import { createRng, valueNoise } from '../../src/shared/random.ts'
 import { variante } from '../../src/shared/variante.ts'
 import { SILUETAS } from './partida.ts'
+import { rumbo } from './mixtas.ts'
 import { Wave } from '../../src/shared/wfc.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 
 type Nivel = 1 | 2 | 3
 type Paso = { lado: number; semilla: number; cota: number; hombro: number }
 const pedido = (p: Placed) => Math.floor(variante(p.def) / SILUETAS)
+
+// El eje largo del macizo sigue la dirección dominante de los collados.
+// En ángulos dobles los dos extremos de una cresta recta se refuerzan.
+// Ante un cruce simétrico queda libre. En la ficha mixta la ladera baja
+// manda y las agujas forman un filo perpendicular detrás del bosque.
+function ejeCordillera(pasos: Paso[], faldeo: number) {
+  if (faldeo >= 0) return -(faldeo * Math.PI) / 3 - Math.PI / 2
+  let x = 0,
+    z = 0
+  for (const { lado } of pasos) {
+    const a = (-2 * Math.PI * lado) / 3
+    x += Math.cos(a)
+    z += Math.sin(a)
+  }
+  return Math.hypot(x, z) < 0.1 ? undefined : Math.atan2(z, x) / 2
+}
 
 // El collado es una frontera compartida. Las dos caras ven exactamente las
 // mismas cuatro Celdas (extremos y esquinas). Así, un Lago que se agrega
@@ -61,7 +78,10 @@ export function relieve(p: Placed, board: Board) {
   const salida = ola.solve(Math.imul(p.def.id + 67, 0x45d9f3b))
   if (!salida) throw new Error('No hay una transición de altura válida entre la cima y el paso')
   pasos.forEach((paso, i) => (paso.hombro = salida[lomas[i]]))
-  return { nivel: (salida[cima] + 1) as Nivel, nieve: salida[nieve], pasos }
+  // Orientar después del colapso conserva el manto y la altitud cuando
+  // se gira el faldeo, incluso si el Nivel de altura es automático.
+  const faldeo = rumbo(p)
+  return { nivel: (salida[cima] + 1) as Nivel, nieve: salida[nieve], pasos, faldeo, eje: ejeCordillera(pasos, faldeo) }
 }
 
 export const nivelCerro = (p: Placed, board: Board) => relieve(p, board).nivel

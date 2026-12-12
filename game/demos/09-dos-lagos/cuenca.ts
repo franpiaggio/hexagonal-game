@@ -1,7 +1,9 @@
-import { neighbor, type Axial } from '../../src/shared/hex.ts'
+import { axialToWorld, neighbor, type Axial } from '../../src/shared/hex.ts'
 import { variante } from '../../src/shared/variante.ts'
+import { valueNoise } from '../../src/shared/random.ts'
 import { Wave } from '../../src/shared/wfc.ts'
-import type { Board } from '../05-juego/rules.ts'
+import { cauces, rumbo } from './mixtas.ts'
+import type { Board, Placed } from '../05-juego/rules.ts'
 import { tipoDe, vecinas, type Pieza } from './partida.ts'
 
 export const estilosLago = ['Abierto', 'Glaciar', 'Peñascos', 'Islotes'] as const
@@ -14,14 +16,19 @@ const centros = ['agua', 'vela', 'peñasco', 'isla'] as const
 export type Punta = (typeof puntas)[number]
 export type Paso = { semilla: number; extremos: readonly [Punta, Punta] }
 
-// El plano de una Celda consulta sólo sus seis vecinas. Cada extremo de
-// una arista depende de la tercera Celda que comparte ese vértice.
+function desemboca(p: Placed | undefined, lado: number, board: Board) {
+  return p?.def.kind === 'bosque' && cauces(p, board).includes((lado + 3) % 6)
+}
+
+// Para el cauce de la otra orilla alcanza con mirar si llega a este
+// Lago. Así un afluente nuevo puede abrir la playa en la vista previa.
 export function firmaLago(board: Board, cell: Axial) {
   return vecinas(cell)
-    .map((c) => {
-      const def = board.get(c)?.def
-      if (!def) return '-'
-      return def.kind === 'lago' ? def.id + ':' + variante(def) : tipoDe(def)
+    .map((c, k) => {
+      const p = board.get(c)
+      if (!p) return '-'
+      if (p.def.kind === 'lago') return [p.def.id, variante(p.def), rumbo(p)].join(':')
+      return desemboca(p, k, board) ? 'arroyo' : tipoDe(p.def)
     })
     .join(',')
 }
@@ -40,8 +47,11 @@ function paso(board: Board, cell: Axial, lado: number): Paso {
   const invertir = lado >= 3
   const k = lado % 3
   const origen = invertir ? neighbor(cell, lado) : cell
-  const a = board.get(origen)!.def
-  const b = board.get(neighbor(origen, k))!.def
+  const p = board.get(origen)!
+  const q = board.get(neighbor(origen, k))!
+  const a = p.def
+  const b = q.def
+  const caleta = rumbo(p) === k || rumbo(q) === k + 3
   const preferencias = [variante(a), variante(b)]
   const roca = preferencias.includes(2)
   const bosque = preferencias.includes(3)
@@ -53,11 +63,13 @@ function paso(board: Board, cell: Axial, lado: number): Paso {
   const ancho = ola.add(
     extremos.includes('linde')
       ? [1, 0, 0, 0]
-      : roca || bosque
-        ? [1, 5, 5, 10]
-        : preferencias.includes(1)
-          ? [12, 2, 2, 1]
-          : [6, 3, 3, 2],
+      : caleta
+        ? [6, 11, 11, 1]
+        : roca || bosque
+          ? [1, 5, 5, 10]
+          : preferencias.includes(1)
+            ? [12, 2, 2, 1]
+            : [6, 3, 3, 2],
   )
   const nodos = extremos.map((tipo, i) => {
     const nodo = ola.add(pesoPunta(tipo, roca, bosque))
@@ -74,9 +86,13 @@ function paso(board: Board, cell: Axial, lado: number): Paso {
 
 const prioridad = (n: number) => Math.imul(n, 0x9e3779b1) >>> 0
 export function resolverLago(board: Board, cell: Axial) {
-  const def = board.get(cell)!.def
+  const ficha = board.get(cell)!
+  const def = ficha.def
   const estilo = variante(def)
-  const vecinos = vecinas(cell).map((c) => board.get(c)?.def)
+  const caleta = rumbo(ficha)
+  const adyacentes = vecinas(cell).map((c) => board.get(c))
+  const bocas = adyacentes.map((p, k) => desemboca(p, k, board))
+  const vecinos = adyacentes.map((p) => p?.def)
   const tipos = vecinos.map(tipoDe)
   const puerto = tipos.includes('linde')
   const pasos = tipos.map((t, k) => (t === 'lago' ? paso(board, cell, k) : undefined))
@@ -105,7 +121,7 @@ export function resolverLago(board: Board, cell: Axial) {
     const nodo = ola.add(
       !t || t === 'lago'
         ? [1, 0, 0, 0]
-        : puerto || angosto
+        : puerto || angosto || caleta === k || bocas[k]
           ? [0, 1, 0, 0]
           : [
               0,
@@ -121,5 +137,58 @@ export function resolverLago(board: Board, cell: Axial) {
   nodos.forEach((n, i) => ola.link(n, nodos[(i + 1) % 6], (a, b) => a < 2 || a !== b))
   const solucion = ola.solve(Math.imul(def.id, 0x27d4eb2d) ^ estilo)
   if (!solucion) throw new Error('No hay una orilla compatible')
-  return { estilo, puerto, centro: centros[solucion[centro]], pasos, orillas: nodos.map((n) => orillas[solucion[n]]) }
+  return { estilo, puerto, caleta, bocas, centro: centros[solucion[centro]], pasos, orillas: nodos.map((n) => orillas[solucion[n]]) }
+}
+
+export type Cuenca = ReturnType<typeof resolverLago>
+export const cortesPlaya = 16
+const unidad = (t: number) => Math.max(0, Math.min(1, t))
+const suave = (t: number) => unidad(t) ** 2 * (3 - 2 * unidad(t))
+const loma = (t: number) => Math.exp(-t * t)
+
+// Perfil radial de la costa. Se muestrea una vez y se comparte entre
+// arena, piedras, espuma y fondo somero. Las dos playas de un rincón
+// terminan en la misma diagonal, con la misma anchura y pendiente.
+// Una salida al agua abierta, en cambio, termina en el vértice original.
+export function riberas(cell: Axial, plano: Cuenca) {
+  const [cx, cz] = axialToWorld(cell.q, cell.r, 2)
+  const seca = plano.orillas.map((o, k) => o !== 'libre' || (plano.caleta === k && !plano.pasos[k]))
+  const extremos = seca.map((activa, k) => {
+    const siguiente = (k + 1) % 6
+    if (!activa || !seca[siguiente]) return 0
+    const t = ((k + 0.5) * Math.PI) / 3
+    const h = valueNoise(cx + 2 * Math.cos(t), cz - 2 * Math.sin(t), 423)
+    return plano.puerto ? 0.165 + 0.088 * h : 0.384 + 0.289 * h
+  })
+  return seca.map((activa, k) => {
+    if (!activa) return null
+    const t = (k * Math.PI) / 3
+    const nx = Math.cos(t),
+      nz = -Math.sin(t)
+    const x = cx + nx * Math.sqrt(3),
+      z = cz + nz * Math.sqrt(3)
+    const ancho = plano.orillas[k] === 'pedrero' ? 0.192 : 0.303
+    const caleta = plano.caleta === k
+    const viento = valueNoise(x * 0.52, z * 0.52, 372)
+    const cabo = caleta ? -0.58 : (viento - 0.5) * 1.24
+    return Array.from({ length: cortesPlaya + 1 }, (_, i) => {
+      const u = (i * 2) / cortesPlaya - 1
+      const fondo = extremos[(u < 0 ? k + 5 : k) % 6]
+      if (Math.abs(u) === 1) return fondo
+      const wx = x + nz * u,
+        wz = z - nx * u
+      const h = valueNoise(wx * 2.4, wz * 2.4, 171)
+      const canto = valueNoise(wx * 7.5, wz * 7.5, 47)
+      const lengua = loma((u - cabo) / (0.27 + 0.28 * viento))
+      const banco = caleta ? 0.14 + 0.535 * lengua + 0.232 * loma((u - 0.566) / 0.36) : ancho + 0.29 * lengua + 0.13 * (viento - 0.5)
+      // El abrigo alterna socavones, cabos y ensenadas. En el puerto
+      // la costa retrocede para dejar lugar a la rampa y al barco.
+      const d = Math.max(0.092, banco + 0.177 * (h - 0.5) + 0.073 * (canto - 0.5))
+      const costa = plano.puerto ? Math.min(0.295, d * 0.58) : Math.min(0.78, d)
+      const f = suave((Math.abs(u) - 0.507) / 0.493)
+      const esquina = fondo ? fondo - (1 - Math.abs(u)) * (Math.sqrt(3) - fondo) * 0.25 : 0
+      const curva = costa * (1 - f) + esquina * f
+      return plano.bocas[k] ? curva * suave((Math.abs(u) - 0.25) / 0.39) : curva
+    })
+  })
 }

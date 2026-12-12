@@ -6,7 +6,8 @@ import { APOTHEM, dirOf, fieldOf, withStreets } from '../demos/05-juego/terrain.
 import type { Board, Placed } from '../demos/05-juego/rules.ts'
 import { accesos, calle, planCalles } from '../demos/09-dos-lagos/calles.ts'
 import { jardinAndino } from '../demos/09-dos-lagos/arboleda.ts'
-import { Partida, ficha, type Pieza } from '../demos/09-dos-lagos/partida.ts'
+import { construirParaje, resolverParajes } from '../demos/09-dos-lagos/parajes.ts'
+import { Partida, ficha, id, type Pieza } from '../demos/09-dos-lagos/partida.ts'
 
 const c = { q: 2, r: -3 }
 const lados = [0, 1, 2, 3, 4, 5]
@@ -115,4 +116,113 @@ test('rediseñar Casas ya colocadas conserva el paso en las dos vistas y el esta
     assert.deepEqual(pasos(p.board), antes)
   }
   assert.ok(estilos.size > 1)
+})
+
+// Las mallas de los Parajes son locales y las de calle se generan en
+// coordenadas del Mapa. Medir ambas en el mismo eje tangente al borde.
+function seccion(g: BufferGeometry, p: Placed, lado: number, local: boolean) {
+  const [dx, dz] = dirOf(lado)
+  const { cx, cz } = fieldOf(p)
+  const pos = g.getAttribute('position')
+  const rgb = g.getAttribute('color')
+  const corte = new Set<string>()
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) - (local ? 0 : cx)
+    const z = pos.getZ(i) - (local ? 0 : cz)
+    if (Math.abs(x * dx + z * dz - APOTHEM) > 1e-5) continue
+    const u = (z * dx - x * dz) * (lado < 3 ? 1 : -1)
+    const datos = [u, pos.getY(i), rgb.getX(i), rgb.getY(i), rgb.getZ(i)]
+    corte.add(datos.map((v) => Math.round(v * 1e5)).join(','))
+  }
+  return corte
+}
+
+test('Cosecha, Manantial y Bahía abren el paso recíproco al completar el trío en cualquier orientación', () => {
+  const trios: Pieza[][] = [
+    ['chacra', 'mercado', 'pueblo'],
+    ['termas', 'refugio', 'monte'],
+    ['faro', 'hosteria', 'lago'],
+  ]
+  for (const [sitio, destino, entorno] of trios)
+    for (const lado of lados)
+      for (let n = 1; n <= 20; n++) {
+        const b = new Partida().board
+        const p = b.put(ficha(sitio, 3 * n)!, 0, c)
+        const otro = b.put(ficha(destino, 3 * n + 1, n)!, 0, neighbor(c, lado))
+        b.put(ficha(entorno, 3 * n + 2)!, 0, neighbor(c, lado + (n % 2 ? 1 : 5)))
+        const paraje = resolverParajes(b).get(id(c))!
+        const vuelta = (lado + 3) % 6
+        assert.equal(paraje.entrada, lado)
+        assert.equal(paraje.entradaLibre, false)
+        assert.equal(paraje.bordes[lado], 1)
+        const t = planCalles(otro, b).salidas[vuelta]!
+        assert.equal(t.piso, 'sendero')
+        assert.equal(t.ancho, planCalles(p, b).salidas[lado]!.ancho)
+        const a = construirParaje(paraje)
+        const z = construir(otro, b)
+        const medidas = seccion(a, p, lado, true)
+        assert.equal(medidas.size, 6)
+        assert.deepEqual(medidas, seccion(z, otro, vuelta, false))
+        a.dispose()
+        z.dispose()
+      }
+})
+
+test('los caminos secundarios de un Paraje empalman en 3D con barrios, plazas y muelles', () => {
+  for (const sitio of ['termas', 'chacra', 'faro'] as const)
+    for (const giro of lados) {
+      const b = new Partida().board
+      const p = b.put(ficha(sitio, 217 + giro)!, 0, c)
+      for (const i of lados) {
+        const tipo = opciones[(i + giro) % 6]
+        b.put(ficha(tipo, 735 + i, tipo === 'soto' ? giro % 3 : 0)!, 0, neighbor(c, i))
+      }
+      const plano = resolverParajes(b).get(id(c))!
+      assert.ok(plano.bordes.every((v) => v === 1))
+      const a = construirParaje(plano)
+      for (const i of lados) {
+        const otro = b.get(neighbor(c, i))!
+        const z = construir(otro, b)
+        const camino = seccion(a, p, i, true)
+        assert.equal(camino.size, 6)
+        assert.deepEqual(camino, seccion(z, otro, (i + 3) % 6, false))
+        z.dispose()
+      }
+      a.dispose()
+    }
+})
+
+test('la entrada sin vecino termina dentro de su propia Celda y se prolonga recién al sumar un barrio', () => {
+  const b = new Partida().board
+  const p = b.put(ficha('chacra', 47)!, 0, c)
+  const plano = resolverParajes(b).get(id(c))!
+  assert.equal(plano.entradaLibre, true)
+  const g = construirParaje(plano)
+  for (const i of lados) assert.equal(seccion(g, p, i, true).size, 0)
+  g.dispose()
+  const vista = b.clone()
+  vista.put(ficha('mercado', 56)!, 0, neighbor(c, plano.entrada))
+  const otro = resolverParajes(vista).get(id(c))!
+  assert.equal(otro.entradaLibre, false)
+  const prolongado = construirParaje(otro)
+  assert.equal(seccion(prolongado, p, plano.entrada, true).size, 6)
+  prolongado.dispose()
+  assert.deepEqual(resolverParajes(b).get(id(c)), plano)
+})
+
+test('la calle une plazas y muelles contiguos, incluso entre dos variantes de Plaza', () => {
+  for (const a of ['linde', 'soto'] as const)
+    for (const z of ['linde', 'soto'] as const)
+      for (const i of lados) {
+        const b = new Partida().board
+        const p = b.put(ficha(a, 40, a === 'soto' ? i % 3 : 0)!, 0, c)
+        const q = b.put(ficha(z, 79, z === 'soto' ? (i + 1) % 3 : 0)!, 0, neighbor(c, i))
+        const izq = construir(p, b),
+          der = construir(q, b)
+        const s = seccion(izq, p, i, false)
+        assert.ok(s.size >= 4)
+        assert.deepEqual(s, seccion(der, q, (i + 3) % 6, false))
+        izq.dispose()
+        der.dispose()
+      }
 })

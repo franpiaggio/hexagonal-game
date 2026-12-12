@@ -1,3 +1,4 @@
+import type { Avance } from './regiones.ts'
 import type { Pieza } from './partida.ts'
 
 // Cada vértice pertenece a tres Celdas. Sólo se puntúa cuando se ocupa
@@ -23,7 +24,7 @@ export const BASE = 10,
   PREMIO = 2,
   ESTRENO = 30
 export const clasicas = [450, 750, 1000]
-export const metas = [450, 900, 1450]
+export const metas = [450, 1000, 1750]
 export const estrellas = (puntos: number, clasico = false) => (clasico ? clasicas : metas).filter((meta) => puntos >= meta).length
 export const labels: Record<Pieza, string> = {
   pueblo: 'Casas',
@@ -62,6 +63,21 @@ export function puntuar(kind: Pieza, lados: (string | undefined)[], hechos: numb
   const nuevos = estrenos.length
   const extra = nuevos * PREMIO
   const puntos = BASE + nuevos * ESTRENO + iguales * UNION + esquinas.length * ESQUINA
-  return { puntos, extra, iguales, esquinas, nuevos, estrenos }
+  return {
+    puntos,
+    extra,
+    iguales,
+    esquinas,
+    nuevos,
+    estrenos,
+    giro: -1,
+    encajes: 0,
+    crece: false,
+    fusion: false,
+    tamano: 0,
+    regiones: [] as Avance[],
+    cumplidos: [] as number[],
+    progreso: [] as number[],
+  }
 }
 export type Premio = ReturnType<typeof puntuar>

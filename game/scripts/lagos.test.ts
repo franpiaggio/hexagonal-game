@@ -329,7 +329,7 @@ test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vist
   ] as const
   for (const [ruta, [seed, inicio, barrio, c, especial, d]] of rutas.entries()) {
     const p = new Partida(seed)
-    assert.equal(JSON.parse(p.save()).version, 4)
+    assert.equal(JSON.parse(p.save()).version, 5)
     assert.equal(paisajes[ruta].abre, barrio)
     assert.equal(paisajes[ruta + 3].abre, especial)
     assert.equal(paisajes[ruta + 6].abre, null)

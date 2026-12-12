@@ -1,3 +1,4 @@
+import { viajes, porRuta, META } from './regiones.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { camino, labels, paisajes, PREMIO, rutas, siguiente } from './encargos.ts'
 import type { Partida, Pieza, Zona } from './partida.ts'
@@ -21,12 +22,13 @@ export function objetivosActuales(partida: Partida) {
 
 type Objetivo = ReturnType<typeof objetivosActuales>[number]
 
-export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number) => void) {
+export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number) => void, localizar: (i: number) => void) {
   const el = (id: string) => document.getElementById(id)!
   const barra = el('objetivos')
   const fila = el('recetas')
   const panel = el('ampliado')
-  let anterior: Partida['board'] | undefined
+  let anterior: Partida | undefined
+  let previo: Partida['board'] | undefined
   let paleta: Zona | undefined
   let actual: HTMLButtonElement | undefined
   let fijo = false
@@ -52,8 +54,41 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
     const { nombre, titulo, trio, abre, completo, posibles, progreso, pasos, r } = meta
     const clasico = pasos.length === 1
     b.setAttribute('aria-expanded', 'true')
-    el('nombreTrio').textContent = titulo
-    el('progresoTrio').textContent = clasico ? 'Clásico' : nombre + ' · ' + progreso + ' de ' + pasos.length
+    const ids = clasico ? [] : porRuta(r).filter((i) => anterior!.regiones[i].inicio)
+    const lista = el('viajesTrio')
+    lista.replaceChildren(
+      ...ids.map((i) => {
+        const v = viajes[i],
+          cantidad = anterior!.regiones[i].cantidad
+        const b = document.createElement('button')
+        b.className = 'verRegion'
+        b.innerHTML =
+          imagen(v.tipo) +
+          '<span><b>' +
+          v.titulo +
+          ' · ' +
+          cantidad +
+          '/' +
+          v.meta +
+          (cantidad === v.meta ? ' ✓' : '') +
+          '</b><small>' +
+          v.texto +
+          '</small></span>' +
+          icon('fit')
+        b.setAttribute('aria-label', 'Ver en el mapa · ' + v.titulo + ' · ' + cantidad + ' de ' + v.meta + '. ' + v.texto)
+        b.onclick = () => {
+          cerrar()
+          localizar(i)
+        }
+        return b
+      }),
+    )
+    panel.classList.toggle('conRegiones', ids.length > 0)
+    const ampliar = completo && ids.length > 0
+    el('fichasTrio').hidden = ampliar
+    el('pistaTrio').hidden = ampliar
+    el('nombreTrio').textContent = ampliar ? nombre : titulo
+    el('progresoTrio').textContent = ampliar ? '✓ 3 tríos' : clasico ? 'Clásico' : nombre + ' · ' + progreso + ' de ' + pasos.length
     el('fichasTrio').innerHTML = trio.map((k) => '<div>' + imagen(k) + '<b>' + labels[k] + '</b></div>').join(icon('plus'))
     el('pistaTrio').textContent = completo
       ? clasico
@@ -63,25 +98,29 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
         ? 'Podés completarlo con ' + posibles.map((k) => labels[k]).join(' o ')
         : 'Juntá las tres fichas en una esquina'
     el('pistaTrio').classList.toggle('posible', posibles.length > 0)
-    el('premioTrio').textContent = completo
-      ? '✓ ' + (clasico ? titulo : 'Sello de ' + nombre)
-      : (clasico ? '' : (abre ? 'Abre ' + labels[abre] : 'Sello de ' + nombre) + ' · ') + '+' + PREMIO + ' turnos'
+    el('premioTrio').textContent = ampliar
+      ? '+' + META + ' por región'
+      : completo
+        ? '✓ ' + (clasico ? titulo : 'Sello de ' + nombre)
+        : (clasico ? '' : (abre ? 'Abre ' + labels[abre] : 'Sello de ' + nombre) + ' · ') + '+' + PREMIO + ' turnos'
     el('verRuta').textContent = clasico ? 'Ver tríos' : 'Ver ruta'
     el('verRuta').onclick = () => {
       cerrar(true)
       detalle(r)
     }
     panel.hidden = false
+    panel.scrollTop = 0
   }
 
   function actualizar(partida: Partida, zona: Zona, mostrar: boolean) {
     cerrar()
     barra.hidden = !mostrar
-    if (!mostrar || (anterior === partida.board && zona === paleta)) return
-    anterior = partida.board
+    if (!mostrar || (previo === partida.board && zona === paleta)) return
+    anterior = partida
+    previo = partida.board
     paleta = zona
     const botones = objetivosActuales(partida).map((meta) => {
-      const { nombre, titulo, trio, completo, posibles, progreso, pasos } = meta
+      const { nombre, titulo, trio, completo, posibles, progreso, pasos, r } = meta
       const b = document.createElement('button')
       b.classList.toggle('hecho', completo)
       b.classList.toggle('posible', posibles.length > 0)
@@ -93,12 +132,36 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
       const avance = partida.clasico
         ? ''
         : '<em>' + pasos.map((i) => '<i class="' + (partida.logros[i] ? 'ganado' : '') + '"></i>').join('') + '</em>'
-      const insignia = completo
-        ? icon('check')
-        : posibles.length
-          ? icon('star')
-          : '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>'
-      b.innerHTML = '<b>' + titulo + insignia + '</b><span>' + trio.map(imagen).join('') + '</span>' + avance
+      const desplegar =
+        '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+      const insignia = completo ? icon('check') : posibles.length ? icon('star') : desplegar
+      const ids = partida.clasico ? [] : porRuta(r).filter((i) => partida.regiones[i].inicio)
+      const pendiente = ids.find((i) => partida.regiones[i].cantidad < viajes[i].meta)
+      if (completo && pendiente !== undefined) {
+        const v = viajes[pendiente]
+        b.classList.add('regional')
+        const n = partida.regiones[pendiente].cantidad
+        const barraRegional =
+          '<em>' + Array.from({ length: v.meta }, (_, i) => '<i class="' + (i < n ? 'ganado' : '') + '"></i>').join('') + '</em>'
+        b.innerHTML =
+          '<b>' +
+          v.titulo +
+          desplegar +
+          '</b><span>' +
+          imagen(v.tipo) +
+          '<strong>' +
+          n +
+          '/' +
+          v.meta +
+          '</strong></span>' +
+          barraRegional
+        b.setAttribute(
+          'aria-label',
+          nombre + ' · ' + v.titulo + ' · ' + partida.regiones[pendiente].cantidad + ' de ' + v.meta + ' · Ver regiones',
+        )
+      } else {
+        b.innerHTML = '<b>' + titulo + insignia + '</b><span>' + trio.map(imagen).join('') + '</span>' + avance
+      }
       b.onpointerenter = (e) => {
         if (e.pointerType !== 'mouse' || e.buttons || fijo) return
         clearTimeout(demora)

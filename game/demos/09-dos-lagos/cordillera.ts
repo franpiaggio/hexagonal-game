@@ -130,12 +130,14 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
   const azar = createRng(semilla)
   const familia = (azar.int(0, macizos.length - 1) + variante(p.def)) % macizos.length
   const perfil = macizos[familia]
-  const { nivel, nieve: manto, pasos: enlaces } = relieve(p, board)
+  const { nivel, nieve: manto, pasos: enlaces, eje, faldeo } = relieve(p, board)
   const alturaMeta = [1.68, 2.54, 3.64][nivel - 1] + [0.24, 0.62, 0.77][nivel - 1] * azar()
   const anchura = [1.16, 1.04, 0.98][nivel - 1]
-  const rumbo = (azar() - 0.5) * Math.PI - (p.rot * Math.PI) / 3
-  const cos = Math.cos(rumbo),
-    sin = Math.sin(rumbo)
+  const libre = (azar() - 0.5) * Math.PI
+  const ladera = faldeo >= 0 ? new Float32Array(pos.count) : undefined
+  const angulo = eje === undefined ? libre - (p.rot * Math.PI) / 3 : eje + libre * (ladera ? 0.075 : 0.15)
+  const cos = Math.cos(angulo),
+    sin = Math.sin(angulo)
   const pasos = enlaces.map(formaPaso)
   // Los tres Cerros que rodean un mismo valle comparten su altura.
   // El radio se mantiene por debajo de la distancia a cualquier otra arista.
@@ -186,7 +188,11 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     const grano = fbm(wx * 3.8, wz * 3.8, 728) - 0.5
     granos[i] = grano
     const u = cos * x + sin * z + grano * 0.14 * fuerza
-    const v = cos * z - sin * x + (valueNoise(wx * 2.2, wz * 2.2, 581) - 0.5) * 0.13 * fuerza
+    const avance = cos * z - sin * x
+    // Retirar la línea de cumbres hacia el fondo abre una ladera que se
+    // ensancha al descender. Los árboles se apoyan en esta misma máscara.
+    if (ladera) ladera[i] = suave((avance - 0.48 * Math.abs(u) - 0.04 + 0.16 * grano) / 0.64)
+    const v = avance + (ladera ? 0.49 : 0) + (valueNoise(wx * 2.2, wz * 2.2, 581) - 0.5) * 0.13 * fuerza
     let altura = 0
     for (const [a, b, h, ancho, fondo] of perfil.picos) {
       const dx = Math.abs((u - a) / (ancho * anchura)),
@@ -194,7 +200,7 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
       const d = Math.max(dx, dz) * 0.4 + Math.hypot(dx, dz) * 0.4 + (dx + dz) * 0.17
       altura = Math.max(altura, h * (1 - d))
     }
-    cimas[i] = altura * fuerza
+    cimas[i] = altura * fuerza * (1 - 0.51 * (ladera?.[i] ?? 0))
     maximo = Math.max(maximo, cimas[i])
   }
   for (let i = 0; i < pos.count; i++) {
@@ -219,7 +225,7 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     altura += valle * unidad(1 - altura / 2.4) * (1 - proporcion)
     // El perfil original llega intacto al bosque y a la orilla del lago.
     // La escala de erosión es común a ambos lados del paso.
-    const base = pos.getY(i) * (1 - 0.42 * fuerza)
+    const base = pos.getY(i) * (1 - (0.42 + 0.24 * (ladera?.[i] ?? 0)) * fuerza)
     const roca = (granos[i] * 0.33 + (valueNoise(wx * 6, wz * 6, 663) - 0.5) * 0.14) * suave(altura)
     const y = Math.max(base, altura + roca * (1 - proporcion ** 4))
     pos.setY(i, Math.min(4.5, y))
@@ -247,7 +253,7 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     const m = 1 / Math.hypot(dx * pendiente, 1, dz * pendiente)
     normal.setXYZ(i, dx * pendiente * m, m, dz * pendiente * m)
   }
-  g.userData.cordillera = { familia, nivel, manto, pasos: pasos.map((paso) => paso.lado), alturas }
+  g.userData.cordillera = { familia, nivel, manto, pasos: pasos.map((paso) => paso.lado), alturas, ladera }
 
   const c = new Color()
   const linea = [3.3, perfil.nieve + 0.37, perfil.nieve - 0.17][manto]
@@ -261,7 +267,10 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     const pendiente = 1 - normal.getY(i)
     const banda = Math.sin(y * 11 + x * 1.63 + z * 2.45 + rugosidad * 5)
     const estria = valueNoise(x * 7 + y * 0.55, z * 7, 471) - 0.5
-    const bosqueAlto = fuerza * limite
+    // El paso conserva su perfil común. El bosque gana terreno sobre el
+    // faldeo abierto y termina en las paredes de roca más empinadas.
+    const vegetacion = fuerza * (ladera?.[i] ?? 0)
+    const bosqueAlto = fuerza * limite + vegetacion * (1.03 - limite)
     // La exposición norte (Z negativo) retiene menos nieve.
     const umbral = 1.67 + (linea - 1.67) * fuerza + 0.64 * pendiente + 1.04 * rugosidad + 0.53 * estria - normal.getZ(i) * 0.24
     const nevada = suave((y - umbral + 0.12) / 0.32)

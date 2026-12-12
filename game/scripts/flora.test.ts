@@ -3,13 +3,17 @@ import { Landscape, release } from '../demos/06-valle/paisaje.ts'
 import { arteDelMapa, maqueta, sinLagos } from '../demos/09-dos-lagos/maqueta.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { neighbor } from '../src/shared/hex.ts'
-import { dirOf, fieldOf, buildTile } from '../demos/05-juego/terrain.ts'
+import { neighbor, hexRegion, type Axial } from '../src/shared/hex.ts'
+import { APOTHEM, dirOf, fieldOf, buildTile } from '../demos/05-juego/terrain.ts'
 import { Partida, ORIGEN, ficha } from '../demos/09-dos-lagos/partida.ts'
-import { perfilBosque, rodales, type Pie, type Arbol } from '../demos/09-dos-lagos/flora.ts'
+import { firmaBosque, nivelDosel, perfilBosque, rodales, type Pie, type Arbol } from '../demos/09-dos-lagos/flora.ts'
 import { arboleda } from '../demos/09-dos-lagos/arboleda.ts'
+import { cauces } from '../demos/09-dos-lagos/mixtas.ts'
+import { distanciaArroyo } from '../demos/09-dos-lagos/arroyos.ts'
+import { cordillera } from '../demos/09-dos-lagos/cordillera.ts'
 
-const pies: Pie[] = [0, 1, 2, 3, 4, 5].flatMap((lado) => {
+const lados = [0, 1, 2, 3, 4, 5]
+const pies: Pie[] = lados.flatMap((lado) => {
   const [nx, nz] = dirOf(lado)
   return [
     { x: nx * 1.28, y: 0.1, z: nz * 1.28, r: 0.36 },
@@ -116,4 +120,131 @@ test('el Lago modifica la ribera en el Mapa igual que en la vista previa y desha
   release(previa)
   release(terreno.group)
   material.dispose()
+})
+
+test('la región se resuelve sin depender del orden de colocación y evita saltos de dos estratos', () => {
+  const celdas = hexRegion(3)
+  const alturas = new Set<number>()
+  for (let seed = 0; seed < 24; seed++) {
+    const a = new Partida().board,
+      b = new Partida().board
+    const agregar = (mapa: Partida['board'], celda: Axial) => {
+      const n = seed * 300 + 150 + celda.q + 17 * celda.r
+      mapa.put(ficha('bosque', n, seed % 2 ? n % 6 : 0)!, 0, celda)
+    }
+    for (const c of celdas) agregar(a, c)
+    for (const c of [...celdas].reverse()) agregar(b, c)
+    const firmas = celdas.map((c) => firmaBosque(a.get(c)!, a))
+    for (const c of celdas) {
+      const nivel = nivelDosel(a.get(c)!, a)
+      alturas.add(nivel)
+      for (const k of lados) {
+        const otro = a.get(neighbor(c, k))
+        if (otro) assert.ok(Math.abs(nivel - nivelDosel(otro, a)) <= 1)
+      }
+    }
+    assert.deepEqual(
+      [...celdas]
+        .reverse()
+        .map((c) => firmaBosque(b.get(c)!, b))
+        .reverse(),
+      firmas,
+    )
+    agregar(b, { q: 7, r: -4 })
+    assert.deepEqual(
+      celdas.map((c) => firmaBosque(b.get(c)!, b)),
+      firmas,
+    )
+  }
+  assert.equal(alturas.size, 3)
+})
+
+// Las posiciones de los pies se guardan en el sistema local de la ficha.
+// En cada unión comparamos las copas en un marco y los colores en el otro.
+function muestra(mapa: Partida['board'], c: Axial, lado: number) {
+  const p = mapa.get(c)!
+  const campo = fieldOf(p)
+  const alrededor = lados.flatMap((k) => {
+    const v = mapa.get(neighbor(c, k))
+    return v ? [fieldOf(v)] : []
+  })
+  const { ground, soil, water } = buildTile(campo, [campo, ...alrededor])
+  if (p.def.kind === 'monte') cordillera(ground, p, mapa)
+  const g = arboleda(p, campo, [campo, ...alrededor], ground, 'bariloche', mapa)
+  const pies: Pie[] = g.userData.arboles
+  const [nx, nz] = dirOf(lado)
+  const pos = ground.getAttribute('position')
+  const color = ground.getAttribute('color')
+  const borde: number[][] = []
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) - campo.cx,
+      z = pos.getZ(i) - campo.cz
+    const u = z * nx - x * nz
+    if (x * nx + z * nz > APOTHEM && Math.abs(u) < 0.6) borde.push([u, color.getX(i), color.getY(i), color.getZ(i)])
+  }
+  assert.ok(g.getAttribute('position').count < 11000)
+  for (const malla of [ground, soil, water, g]) malla?.dispose()
+  return { pies, borde: borde.sort((a, b) => a[0] - b[0]) }
+}
+
+test('las masas de árboles y la sombra continúan entre Bosques en los seis rumbos', () => {
+  for (const lado of lados)
+    for (const arroyo of [false, true]) {
+      const mapa = new Partida().board
+      const c = neighbor(ORIGEN, lado)
+      const primero = ficha('bosque', 87 + lado, lado)!
+      if (arroyo) primero.rumbo = lado
+      mapa.put(primero, 0, ORIGEN)
+      mapa.put(ficha('bosque', 525 + lado, 5 - lado)!, 0, c)
+      const a = muestra(mapa, ORIGEN, lado),
+        b = muestra(mapa, c, (lado + 3) % 6)
+      const [nx, nz] = dirOf(lado)
+      const distancia = Math.min(
+        ...a.pies.flatMap((u) => b.pies.map((v) => Math.hypot(u.x - v.x - 2 * APOTHEM * nx, u.z - v.z - 2 * APOTHEM * nz))),
+      )
+      assert.ok(distancia > 0.3 && distancia < 0.7)
+      assert.equal(a.borde.length, b.borde.length)
+      assert.ok(a.borde.length > 5)
+      b.borde.reverse()
+      for (let i = 0; i < a.borde.length; i++)
+        for (const canal of [1, 2, 3]) {
+          assert.ok(Math.abs(a.borde[i][canal] - b.borde[i][canal]) < (arroyo ? 0.002 : 0.00001))
+        }
+    }
+})
+
+test('el bosque deja libre el cauce al recibir arroyos por cada combinación de lados', () => {
+  for (let mask = 0; mask < 64; mask++) {
+    const mapa = new Partida().board
+    mapa.put(ficha('bosque', 127 + mask * 40, mask % 6)!, 0, ORIGEN)
+    for (const lado of lados) {
+      const v = ficha('bosque', 345 + lado, lado)!
+      if (mask & (1 << lado)) v.rumbo = (lado + 3) % 6
+      mapa.put(v, 0, neighbor(ORIGEN, lado))
+    }
+    const agua = cauces(mapa.get(ORIGEN)!, mapa)
+    assert.deepEqual(
+      agua,
+      lados.filter((lado) => mask & (1 << lado)),
+    )
+    const { pies } = muestra(mapa, ORIGEN, 0)
+    assert.ok(pies.length >= 9 && pies.length <= 22)
+    for (const pie of pies) assert.ok(distanciaArroyo(pie.x, pie.z, agua) > 0.35)
+  }
+})
+
+test('la ladera dirige el arbolado hacia el Bosque y deja abierta la cumbre', () => {
+  for (const lado of lados) {
+    const mapa = new Partida().board
+    const cerro = ficha('monte', 243 + 19 * lado, 18 + lado)!
+    cerro.rumbo = lado
+    mapa.put(cerro, 0, ORIGEN)
+    mapa.put(ficha('bosque', 328 + 23 * lado, lado)!, 0, neighbor(ORIGEN, lado))
+    const { pies } = muestra(mapa, ORIGEN, lado)
+    const [nx, nz] = dirOf(lado)
+    const frente = pies.filter((v) => nx * v.x + nz * v.z > 0.3)
+    assert.ok(frente.length >= 6)
+    assert.ok(frente.some((v) => nx * v.x + nz * v.z > 1.35))
+    assert.ok(pies.every((v) => v.y <= 1.35))
+  }
 })

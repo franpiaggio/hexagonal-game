@@ -136,3 +136,75 @@ test('las tres alturas encajan en las seis direcciones, incluso con lagos junto 
     g.dispose()
   }
 })
+
+test('la ladera se abre hacia el borde elegido sin cambiar de silueta, altitud ni manto', () => {
+  for (const silueta of lados) {
+    const b = new Board(createRng(27))
+    const nivel = silueta % 4
+    const def = ficha('monte', 734, nivel * SILUETAS + silueta)!
+    b.put(def, 0, centro)
+    const p = b.get(centro)!
+    const inicial = relieve(p, b)
+    let maxima: number | undefined
+    let familia: number | undefined
+    for (const rumbo of lados) {
+      p.def = Object.assign({ ...def }, { rumbo })
+      const g = terreno(b, p)
+      const datos = g.userData.cordillera
+      familia ??= datos.familia
+      assert.equal(datos.familia, familia)
+      assert.equal(datos.nivel, inicial.nivel)
+      assert.equal(datos.manto, inicial.nieve)
+      const [nx, nz] = dirOf(rumbo)
+      const pos = g.getAttribute('position')
+      const rgb = g.getAttribute('color')
+      const frente: number[] = [],
+        fondo: number[] = []
+      let cima = 0,
+        verde = 0
+      for (let i = 0; i < pos.count; i++) {
+        cima = Math.max(cima, pos.getY(i))
+        const x = pos.getX(i),
+          z = pos.getZ(i)
+        const d = nx * x + nz * z
+        if (Math.abs(d) < 0.46 || Math.abs(d) > 1.38 || Math.abs(nx * z - nz * x) > 0.65) continue
+        if (d > 0) {
+          frente.push(pos.getY(i))
+          verde += rgb.getY(i) - rgb.getX(i)
+        } else fondo.push(pos.getY(i))
+      }
+      maxima ??= cima
+      const media = (a: number[]) => a.reduce((s, y) => s + y, 0) / a.length
+      assert.ok(Math.abs(cima - maxima) < 0.001)
+      assert.ok(media(fondo) > media(frente) + 0.32)
+      assert.ok(verde / frente.length > 0.07)
+      g.dispose()
+    }
+  }
+})
+
+test('una cadena con laderas opuestas, bosques y lagos mantiene las seis juntas a ras', () => {
+  const origen = { q: -3, r: 2 }
+  for (const lado of lados)
+    for (const giro of lados) {
+      const b = new Board(createRng(43))
+      const vecina = neighbor(origen, lado)
+      const a = ficha('monte', 441, giro * 4 + (lado % 4))!
+      const c = ficha('monte', 442, 23 - giro * 4 - (lado % 4))!
+      b.put(Object.assign(a, { rumbo: giro }), 0, origen)
+      b.put(Object.assign(c, { rumbo: (giro + 3) % 6 }), 0, vecina)
+      b.put(ficha('lago', 445)!, 0, neighbor(origen, lado + 1))
+      b.put(ficha(giro % 2 ? 'monte' : 'bosque', 483)!, 0, neighbor(origen, lado - 1))
+      const m = terreno(b, b.get(origen)!)
+      const n = terreno(b, b.get(vecina)!)
+      const x = borde(m, lado)
+      const y = borde(n, lado + 3).reverse()
+      assert.equal(x.length, y.length)
+      assert.ok(x.some(([_, h]) => h > 1))
+      for (const [i, muestra] of x.entries()) {
+        for (let j = 1; j < muestra.length; j++) assert.ok(Math.abs(muestra[j] - y[i][j]) < 1e-4)
+      }
+      m.dispose()
+      n.dispose()
+    }
+})

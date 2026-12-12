@@ -2,7 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { axialToWorld, neighbor, type Axial } from '../../src/shared/hex.ts'
 import { createRng, valueNoise } from '../../src/shared/random.ts'
 import { variante } from '../../src/shared/variante.ts'
-import { resolverLago } from './cuenca.ts'
+import { cortesPlaya, resolverLago, riberas } from './cuenca.ts'
 import type { Board } from '../05-juego/rules.ts'
 import { APOTHEM, dirOf, R } from '../05-juego/terrain.ts'
 
@@ -30,6 +30,7 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
     rgb: number[] = []
   const [cx, cz] = axialToWorld(cell.q, cell.r, R)
   const plano = resolverLago(board, cell)
+  const perfiles = riberas(cell, plano)
   const semilla = board.get(cell)!.def.id ^ Math.imul(4127, plano.estilo)
   const rng = createRng(semilla ^ 0x123abc)
   const lados = Array.from({ length: 6 }, (_, k) => {
@@ -38,7 +39,17 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
     const tipo = vecina?.kind
     const tinte = vecina?.kind === 'lago' ? sedimento[variante(vecina)] : 0
     const sitio = (u: number, d: number, y: number = nivel): Punto => [nx * (APOTHEM - d) + nz * u, y, nz * (APOTHEM - d) - nx * u]
-    return { nx, nz, tipo, tinte, sitio, paso: plano.pasos[k], orilla: plano.orillas[k], k }
+    const ribera = perfiles[k]
+    const caleta = plano.caleta === k
+    const arroyo = plano.bocas[k]
+    // El arco es radial. Cada lado usa los mismos puntos en sus dos
+    // diagonales y reserva el ancho de la boca en todo el descenso.
+    const arco = (u: number, d: number, y: number = nivel) => {
+      const margen = arroyo ? Math.sign(u) * 0.25 : 0
+      const l = u - ((u - margen) * d) / (APOTHEM * (1 - Math.abs(margen)))
+      return sitio(l, d, y)
+    }
+    return { nx, nz, tipo, tinte, sitio, paso: plano.pasos[k], orilla: plano.orillas[k], k, ribera, caleta, arroyo, arco }
   })
   const velero = plano.centro === 'vela'
   const isla = plano.centro === 'isla'
@@ -61,12 +72,21 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
     let distancia = 1.5,
       tono = sedimento[plano.estilo],
       suma = 1
-    for (const { nx, nz, paso, tinte } of lados) {
+    let somero = 1.5,
+      bordeComun = 1.5,
+      limo = 0
+    for (const { nx, nz, paso, tinte, ribera, caleta, arroyo } of lados) {
       const normal = APOTHEM - x * nx - z * nz
       const u = x * nz - z * nx
       const fuera = Math.max(0, Math.abs(u) - 1)
       const borde = Math.hypot(normal, fuera)
+      if (caleta || arroyo) {
+        const radio = caleta ? 0.92 : 0.59
+        const r = ((u + (caleta ? 0.225 : 0)) / radio) ** 2 + ((normal - 0.39) / radio) ** 2
+        limo = Math.max(limo, unidad(1 - r) ** 2)
+      }
       if (paso) {
+        bordeComun = Math.min(bordeComun, borde)
         // La harina glaciaria cruza la unión. En una punta compartida
         // los tres Lagos pesan igual y convergen al mismo turquesa.
         const f = unidad(1 - borde / 1.42)
@@ -81,18 +101,32 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
         continue
       }
       distancia = Math.min(distancia, borde)
+      if (ribera && normal < 1.6) {
+        const t = unidad(0.5 + (0.5 * u) / (1 - normal / APOTHEM)) * cortesPlaya
+        const i = Math.min(cortesPlaya - 1, Math.floor(t))
+        const profundidad = ribera[i] + (ribera[i + 1] - ribera[i]) * (t - i)
+        const fuera = Math.max(0, Math.abs(u) - (1 - profundidad / APOTHEM))
+        somero = Math.min(somero, Math.hypot(Math.max(0, normal - profundidad), fuera))
+      }
     }
+    // El delta y la playa aportan sedimento al fondo somero de este
+    // Lago hasta fundirse con el color común en los canales.
+    const f = unidad(bordeComun / 0.415)
+    const mezcla = f * f * (3 - 2 * f)
+    distancia += (Math.min(somero, distancia) - distancia) * mezcla
+    const cuenca = valueNoise((cx + x) * 0.158, (cz + z) * 0.184, 1481)
     const a = valueNoise((cx + x) * 1.35, (cz + z) * 1.62, 711)
     const b = valueNoise((cx + x) * 1.7, (cz + z) * 5, 1254)
     if (islote) distancia = Math.min(distancia, Math.max(0, (Math.hypot(x - ix, z - iz) - (isla ? 0.41 : 0.31)) * 1.95))
-    const d = distancia * (0.85 + 0.45 * a)
+    const d = distancia * (0.79 + 0.42 * a + 0.23 * cuenca)
     const c = profundo
       .clone()
-      .lerp(cristal, 0.12 + 0.75 * a)
+      .lerp(cristal, 0.024 + 0.298 * a + 0.65 * cuenca)
       .lerp(glaciar, tono / suma)
       .lerp(celeste, unidad(1 - d / 1.08) ** 1.45)
       .lerp(playa, unidad(1 - d / 0.36) * 0.84)
-      .multiplyScalar(0.89 + b * 0.23)
+      .lerp(playa, limo * mezcla * 0.73)
+      .multiplyScalar(0.93 + b * 0.17)
     // Se extingue antes del borde, incluso en un canal abierto.
     if (plano.puerto && plano.estilo >= 2) {
       const f = unidad(1 - Math.hypot(x, z) / 1.54)
@@ -105,7 +139,7 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
   }
   const centro = superficie([0, nivel, 0])
   const n = 10
-  for (const { tipo, sitio, paso, k, orilla } of lados) {
+  for (const { tipo, sitio, paso, k, orilla, caleta, arco, ribera, arroyo } of lados) {
     let fila = [centro]
     for (let j = 1; j <= n; j++) {
       const f = j / n
@@ -153,6 +187,22 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
         const y = nivel + 0.008
         cara(i ? 0x71cde4 : 0xbefff4, sitio(u - 0.024, 0, y), sitio(u + 0.024, 0, y), sitio(u + sesgo, largo, y))
       }
+      if (caleta) {
+        // Cuando el Lago crece sobre la ensenada queda un bajo, con
+        // tres rompientes en abanico y el paso del centro intacto.
+        for (let i = 0; i < 3; i++) {
+          const d = 0.335 + 0.105 * i
+          const a = -0.568 + i * 0.072
+          const y = nivel + 0.013
+          cara(
+            i === 1 ? espuma : 0x9ce6dc,
+            sitio(a, d - 0.015, y),
+            sitio(a + 0.19, d + 0.063, y),
+            sitio(a + 0.48, d - 0.041, y),
+            sitio(a + 0.21, d + 0.017, y),
+          )
+        }
+      }
       continue
     }
     // Corte del lago. Debajo de la lámina azul se ve el lecho de ripio.
@@ -170,35 +220,104 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
         for (let j = 0; j < capas.length; j++) cara(capas[j], a[j], b[j], b[j + 1], a[j + 1])
         a = b
       }
-      continue
     }
-    // Una lengua de arena baja hacia el agua y se afina en las esquinas.
-    const perfil = (u: number) => {
+    if (!ribera) continue
+    // El abanico en el extremo seco de un arroyo queda abierto. Los
+    // dos hombros de la playa alcanzan la cota del Lago a sus lados.
+    const seccion = (i: number) => {
+      const u = (2 * i) / cortesPlaya - 1
+      const d = ribera[i]
       const [x, , z] = sitio(u, 0)
-      const d =
-        (1 - u * u) * (plano.puerto ? 0.095 : (orilla === 'playa' ? 0.24 : 0.14) + 0.16 * valueNoise(3 * (cx + x), 3 * (cz + z), 12))
-      return [sitio(u, 0, -0.049), sitio(u, d * 0.38, -0.152), sitio(u, d * 0.88, nivel + 0.029), sitio(u, d, nivel)]
+      const grano = valueNoise(3.1 * (cx + x), 3.1 * (cz + z), 328)
+      const raiz = unidad(9 * d)
+      const frente = (t: number, h: number) => arco(u, d * t, nivel + raiz * h)
+      const puntos = [
+        frente(0, 0.275),
+        frente(0.205, 0.253),
+        frente(0.506, 0.124),
+        frente(0.866, 0.036),
+        frente(1, -0.004),
+        arco(u, 0.003, nivel - 0.009),
+      ]
+      return { puntos, grano }
     }
-    let a = perfil(-1)
-    for (let i = 1; i <= 10; i++) {
-      const b = perfil(i / 5 - 1)
-      cara(0xa9794d, a[0], b[0], b[1], a[1])
-      cara(i % 3 ? 0xe9c17b : 0xe4b674, a[1], b[1], b[2], a[2])
-      cara(0xe7e2b2, a[2], b[2], b[3], a[3])
+    const arena = orilla === 'pedrero' ? [0x9c8d77, 0xc1a482, 0xc9af8b, 0xafa388] : [0xba935e, 0xddad73, 0xf7d99a, 0xead29b]
+    let a = seccion(0)
+    for (let i = 1; i <= cortesPlaya; i++) {
+      const b = seccion(i)
+      const u = (2 * i - 1) / cortesPlaya - 1
+      if (!arroyo || Math.abs(u) > 0.25) {
+        // La cara posterior queda a la vista si la caleta está en el
+        // perímetro. El zócalo se separa apenas de la pared de tierra.
+        const va = a.puntos,
+          vb = b.puntos
+        cara(0x96633e, va[5], vb[5], vb[0], va[0])
+        for (let j = 0; j < 4; j++) {
+          const tinta = j === 0 && (caleta || tipo === 'bosque') ? 0x92a64d : arena[j]
+          pigmento.setHex(tinta)
+          const l = 0.833 + 0.22 * a.grano,
+            m = 0.833 + 0.22 * b.grano
+          if (ribera[i] > 0) {
+            punto(va[j], pigmento, l)
+            punto(vb[j], pigmento, m)
+            punto(vb[j + 1], pigmento, m)
+          }
+          if (ribera[i - 1] > 0) {
+            punto(va[j], pigmento, l)
+            punto(vb[j + 1], pigmento, m)
+            punto(va[j + 1], pigmento, l)
+          }
+        }
+        if (!plano.puerto && Math.abs(u) < 0.87 && (i + (semilla >>> 1)) % 5 !== 1) {
+          const t = ((i - 1) * 2) / cortesPlaya - 1,
+            v = t + 2 / cortesPlaya
+          const h = nivel + 0.011
+          const d = ribera[i - 1] + 0.04 + 0.052 * a.grano,
+            e = ribera[i] + 0.04 + 0.052 * b.grano
+          cara(espuma, arco(t, d, h), arco(v, e, h), arco(v, e + 0.03 * b.grano, h), arco(t, d + 0.03 * a.grano, h))
+        }
+      }
       a = b
     }
+
+    if (arroyo) {
+      for (let j = 0; j < 3; j++) {
+        const d = 0.35 + j * 0.107
+        const r = 0.165 + j * 0.053
+        const h = nivel + 0.014
+        for (const mano of [-1, 1]) {
+          const l = mano * r
+          cara(
+            j === 1 ? 0x8febe5 : espuma,
+            sitio(l, d - 0.068, h),
+            sitio(l * 0.48, d, h),
+            sitio(l * 0.21, d + 0.012, h),
+            sitio(l * 0.47, d + 0.029, h),
+          )
+        }
+      }
+    }
     if (plano.puerto) continue
-    const signo = rng.chance(0.5) ? 1 : -1
+    if (caleta) {
+      const d = ribera[3]
+      cipres(arco(-0.625, d * 0.187, -0.023), 0.78)
+      cipres(arco(-0.5, ribera[4] * 0.255, -0.046), 0.482)
+    }
+    // Un pedrero nuevo no debe volver a sortear el rumbo del
+    // velero, la isla ni la vegetación de las otras orillas.
+    const riberaRng = createRng(semilla ^ Math.imul(k + 1, 0x27d4eb2d))
+    const signo = riberaRng.chance(0.5) ? 1 : -1
     if (orilla === 'pedrero')
       for (let i = 0; i < 3; i++) {
-        const u = signo * (i * 0.21 - 0.13 + 0.08 * rng())
-        const r = (0.24 - i * 0.068) * (0.89 + rng() * 0.34)
-        const d = 0.329 + 0.1 * rng()
-        const cima = sitio(u + r * 0.11, d, nivel + 1.32 * r)
+        const u = signo * (i * 0.21 - 0.13 + 0.08 * riberaRng())
+        const r = (0.22 - i * 0.061) * (0.89 + riberaRng() * 0.34)
+        const perfil = Math.round((u + 1) * 0.5 * cortesPlaya)
+        const d = ribera[perfil] * 0.91 + 0.077 * riberaRng()
+        const cima = arco(u + r * 0.1, d, nivel + 1.37 * r)
         const piedra = (j: number, alto: boolean) => {
           const t = (tau * j) / 5
           const f = r * (alto ? 0.69 : 1)
-          return sitio(u + f * Math.cos(t), d + f * Math.sin(t), nivel + (alto ? 0.84 * r : -0.01))
+          return arco(u + f * Math.cos(t), Math.max(0.006, d + f * Math.sin(t)), nivel + (alto ? 0.84 * r : -0.009))
         }
         for (let j = 0; j < 5; j++) {
           cara(0x787678, piedra(j, false), piedra(j + 1, false), piedra(j + 1, true), piedra(j, true))
@@ -206,23 +325,17 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
         }
       }
     if (orilla === 'juncos')
-      for (let i = 0; i < 18; i++) {
-        const u = -signo * (0.05 + rng() * 0.58)
-        const d = 0.215 + 0.146 * rng()
-        const h = 0.21 + 0.23 * rng()
+      for (let i = 0; i < 15; i++) {
+        const u = -signo * (0.05 + riberaRng() * 0.58)
+        const d = ribera[Math.round((u + 1) * 0.5 * cortesPlaya)] + 0.067 * riberaRng()
+        const h = 0.171 + 0.238 * riberaRng()
         cara(
-          rng.pick([0x9cab34, 0x6e9835, 0xd3ab43]),
-          sitio(u - 0.023, d, nivel - 0.018),
-          sitio(u + 0.023, d, nivel - 0.018),
-          sitio(u + (rng() - 0.5) * 0.18, d + 0.081 * rng(), nivel + h),
+          riberaRng.pick([0x9cab34, 0x6e9835, 0xd3ab43]),
+          arco(u - 0.026, d, nivel - 0.088),
+          arco(u + 0.026, d, nivel - 0.088),
+          arco(u + (riberaRng() - 0.5) * 0.18, d + 0.078, nivel + h),
         )
       }
-    for (let i = 0; i < 3; i++) {
-      const u = (i - 1) * 0.53 + 0.12 * rng()
-      const d = 0.44 - 0.2 * u * u + 0.108 * rng()
-      const p = (s: number, t: number) => sitio(u + s, d + t, nivel + 0.009)
-      cara(espuma, p(-0.22, -0.04), p(0.17, -0.028), p(0.05, 0.016), p(-0.11, 0.012))
-    }
   }
   // Una copa cónica de ciprés joven como las de la costa pedregosa.
   function cipres([x, y, z]: Punto, h: number) {

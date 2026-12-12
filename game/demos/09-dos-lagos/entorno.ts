@@ -6,7 +6,7 @@ import { planCalles } from './calles.ts'
 import { estilosLago, estilosPuerto } from './cuenca.ts'
 import { labels } from './encargos.ts'
 import { perfilBosque } from './flora.ts'
-import { esBarrio, id, tipoDe, vecinas, type Pieza } from './partida.ts'
+import { esBarrio, esSitio, id, tipoDe, vecinas, type Pieza } from './partida.ts'
 
 const plazas = ['Glorieta', 'Centro cívico', 'Intendencia']
 const perfiles = ['Volcán', 'Agujas', 'Dos cumbres', 'Glaciar', 'Filo', 'Pirámide']
@@ -47,12 +47,12 @@ export function union(p: Placed, board: Board) {
   return tipo === 'bosque' ? 'Arboleda' : ''
 }
 
-const urbano = (t: Pieza) => esBarrio(t) || t === 'soto' || t === 'linde'
+const urbano = (t: Pieza) => esBarrio(t) || esSitio(t) || t === 'soto' || t === 'linde'
 // Acotar la previsualización a las uniones y hábitats que se ven afectados.
 // La simulación de la jugada entera se hace al apoyar la ficha.
 export function cambiaVecina(tipo: Pieza, otro: Pieza) {
   if (otro === 'lago') return true
-  if (otro === 'bosque' || otro === 'monte') return tipo === 'lago' || tipo === 'bosque' || tipo === 'monte'
+  if (otro === 'bosque' || otro === 'monte') return true
   if (esBarrio(otro)) return true
   return urbano(otro) && (urbano(tipo) || tipo === 'lago')
 }
