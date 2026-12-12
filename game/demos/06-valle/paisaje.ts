@@ -201,6 +201,8 @@ function centreGeometry(g: BufferGeometry, f: Field) {
 // se generan con la variante activa.
 export interface Art {
   key: string
+  // Contexto que no está en el tablero de Terreno (p. ej. costas o lotes).
+  keyAt?(p: Placed): string
   light: { sunDir: Vector3; sunColor: Color; sunIntensity: number; hemiSky: Color; hemiGround: Color; hemiIntensity: number }
   flora(p: Placed, own: Field, fields: Field[], ground: BufferGeometry, town: BufferGeometry | null): BufferGeometry | null
   town: typeof construcciones
@@ -231,7 +233,18 @@ function build(p: Placed, fields: Field[], level: number, art?: Art) {
     if (wall) group.add(new Mesh(wall, bank))
   }
   if (town && flora) {
-    add(mergeGeometries([town, flora])!, objects, true)
+    const conjunto = mergeGeometries([town, flora])!
+    // Las nuevas veredas de la Plaza se dibujan antes que los árboles.
+    // Trasladar los índices conserva sus pivotes al animar el follaje.
+    if (flora.userData.arboles) {
+      const offset = town.getAttribute('position').count
+      conjunto.userData.arboles = flora.userData.arboles.map((a: { inicio: number; fin: number }) => ({
+        ...a,
+        inicio: a.inicio + offset,
+        fin: a.fin + offset,
+      }))
+    }
+    add(conjunto, objects, true)
     town.dispose()
     flora.dispose()
   } else if (town || flora) add((town || flora)!, objects, true)
@@ -283,6 +296,7 @@ export class Landscape {
       const level = board.villages.get(id)?.level ?? 1
       const sig = [
         this.art?.key,
+        this.art?.keyAt?.(p),
         level,
         ...[id, ...adjacent].map((a) => {
           const t = board.cells.get(a)

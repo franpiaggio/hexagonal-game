@@ -1,16 +1,27 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
-import { createRng, valueNoise, type Rng } from '../../src/shared/random.ts'
-import type { Placed } from '../05-juego/rules.ts'
+import { createRng, type Rng } from '../../src/shared/random.ts'
+import type { Board, Placed } from '../05-juego/rules.ts'
 import { APOTHEM, type Field } from '../05-juego/terrain.ts'
 import type { Plantar } from '../08-bahia/plaza.ts'
+import { rodales, sectorBosque, type Especie, type Pie } from './flora.ts'
 import type { Zona } from './partida.ts'
 
 type Punto = [number, number, number]
 type Tronco = ReturnType<Plantar>
 type Sitio = { i: number; x: number; y: number; z: number; borde: number; normal: number }
 const vuelta = Math.PI * 2
+const alturas: Record<Especie, number> = {
+  coihue: 1.74,
+  cipres: 1.48,
+  lenga: 1.31,
+  nire: 0.86,
+  pehuen: 1.81,
+  arrayan: 1.12,
+  notro: 0.77,
+}
 const cipreses = [0x206747, 0x275e4d, 0x18634e, 0x367b52, 0x216653]
-const coihues = [0x69963d, 0x579441, 0x7d9d3a, 0x4b833f]
+const coihues = [0x426e40, 0x547b49, 0x659248, 0x35704c]
+const verano = [0x69963d, 0x579441, 0x7d9d3a, 0x4b833f]
 const lengas = [0xe26b31, 0xc44930, 0xe69136, 0xe7a331, 0xd45627]
 
 function radial(p: Punto, a: number, r: number, h: number): Punto {
@@ -33,8 +44,8 @@ function formas(vertices: number[], colores: number[], f: Field, zona: Zona, mon
 
   // Un fuste que se afina y se bifurca. Las raíces penetran el terreno
   // ligeramente para que el tronco apoye también del lado bajo de la ladera.
-  function madera(pie: Punto, punta: Punto, ancho: number, lados = 4) {
-    tono.set(0x815233)
+  function madera(pie: Punto, punta: Punto, ancho: number, lados = 4, color = 0x815233) {
+    tono.set(color)
     for (let i = 0; i < lados; i++) {
       const a = (vuelta * i) / lados,
         b = a + vuelta / lados
@@ -102,27 +113,95 @@ function formas(vertices: number[], colores: number[], f: Field, zona: Zona, mon
     }
   }
 
-  function frondosa(pie: Punto, h: number, r: number, azar: Rng, tinte?: number) {
+  function frondosa(pie: Punto, h: number, r: number, azar: Rng, tinte?: number, perenne = false) {
     const fase = azar() * vuelta
     const cima = radial(pie, fase, r * 0.13, 0.84 * h)
-    madera(radial(pie, 0, 0, -0.09 * h), cima, h * 0.058, 5)
-    const color = tinte ?? azar.pick(zona === 'lacar' ? lengas : coihues)
+    madera(radial(pie, 0, 0, -0.09 * h), cima, h * (perenne ? 0.068 : 0.052), 5, 0x735849)
+    const color = tinte ?? azar.pick(perenne ? coihues : zona === 'lacar' ? lengas : verano)
     for (let i = 0; i < 4; i++) {
       const a = fase + i * 2.4
       const y = 0.48 + 0.07 * i + azar() * 0.04
       const extremo = radial(pie, a, (0.4 + azar() * 0.13) * r, h * y)
       madera(radial(pie, 0, 0, h * (0.24 + i * 0.065)), extremo, 0.025 * h, 3)
       tono.set(color).multiplyScalar(0.65 + 0.1 * i + azar() * 0.24)
-      mata(extremo, r * 0.46, h * (0.16 + azar() * 0.07), azar)
+      mata(extremo, r * (perenne ? 0.57 : 0.46), h * ((perenne ? 0.115 : 0.16) + azar() * 0.07), azar)
     }
     tono.set(color).multiplyScalar(1.25)
     mata(cima, r * 0.63, h * 0.185, azar)
   }
 
-  function plantar(pie: Punto, h: number, r: number, aguja: boolean, azar: Rng, tinte?: number): Tronco {
+  // En el pehuén adulto queda despejada la mayor parte del tronco.
+  // Cada verticilo arma una sombrilla de brazos de puntas ascendentes.
+  function pehuen(pie: Punto, h: number, r: number, azar: Rng) {
+    const base = azar.pick([0x255341, 0x254e3d, 0x376749])
+    const fase = azar() * vuelta
+    madera(radial(pie, 0, 0, -0.08 * h), radial(pie, 0, 0, h), 0.05 * h, 6, 0x6c5243)
+    for (let i = 0; i < 8; i++) {
+      const a = fase + i * 2.4
+      const altura = 0.61 + i * 0.032
+      const brazo = radial(pie, a, r * (0.77 - i * 0.05), h * (altura + 0.052))
+      const arranque = radial(pie, a, 0, h * altura)
+      madera(arranque, brazo, 0.026 * h, 3, 0x594131)
+      tono.set(base).multiplyScalar(0.8 + i * 0.087)
+      const l = radial(brazo, a - 1.57, r * 0.22, 0.031 * h)
+      const d = radial(brazo, a + 1.57, r * 0.22, 0.031 * h)
+      const punta = radial(brazo, a, 0.13 * r, h * 0.131)
+      cara(arranque, l, punta, 0.48, 0.98, 1.5)
+      cara(arranque, punta, d, 0.48, 1.5, 0.98)
+      cara(l, brazo, punta, 0.97, 0.62, 1.4)
+      cara(brazo, d, punta, 0.62, 0.95, 1.4)
+      cara(arranque, brazo, l, 0.4, 0.6, 0.96)
+      cara(arranque, d, brazo, 0.4, 0.96, 0.6)
+    }
+    tono.set(base).multiplyScalar(1.23)
+    mata(radial(pie, fase, 0.07 * r, h * 0.914), r * 0.51, h * 0.086, azar)
+  }
+
+  // La corteza canela del arrayán queda visible entre ejes curvos. Ñire
+  // y lenga de altura abren sus copas casi al ras de la roca. El notro
+  // conserva el verde en otoño, cuando ya no tiene racimos bermellón.
+  function matorral(pie: Punto, h: number, r: number, azar: Rng, especie: Especie) {
+    const arrayan = especie === 'arrayan'
+    const notro = especie === 'notro'
+    const corteza = arrayan ? 0xda722e : 0x79533a
+    const fase = azar() * vuelta
+    const color = azar.pick(
+      arrayan || notro ? [0x216447, 0x397c45, 0x447b3f] : zona === 'lacar' ? lengas : [0x80a440, 0x91ac47, 0x76a044],
+    )
+    for (let i = 0; i < 4; i++) {
+      const a = fase + 2.39 * i
+      const base = radial(pie, a, r * 0.09, -0.09 * h)
+      const codo = radial(pie, a - 0.66, r * (arrayan ? 0.2 : 0.36), h * (arrayan ? 0.38 : 0.2))
+      const punta = radial(pie, a, r * (i === 3 ? 0.12 : 0.49), h * ((arrayan ? 0.62 : 0.47) + i * (arrayan ? 0.066 : 0.1)))
+      madera(base, radial(codo, a, 0, 0.145 * h), arrayan ? 0.067 * h : 0.042, 4, corteza)
+      madera(codo, punta, arrayan ? 0.049 * h : 0.035, 4, corteza)
+      if (arrayan && i % 2 === 0) madera(radial(codo, a, 0.032 * h, 0), radial(codo, a, 0.027 * h, 0.095 * h), 0.021 * h, 3, 0xf5c692)
+      tono.set(color).multiplyScalar(0.72 + i * 0.16 + azar() * 0.17)
+      mata(punta, r * 0.51, h * (arrayan ? 0.19 : 0.24), azar)
+      if (notro && zona === 'bariloche') {
+        tono.set(i % 2 ? 0xfa4223 : 0xe62d19)
+        const flor = radial(punta, a, 0.23 * r, h * 0.2)
+        racimo(flor, r * 0.165, h * 0.13, a)
+      }
+    }
+  }
+  function racimo(p: Punto, r: number, h: number, a: number) {
+    const arriba = radial(p, a, 0.45 * r, h)
+    const abajo = radial(p, 0, 0, -h * 0.63)
+    for (let i = 0; i < 4; i++) {
+      const l = radial(p, a + (i * Math.PI) / 2, r, 0)
+      const d = radial(p, a + ((i + 1) * Math.PI) / 2, r, 0)
+      cara(arriba, l, d, 1.74, 0.94, 1.23)
+      cara(abajo, d, l, 0.57, 1.23, 0.94)
+    }
+  }
+  function plantar(pie: Punto, h: number, r: number, especie: Especie, azar: Rng, tinte?: number): Tronco {
     const inicio = vertices.length / 3
-    if (aguja) cipres(pie, h, r, azar, tinte)
-    else frondosa(pie, h, r, azar, tinte)
+    if (especie === 'cipres') cipres(pie, h, r, azar, tinte)
+    else if (especie === 'pehuen') pehuen(pie, h, r, azar)
+    else if (especie === 'coihue' || (especie === 'lenga' && (!monte || pie[1] < 0.47)))
+      frondosa(pie, h, r, azar, tinte, especie === 'coihue')
+    else matorral(pie, h, r, azar, especie)
     return { inicio, fin: vertices.length / 3, x: pie[0] - f.cx, y: pie[1], z: pie[2] - f.cz }
   }
   return { plantar, tono, cara, madera, mata }
@@ -134,11 +213,11 @@ export function jardinAndino(p: Placed, f: Field, zona: Zona): Plantar {
   return (pie, h, frondosa, color, angulo, vertices, colores) => {
     const azar = createRng(Math.imul(p.def.id + 371, 0x9e3779b1) ^ Math.round(angulo * 10000))
     const { plantar } = formas(vertices, colores, f, zona, false)
-    return plantar(pie, h, h * (frondosa ? 0.3 : 0.21), !frondosa, azar, color)
+    return plantar(pie, h, h * (frondosa ? 0.3 : 0.21), frondosa ? 'lenga' : 'cipres', azar, color)
   }
 }
 
-export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeometry, zona: Zona): BufferGeometry {
+export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeometry, zona: Zona, board?: Board): BufferGeometry {
   const pos = ground.getAttribute('position')
   const normal = ground.getAttribute('normal')
   const piso = ground.getAttribute('color')
@@ -164,29 +243,44 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
   }
   const a = rng() * vuelta
   const claro = radial([f.cx, 0, f.cz], a, 0.42 + rng() * 0.65, 0)
-  const pies: { x: number; z: number; r: number }[] = []
-  const limite = monte ? rng.int(7, 12) : rng.int(17, 22)
+  // Reservar posiciones y espacio de copa antes del colapso. La costa
+  // puede cambiar la especie sin desplazar los árboles del sector opuesto.
+  const pies: (Pie & { i: number })[] = []
+  const faldeo = ground.userData.cordillera?.nivel === 1
+  const limite = monte ? (faldeo ? rng.int(12, 16) : rng.int(7, 12)) : rng.int(17, 22)
   rng.shuffle(sitios)
-  for (const s of sitios) {
-    if (arboles.length === limite) break
-    const { x, y, z, borde } = s
-    if (s.normal < 0.49 || y > 0.86) continue
-    const azar = createRng(semilla ^ Math.imul(s.i, 0x85ebca6b))
-    const grupo = valueNoise(x - f.cx + 8, z - f.cz + 7, semilla)
-    const aguja = azar() < (monte ? 0.86 : 0.44 + grupo * 0.4)
-    const h = monte ? (0.51 + azar() * 0.46) * (1 - y * 0.26) : aguja ? 0.96 + azar() * 0.85 : 0.78 + azar() * 0.52
-    const r = aguja ? h * (0.17 + azar() * 0.05) : h * (0.28 + azar() * 0.045)
-    if (borde < r * 1.12 || (!monte && Math.hypot(x - claro[0], z - claro[2]) < 0.33 + r)) continue
-    if (pies.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + r + 0.022) ** 2)) continue
-    pies.push({ x, z, r })
-    arboles.push(plantar([x, y, z], h, r, aguja, azar))
+  const ocupados = new Set<number>()
+  for (let ronda = 0; ronda < (monte ? 1 : 2); ronda++)
+    for (const s of sitios) {
+      if (pies.length === limite) break
+      const x = s.x - f.cx,
+        z = s.z - f.cz
+      const lado = sectorBosque(x, z)
+      const bordePrioritario = !monte && !ronda
+      if (bordePrioritario && (ocupados.has(lado) || Math.hypot(x, z) < 1.01)) continue
+      if (s.normal < 0.49 || s.y > (faldeo ? 1.23 : 0.86)) continue
+      const azar = createRng(semilla ^ Math.imul(s.i, 0x85ebca6b))
+      const r = monte ? 0.125 + azar() * 0.099 : (bordePrioritario ? 0.295 : 0.195) + azar() * 0.136
+      if (s.borde < r * 1.12 || (!monte && Math.hypot(s.x - claro[0], s.z - claro[2]) < 0.28 + r)) continue
+      if (pies.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + r + 0.022) ** 2)) continue
+      pies.push({ x, z, r, y: s.y, i: s.i })
+      ocupados.add(lado)
+    }
+  const plan = rodales(p, pies, board)
+  for (const [i, { x, y, z, r, i: indice }] of pies.entries()) {
+    const { especie, porte } = plan[i]
+    const azar = createRng(semilla ^ Math.imul(indice, 0x9e3779b1))
+    const alto = alturas[especie] * (0.69 + 0.16 * porte + azar() * 0.15)
+    const altura = monte ? (y > 0.47 ? 0.21 + azar() * 0.18 : alto * 0.62) : alto
+    const radio = especie === 'cipres' ? Math.min(r, altura * 0.207) : r
+    arboles.push(plantar([x + f.cx, y, z + f.cz], altura, radio, especie, azar))
   }
 
   // Sombra de contacto suave en la hierba. El borde común conserva su color.
   for (const { i, x, z, borde } of sitios) {
     let luz = 1
     for (const p of pies) {
-      const d = ((x - p.x) ** 2 + (z - p.z) ** 2) / (p.r * p.r)
+      const d = ((x - f.cx - p.x) ** 2 + (z - f.cz - p.z) ** 2) / (p.r * p.r)
       luz = Math.min(luz, 0.35 + d * 0.33)
     }
     const factor = 1 - (1 - luz) * Math.min(1, borde * 4)
@@ -197,9 +291,10 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
     piedras = monte ? 9 : 5,
     pastos = monte ? 12 : 33
   const vecinos = fields.filter((v) => v !== f && v.shapes.plazas.length)
+  const coihual = pies.filter((_, i) => plan[i].especie === 'coihue')
   for (const { x, y, z, borde, normal } of sitios) {
     if (!flores && !piedras && !pastos) break
-    if (y > 0.99 || normal < 0.55 || pies.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r * 0.69) ** 2)) continue
+    if (y > 0.99 || normal < 0.55 || pies.some((p) => (p.x + f.cx - x) ** 2 + (p.z + f.cz - z) ** 2 < (p.r * 0.69) ** 2)) continue
     const centro: Punto = [x, y - 0.018, z]
     if (flores && borde > 0.28 && Math.hypot(x - claro[0], z - claro[2]) < 0.43) {
       flores--
@@ -217,6 +312,28 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
       mata(centro, 0.065 + rng() * 0.102, 0.046 + rng() * 0.094, rng)
     } else if (pastos && !vecinos.some((v) => Math.hypot(x - v.cx, z - v.cz) < 1.87)) {
       pastos--
+      // Las cañas de colihue del sotobosque asoman junto a los coihues.
+      // Su generador no modifica la posición de los pastos de otras zonas.
+      if (!monte && borde > 0.2 && coihual.some((p) => (x - f.cx - p.x) ** 2 + (z - f.cz - p.z) ** 2 < (p.r * 1.31) ** 2)) {
+        for (let j = 0; j < 3; j++) {
+          const a = j * 2.4 + x
+          const punta = radial(centro, a, 0.097, 0.33 + j * 0.06)
+          madera(centro, punta, 0.014, 3, 0x94a84d)
+          tono.set(0x78a033)
+          for (let k = 0; k < 5; k++) {
+            const eje = a + 2.4 * k
+            const c = radial(punta, a, -0.01 * k, -k * 0.045)
+            cara(
+              radial(c, eje - 1.57, 0.032, -0.04),
+              radial(c, eje + 1.57, 0.032, -0.04),
+              radial(c, eje, 0.11, 0.061),
+              0.69,
+              0.94,
+              1.5,
+            )
+          }
+        }
+      }
       tono.set(rng.pick([0x8fad3c, 0xb7ba57, 0x629140]))
       for (let j = 0; j < 4; j++) {
         const a = rng() * vuelta
@@ -236,5 +353,6 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
   g.setAttribute('color', new Float32BufferAttribute(colores, 3))
   g.computeVertexNormals()
   g.userData.arboles = arboles
+  g.userData.rodales = plan
   return g
 }

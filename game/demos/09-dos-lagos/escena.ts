@@ -25,15 +25,17 @@ import { type Point } from '../06-valle/gestos.ts'
 import { Software } from '../08-bahia/software.ts'
 import { Camara, clamp, MAR, world } from './camara.ts'
 import { Lago, type Luz } from './lago.ts'
-import { amarres, celda, id, vecinas, tipoDe, type Zona, type Pieza } from './partida.ts'
+import { amarres, celda, esBarrio, id, vecinas, tipoDe, type Zona, type Pieza } from './partida.ts'
 import { variante } from '../../src/shared/variante.ts'
-import { resolver, type Edificio } from './barrios.ts'
+import { nombreVivienda, resolver, type Edificio } from './barrios.ts'
 import { resolverParajes } from './parajes.ts'
 import { Obras } from './obras.ts'
 import { imprimir } from './postal.ts'
 import { BASE, labels, type Premio } from './encargos.ts'
 import { Asiento, levantar } from './movimiento.ts'
 import { proyectarGuias, tocarGuia, ubicarEtiqueta, type Guia } from './guias.ts'
+import { firmaLago } from './cuenca.ts'
+import { cambiaVecina, describir } from './entorno.ts'
 import { costa } from './costa.ts'
 
 const amber = new Color(0xffbe53)
@@ -139,8 +141,22 @@ export class Escena {
   private arranque = false
   private pulso?: { p: Vector3; t: number; tipo: Pieza }
   private asiento = new Asiento()
-  private foco?: { cell: Axial; tipo: Pieza; obj?: Group; inicio: number; premio?: Premio }
-  private enlaces = new Map<Group, Group>()
+  private foco?: { nombre?: string; cell: Axial; tipo: Pieza; obj?: Group; inicio: number; premio?: Premio }
+  private entorno = new Group()
+  private ocultas = new Set<Group | Mesh>()
+  private mapa?: Board
+  private casas: Edificio[] = []
+  nombre(cell: Axial, completo = false) {
+    const p = this.mapa?.get(cell)
+    if (!p || !this.mapa) return ''
+    const superficie = this.land.at(cell)?.children[0]
+    const familia = superficie instanceof Mesh ? superficie.geometry.userData.cordillera?.familia : undefined
+    const tipo = tipoDe(p.def)!
+    const nombre = describir(p, this.mapa, this.casas, familia)
+    if (!completo || nombre === labels[tipo] || tipo === 'pueblo') return nombre
+    if (tipo === 'monte') return nombre + ' · ' + describir(p, this.mapa, this.casas)
+    return labels[tipo] + ' · ' + nombre
+  }
   private ubicaciones = new Set<string>()
   private chosen?: Axial
   private aro?: Mesh
@@ -241,12 +257,7 @@ export class Escena {
       const n = variante(p.def)
       if (!plano && tipo !== 'lago' && tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
       const lado = barcos.get(k) ?? -1
-      const vecindad =
-        tipo === 'lago'
-          ? vecinas(p.cell)
-              .map((c) => board.get(c)?.def.kind ?? '-')
-              .join(',')
-          : ''
+      const vecindad = tipo === 'lago' ? firmaLago(board, p.cell) : ''
       const clave = [k, tipo, p.def.id, n, lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
       let mesh = this.mallas.get(clave)
       if (!mesh) {
@@ -288,6 +299,8 @@ export class Escena {
     const casas = resolver(board)
     const edited = casas.find((h) => h.cell.q === chosen?.q && h.cell.r === chosen?.r && sector === h.sector)
     this.selected = edited ? [edited, ...casas.filter((h) => h !== edited && h.esquina === edited.esquina)] : []
+    this.mapa = board
+    this.casas = casas
     this.land.art = arteDelMapa(board, zona, casas)
     const tierra = sinLagos(board)
     this.land.sync(tierra)
@@ -405,51 +418,71 @@ export class Escena {
   quitarFoco() {
     if (!this.foco) return
     if (this.foco.obj) {
-      for (const [original, previo] of this.enlaces) {
-        original.visible = true
-        release(previo)
-      }
-      this.enlaces.clear()
+      for (const o of this.ocultas) o.visible = true
+      this.ocultas.clear()
+      release(this.entorno)
       release(this.foco.obj)
       this.camera.dirty = this.draw.shadowMap.needsUpdate = true
     }
     this.foco = undefined
     this.lastFx = -Infinity
   }
-  mirar(cell: Axial, tipo: Pieza, tablero?: Board, premio?: Premio) {
-    if (this.foco && id(this.foco.cell) === id(cell) && tipo === this.foco.tipo && !!tablero === !!this.foco.obj) return
+  // Conservar los originales para el raycast y restaurarlos al salir.
+  // Así la geometría que aparece bajo el puntero no se elige a sí misma.
+  private ocultar(o?: Group | Mesh) {
+    if (!o || !o.visible) return
+    this.ocultas.add(o)
+    o.visible = false
+  }
+  mirar(cell: Axial, tipo: Pieza, tablero?: Board, premio?: Premio, casa?: Edificio) {
+    const nombre = tablero ? undefined : casa ? nombreVivienda(casa) : this.nombre(cell, true)
+    if (
+      this.foco &&
+      id(this.foco.cell) === id(cell) &&
+      tipo === this.foco.tipo &&
+      nombre === this.foco.nombre &&
+      !!tablero === !!this.foco.obj
+    )
+      return
     this.quitarFoco()
     let obj: Group | undefined
     if (tablero) {
-      obj = maqueta(tablero, cell, this.zona!, this.material)
+      const borde = vecinas(cell).filter((c) => {
+        const otra = tipoDe(tablero.get(c)?.def)
+        return otra && cambiaVecina(tipo, otra)
+      })
+      // Una sola resolución para la ficha y todos los frentes vecinos.
+      const casas = esBarrio(tipo) || borde.some((c) => tablero.villages.has(id(c))) ? resolver(tablero) : []
+      obj = maqueta(tablero, cell, this.zona!, this.material, casas)
       this.scene.add(obj)
       obj.updateMatrixWorld(true)
       if (this.light === 'noche') this.windows(obj)
       if (this.invierno) nevar(obj, true)
-      // El paso pertenece a ambos Cerros. Reemplazar sólo los vecinos
-      // inmediatos durante la vista previa, sin editar el Mapa.
-      if (tipo === 'monte') {
-        for (const vecina of vecinas(cell)) {
-          if (tablero.get(vecina)?.def.kind !== 'monte') continue
-          const original = this.land.at(vecina)
-          if (!original) continue
-          const previo = maqueta(tablero, vecina, this.zona!, this.material)
-          this.scene.add(previo)
-          previo.updateMatrixWorld(true)
-          if (this.invierno) nevar(previo, true)
-          original.visible = false
-          this.enlaces.set(original, previo)
+      for (const vecina of borde) {
+        const previo = maqueta(tablero, vecina, this.zona!, this.material, casas)
+        this.entorno.add(previo)
+        this.ocultar(this.land.at(vecina))
+        this.ocultar(this.detalleEn(vecina))
+        if (tablero.villages.has(id(vecina))) {
+          for (const mesh of this.obras.group.children)
+            if (mesh instanceof Mesh && id(mesh.userData.cell) === id(vecina)) this.ocultar(mesh)
         }
+      }
+      if (borde.length) {
+        this.scene.add(this.entorno)
+        this.entorno.updateMatrixWorld(true)
+        if (this.light === 'noche') this.windows(this.entorno)
+        if (this.invierno) nevar(this.entorno, true)
       }
       const soporte = obj.children[0]
       if (soporte instanceof Group || soporte instanceof Mesh) contorno(soporte)
-      levantar(obj, this.still ? 250 : 0, this.enlaces.size > 0)
+      levantar(obj, this.still ? 250 : 0, this.ocultas.size > 0)
       this.camera.dirty = this.draw.shadowMap.needsUpdate = true
     } else if (!this.still) {
       const suelo = this.land.at(cell)
       if (suelo) this.asiento.brisa(suelo, performance.now())
     }
-    this.foco = { obj, cell, tipo, premio, inicio: performance.now() }
+    this.foco = { obj, cell, tipo, premio, nombre, inicio: performance.now() }
     this.lastFx = -Infinity
   }
   private guias() {
@@ -463,7 +496,7 @@ export class Escena {
     const hit = this.camera
       .cast(point)
       .intersectObject(this.root, true)
-      .find((h) => h.object.visible)
+      .find((h) => h.object.visible || (h.object instanceof Mesh && this.ocultas.has(h.object)))
     if (hit) {
       const cell = hit.object.userData.cell ?? hit.object.parent?.userData.cell
       if (cell) return { cell, casa: hit.object.userData.casa }
@@ -477,7 +510,7 @@ export class Escena {
     const c = this.camera
     if (c.busy || c.dirty || this.lastBusy) c.update(time)
     const foco = this.foco
-    const subiendo = !!foco?.obj && !this.still && levantar(foco.obj, time - foco.inicio, this.enlaces.size > 0)
+    const subiendo = !!foco?.obj && !this.still && levantar(foco.obj, time - foco.inicio, this.ocultas.size > 0)
     const colocacion = this.asiento.tick(time)
     const obras = this.obras.tick(time)
     const anim = obras || colocacion || subiendo
@@ -605,7 +638,9 @@ export class Escena {
     const p = c.project(world(cell, MAR))
     if (!p.visible) return
     const extra = premio?.extra
-    const texto = premio ? '+' + premio.puntos + ' pts' + (extra ? '  ·  +' + extra + ' turnos' : '') : labels[tipo]
+    const texto = premio
+      ? '+' + premio.puntos + ' pts' + (extra ? '  ·  +' + extra + ' turnos' : '')
+      : this.foco!.nombre || labels[tipo]
     g.save()
     g.font = 'bold 14px DM, sans-serif'
     const w = Math.ceil(g.measureText(texto).width) + 24

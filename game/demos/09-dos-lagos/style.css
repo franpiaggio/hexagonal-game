@@ -512,6 +512,8 @@ button:disabled svg {
   border-radius: 36px;
   padding: 5px;
   gap: 5px;
+  pointer-events: auto;
+  max-width: calc(100vw - var(--left) - var(--right));
 }
 #preview button,
 .options button,
@@ -530,6 +532,71 @@ button:disabled svg {
 #preview #accept svg {
   width: 29px;
   height: 29px;
+}
+#preview #accept:disabled {
+  background: #71887b;
+}
+#preview #reroll,
+#preview #cota {
+  flex-direction: column;
+  gap: 2px;
+  background: #dfe3c0;
+  border-radius: 16px;
+  font-weight: 750;
+  font-size: 13px;
+  line-height: 1;
+}
+#preview #reroll {
+  flex: 0 1 auto;
+  width: 120px;
+  min-width: 0;
+  padding: 0 4px;
+}
+#preview #cota {
+  width: 56px;
+  background: #cee2e0;
+}
+#reroll svg,
+#cota svg {
+  width: 20px;
+  height: 19px;
+}
+#cota[data-nivel='1'] rect:not(:first-child),
+#cota[data-nivel='2'] rect:last-child {
+  opacity: 0.24;
+}
+#perfil {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 399px) {
+  #preview {
+    gap: 3px;
+  }
+  #preview #cota {
+    width: 45px;
+  }
+  #preview #cota,
+  #preview #reroll {
+    font-size: 12px;
+  }
+  #preview #delta {
+    min-width: 73px;
+    padding: 0 2px;
+  }
+  #preview #delta b {
+    font-size: 16px;
+  }
+}
+@media (max-width: 360px) {
+  #perfil {
+    white-space: normal;
+  }
+  #preview #reroll {
+    height: 48px;
+  }
 }
 #delta {
   font-weight: 700;
@@ -867,6 +934,17 @@ article small {
   }
   #preview {
     border-radius: 24px;
+  }
+  #preview #reroll,
+  #preview #cota {
+    width: 72px;
+    font-size: 12px;
+  }
+  #preview #reroll {
+    height: 55px;
+  }
+  #perfil {
+    white-space: normal;
   }
   #delta {
     min-width: 0;

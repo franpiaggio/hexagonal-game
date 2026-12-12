@@ -244,22 +244,93 @@ function capilla(b: Taller, h: number, d: number, t: number) {
   b.caja(viga, 0, top + 0.504, d - 0.092, 0.093, 0.019, 0.019)
 }
 
+// El cuerpo trasero de la casa en L gira 90° y baja respecto de la
+// cumbrera principal. El frente queda libre para llegar desde el patio.
+function alaCorta(b: Taller, h: number, pared: number, t: number) {
+  const y = h - 0.082,
+    x = 0.423,
+    z = -0.122,
+    a = 0.173
+  b.caja(laja[2], 0.26, 0.035, z, 0.325, 0.216, 2 * a)
+  b.caja(pared, 0.26, (y + 0.14) / 2, z, 0.325, y - 0.14, 2 * a)
+  b.cara(pared, [x, y, z + a], [x, y, z - a], [x, y + 0.243, z])
+  const p = fachada(b, true, x)
+  ventana(p, -z, y - 0.138, 0.215, 0.154, luz, true)
+  for (const side of [-1, 1]) {
+    const borde = z + side * (a + 0.039)
+    b.cara(t, [0, y + 0.261, z], [x + 0.039, y + 0.261, z], [x + 0.039, y - 0.031, borde], [0, y - 0.031, borde])
+    b.cara(marfil, [x + 0.039, y + 0.261, z], [x + 0.039, y - 0.031, borde], [x + 0.039, y - 0.061, borde], [x + 0.039, y + 0.231, z])
+    b.caja(marco, x, y / 2, z + side * a, 0.029, y, 0.03)
+  }
+  b.caja(t, 0.23, y + 0.26, z, 0.47, 0.034, 0.037)
+}
+
+// Un solo faldón sube hacia el agua. Bajo el vuelo queda el paño de
+// vidrios a todo el ancho del estar, con parantes de madera clara.
+function costa(b: Taller, w: number, d: number, h: number, t: number, pared: number) {
+  const alto = h + 0.316,
+    x = w + 0.063,
+    z = d + 0.07
+  for (const j of [-1, 1]) {
+    b.cara(pared, [w * j, h, d], [w * j, h, -d], [w * j, alto, -d])
+  }
+  const p = fachada(b, false, -d)
+  p(marco, -w, h - 0.37, w, alto, 0.022)
+  for (let i = 0; i < 4; i++) {
+    const l = -w + 0.016 + i * (w * 0.5)
+    p(i === 1 ? luz : vidrio, l, h - 0.332, l + 0.5 * w - 0.032, alto - 0.036, 0.024)
+    p(cipres, l - 0.015, h + 0.038, l + 0.5 * w, h + 0.064, 0.027)
+  }
+  b.cara(t, [-x, alto + 0.041, -z], [-x, h - 0.035, z], [x, h - 0.035, z], [x, alto + 0.041, -z])
+  for (let i = -2; i <= 2; i++) {
+    const fila = (i * x) / 2
+    b.cara(
+      marco,
+      [fila - 0.008, alto + 0.042, -z],
+      [fila - 0.008, h - 0.034, z],
+      [fila + 0.008, h - 0.034, z],
+      [fila + 0.008, alto + 0.042, -z],
+    )
+  }
+  b.caja(marfil, 0, alto + 0.021, -z, 2 * x, 0.044, 0.023)
+  b.caja(marco, 0, h - 0.052, z, 2 * x, 0.044, 0.023)
+}
+
+// Alero sin postes sobre la vereda. La ménsula y el cartel quedan
+// en la cara exterior, nunca dentro de la galería que une dos solares.
+function alero(b: Taller, z: number, w: number, t: number, tienda: boolean) {
+  const s = Math.sign(z),
+    fin = z + s * (tienda ? 0.137 : 0.102)
+  const alto = tienda ? 0.444 : 0.396
+  b.cara(t, [-w, alto, z], [w, alto, z], [w, alto - 0.043, fin], [-w, alto - 0.043, fin])
+  b.caja(tienda ? crema : marco, 0, alto - 0.055, fin, 2 * w, 0.033, 0.021)
+  for (const j of [-1, 1]) b.caja(viga, j * (w - 0.021), alto - 0.066, z + 0.054 * s, 0.022, 0.038, 0.091)
+  if (tienda) {
+    b.caja(marco, 0, alto - 0.105, fin, 0.245, 0.076, 0.035)
+    b.caja(0xffbc4d, 0, alto - 0.105, fin + s * 0.021, 0.187, 0.032, 0.012)
+  }
+}
+
 function individual(e: Edificio, zona: Zona) {
   const b = new Taller(e)
-  const { forma, anexo, paleta: k, techo } = e.casa
+  const { tipo, anexo, pintura: k } = e.vivienda!
   const lacar = zona === 'lacar',
-    refugio = forma === 'refugio',
-    torre = forma === 'capilla'
-  const w = refugio ? 0.259 : forma === 'hosteria' ? 0.332 : 0.302,
-    d = forma === 'galpon' ? 0.264 : 0.318
-  const h = 0.5 + (e.pisos - 1) * 0.405,
-    rise = refugio ? 0.532 : forma === 'galpon' ? 0.237 : lacar ? 0.386 : w + 0.028
-  const pared = torre ? marfil : paleta[zona].muro[k],
-    t = paleta[zona].techo[k]
-  const recorte = lacar && !refugio && !torre && forma !== 'galpon'
-  const base = lacar ? 0.126 : 0.444
-  b.caja(pared, 0, (h + base) / 2, 0, 2 * w, h - base, 2 * d)
-  b.caja(0x70645b, 0, (base - 0.09) / 2, 0, 2 * w, base + 0.09, 2 * d)
+    torre = tipo === 'capilla',
+    piedraEntera = tipo === 'piedra',
+    mono = tipo === 'ventanal'
+  const madera = tipo === 'cabana' || tipo === 'galeria'
+  const w = tipo === 'ele' ? 0.217 : tipo === 'galeria' ? 0.31 : torre ? 0.244 : 0.274
+  const d = tipo === 'galeria' ? 0.202 : tipo === 'almacen' ? 0.23 : 0.267
+  const h = 0.494 + (e.pisos - 1) * 0.405
+  const rise =
+    tipo === 'chalet' ? 0.479 : tipo === 'almacen' ? 0.227 : tipo === 'ele' ? 0.34 : tipo === 'galeria' ? 0.322 : lacar ? 0.397 : 0.346
+  const t = paleta[zona].techo[e.casa.paleta]
+  const pared = torre ? marfil : paleta[zona].muro[k]
+  const colorPostigo = [0x17706b, 0x80371f, 0xa7361b, 0x456748, 0x2c5d6b][k]
+  const base = piedraEntera ? h : tipo === 'chalet' ? 0.468 : madera || lacar ? 0.135 : 0.335
+  const revoque = tipo === 'chalet'
+  if (h > base) b.caja(pared, 0, (h + base) / 2, 0, 2 * w, h - base, 2 * d)
+  b.caja(revoque ? marfil : 0x70645b, 0, (base - 0.09) / 2, 0, 2 * w, base + 0.09, 2 * d)
   for (const s of [-1, 1]) {
     const l = s * w,
       z = s * d
@@ -269,67 +340,62 @@ function individual(e: Edificio, zona: Zona) {
       [frente, w],
       [lateral, d],
     ] as const) {
-      piedra(p, -a, a, -0.036, base, lacar ? 2 : 5)
-      const n = lacar ? 11 : Math.ceil((h - base) / 0.077)
-      for (let j = 0; j < n; j++) {
-        if (lacar) {
-          const x = -a + (2 * a * j) / n
+      if (!revoque) piedra(p, -a, a, -0.036, base, Math.ceil(base / 0.1))
+      if (lacar && !madera && !piedraEntera) {
+        for (let j = 0; j < 10; j++) {
+          const x = -a + (2 * a * j) / 10
           p(viga, x, base, x + 0.007, h, 0.002)
-        } else {
-          const y = base + ((h - base) * j) / n
-          p(viga, -a, y, a, y + 0.009, 0.002)
         }
+      } else {
+        for (let y = base; y < h - 0.013; y += 0.072) p(viga, -a, y, a, y + 0.009, 0.002)
       }
     }
-    for (const side of [-1, 1]) b.caja(marco, l, h / 2, s * side * d, 0.032, h, 0.034)
-    // Frontón con entablonado y pequeña ventana del entretecho.
-    const c = recorte ? 0.062 : 0,
-      pico = h + rise * (1 - c / w)
-    if (c) b.cara(pared, [-l, h, z], [l, h, z], [s * c, pico, z], [-s * c, pico, z])
-    else b.cara(pared, [-l, h, z], [l, h, z], [0, pico, z])
-    if (!torre || s !== 1) {
-      ventana(frente, 0, h + rise * 0.348, 0.113, Math.min(0.124, 0.335 * rise), luz, lacar)
-      for (const side of [-1, 1]) {
-        const x = side * 0.141
-        frente(viga, x - 0.009, h, x + 0.009, h + rise * (1 - 0.151 / w), 0.006)
+    for (const j of [-1, 1]) b.caja(marco, l, h / 2, j * d, 0.032, h, 0.034)
+    if (!mono) {
+      const c = tipo === 'chalet' ? 0.062 : 0
+      const pico = h + rise * (1 - c / w)
+      if (c) b.cara(pared, [-l, h, z], [l, h, z], [s * c, pico, z], [-s * c, pico, z])
+      else b.cara(pared, [-l, h, z], [l, h, z], [0, pico, z])
+      if (!torre || s < 0) {
+        ventana(frente, 0, h + rise * 0.342, 0.113, Math.min(0.124, rise * 0.335), luz, lacar)
+        for (const j of [-1, 1]) frente(viga, j * w * 0.48 - 0.01, h, j * w * 0.48 + 0.01, h + rise * 0.48, 0.006)
       }
     }
     for (let i = 0; i < e.pisos; i++) {
       const y = 0.265 + i * 0.405
-      const lintel = 0.471 + i * 0.405
-      frente(marco, -w - 0.016, lintel - 0.021, w + 0.016, lintel + 0.021, 0.017)
-      lateral(marco, -d - 0.016, lintel - 0.021, d + 0.016, lintel + 0.021, 0.017)
+      for (const [p, a] of [
+        [frente, w],
+        [lateral, d],
+      ] as const)
+        p(marco, -a - 0.016, y + 0.186, a + 0.016, y + 0.227, 0.017)
       for (const j of [-1, 1]) {
-        ventana(lateral, j * d * 0.478, y, 0.149, 0.161, (i + k + j * s) % 3 ? luz : vidrio, lacar)
-        if (forma !== 'galpon' || s < 0) ventana(frente, j * w * 0.616, y, 0.119, 0.154, s > 0 || j === 1 ? luz : vidrio, lacar)
+        const x = j * d * 0.485
+        ventana(lateral, x, y, 0.134, 0.163, (i + k + j * s) % 3 ? luz : vidrio, lacar)
+        if (anexo === 'postigos' || piedraEntera) {
+          for (const lado of [-1, 1])
+            lateral(colorPostigo, x + lado * 0.103 - 0.021, y - 0.103, x + lado * 0.103 + 0.021, y + 0.103, 0.018)
+        }
+        ventana(frente, j * w * 0.637, y, Math.min(0.113, w * 0.397), 0.153, s > 0 || j === 1 ? luz : vidrio, lacar)
       }
     }
   }
-  const puerta = forma === 'galpon' ? 0.384 : 0.145
-  b.caja(marco, 0, 0.229, d + 0.018, puerta + 0.029, 0.32, 0.038)
-  b.caja(viga, 0, 0.227, d + 0.04, puerta, 0.296, 0.014)
-  if (forma === 'galpon') {
-    for (const s of [-1, 1]) ventana(fachada(b, false, d + 0.049), s * 0.095, 0.284, 0.116, 0.071, luz, true)
-    b.caja(cipres, 0, 0.23, d + 0.057, 0.025, 0.305, 0.016)
-  } else {
-    b.caja(luz, 0, 0.299, d + 0.051, 0.081, 0.085, 0.015)
-    b.caja(0xf6b43b, 0.046, 0.197, d + 0.059, 0.024, 0.024, 0.016)
-  }
-  cubierta(b, w, d, h, rise, t, lacar, recorte)
-  if (anexo === 'galeria' || (lacar && forma === 'cabana')) balcon(b, w - 0.023, d, 0.096, true, t)
-  else b.caja(laja[0], 0, 0.044, d + 0.066, puerta + 0.08, 0.109, 0.121)
-  if (e.pisos >= 2) balcon(b, w - 0.031, d, h - 0.423, false, t)
-  if (techo === 'cruzado' || anexo.startsWith('ala') || forma === 'hosteria') lucarna(b, anexo === 'alaIzq' ? -1 : 1, w, h, rise, t)
-  if (torre) capilla(b, h, d, t)
+  b.caja(marco, 0, 0.229, d + 0.018, 0.169, 0.32, 0.038)
+  b.caja(viga, 0, 0.227, d + 0.04, 0.135, 0.296, 0.014)
+  b.caja(luz, 0, 0.299, d + 0.051, 0.081, 0.085, 0.015)
+  b.caja(0xf6b43b, 0.046, 0.197, d + 0.059, 0.024, 0.024, 0.016)
+  if (mono) costa(b, w, d, h, t, pared)
+  else cubierta(b, w, d, h, rise, t, lacar || tipo === 'chalet', tipo === 'chalet')
+  if (tipo === 'ele') alaCorta(b, h, pared, t)
+  if (tipo === 'galeria' || (tipo === 'cabana' && anexo === 'porche')) balcon(b, w - 0.035, d, 0.093, true, t)
   else {
-    const x = (anexo === 'alaIzq' ? 1 : -1) * 0.147,
-      z = -0.155
-    const salida = h + rise + 0.125
-    b.caja(laja[1], x, salida - 0.244, z, 0.126, 0.488, 0.134)
-    for (let i = 1; i <= 3; i++) b.caja(laja[5], x, salida - i * 0.081, z, 0.129, 0.013, 0.136)
-    b.caja(marco, x, salida - 0.008, z, 0.149, 0.039, 0.163)
-    b.bocas.push(b.punto(x, salida + 0.013, z))
+    b.caja(laja[0], 0, 0.044, d + 0.066, 0.225, 0.109, 0.121)
+    if (anexo === 'porche' || tipo === 'almacen')
+      alero(b, d, tipo === 'almacen' ? 0.282 : 0.139, tipo === 'almacen' ? colorPostigo : t, tipo === 'almacen')
   }
+  if ((tipo === 'chalet' || anexo === 'balcon') && e.pisos > 1) balcon(b, w - 0.026, d, h - 0.423, false, t)
+  if (anexo === 'lucarna') lucarna(b, 1, w, h, rise, t)
+  if (torre) capilla(b, h, d, t)
+  else fogon(b, -0.121, mono ? h + 0.384 : h + rise + 0.125)
   return b.terminar()
 }
 
@@ -411,11 +477,13 @@ function galeriaBlanca(b: Taller, w: number, z: number, pisos: number, t: number
 // Cuando se piden más pisos se levanta el basamento, sin deformar el ático.
 function alpina(e: Edificio) {
   const b = new Taller(e)
-  const { modelo, frente, cubierta: indice, pintura } = e.barrio!
-  const t = chapas[indice],
-    pared = muros.refugio[pintura]
-  const w = 0.35,
-    d = 0.344,
+  const casa = e.vivienda
+  const modelo = casa ? 2 : e.barrio!.modelo
+  const frente = casa ? (casa.anexo === 'lucarna' ? 1 : 0) : e.barrio!.frente
+  const t = casa ? paleta.lacar.techo[e.casa.paleta] : chapas[e.barrio!.cubierta],
+    pared = muros.refugio[casa ? casa.pintura % 4 : e.barrio!.pintura]
+  const w = casa ? 0.274 : 0.35,
+    d = casa ? 0.267 : 0.344,
     h = 0.249 + (e.pisos - 1) * 0.4,
     rise = [0.772, 0.933, 0.836][modelo]
   b.caja(laja[3], 0, 0.013, 0, 2 * w, 0.2, 2 * d)
@@ -548,6 +616,7 @@ export function edificar(e: Edificio, zona: Zona): BufferGeometry {
   const a = e.ala
   const estilo = e.barrio
   if (!a) {
+    if (e.vivienda?.tipo === 'alpina') return alpina(e)
     if (!estilo || estilo.tipo === 'pueblo') return individual(e, zona)
     return estilo.tipo === 'refugio' ? alpina(e) : local(e, estilo.tipo)
   }
@@ -556,7 +625,8 @@ export function edificar(e: Edificio, zona: Zona): BufferGeometry {
   const g = hosteria(a)
   const p = g.getAttribute('position'),
     rgb = g.getAttribute('color')
-  const tintas = estilo ? new Map(materiales[zona]) : materiales[zona]
+  const tintas = new Map(materiales[zona])
+  if (e.vivienda) tintas.set(murosBase[a.paleta], color(paleta[zona].muro[e.vivienda.pintura]))
   if (estilo) {
     tintas.set(chapasBase[a.techo], color(chapas[estilo.cubierta]))
     if (estilo.tipo !== 'pueblo') tintas.set(murosBase[a.paleta], color(muros[estilo.tipo][estilo.pintura]))
@@ -575,12 +645,40 @@ export function edificar(e: Edificio, zona: Zona): BufferGeometry {
   } else if (estilo?.tipo === 'refugio') {
     for (let y = 0.152; y < 0.055 + 0.445 * a.pisos; y += 0.069) frente(viga, -w, y, w, y + 0.01, 0.002)
     for (const j of [-1, 1]) b.caja(cipres, j * (w - 0.006), 0.271, -0.317, 0.039, 0.455, 0.038)
-  } else if (zona === 'bariloche' || estilo?.tipo === 'hosteria') {
+  } else if (zona === 'bariloche' || estilo?.tipo === 'hosteria' || e.vivienda?.tipo === 'piedra') {
     piedra(frente, -w, w, 0.142, 0.46, 4)
     piedra(fachada(b, true, w), -fin, 0.297, 0.142, 0.46, 4)
     piedra(fachada(b, true, -w), -0.297, fin, 0.142, 0.46, 4)
   } else {
     for (let i = -5; i <= 5; i++) frente(viga, (i * w) / 6 - 0.004, 0.142, (i * w) / 6 + 0.004, 0.055 + 0.445 * a.pisos, 0.002)
+  }
+  // Sólo cambia el extremo exterior de un frente unido. La cumbrera
+  // común y el paso sobre la calle quedan intactos.
+  if (e.vivienda) {
+    const { tipo, anexo, pintura } = e.vivienda
+    const t = estilo ? chapas[estilo.cubierta] : paleta[zona].techo[a.techo]
+    if (tipo === 'almacen' || anexo === 'porche')
+      alero(b, -0.306, 0.174, tipo === 'almacen' ? lonas[pintura % 4] : t, tipo === 'almacen')
+    if (tipo === 'ventanal') {
+      const h = 0.055 + 0.445 * a.pisos
+      b.cara(vidrio, [-w * 0.69, h + 0.014, -0.329], [w * 0.69, h + 0.014, -0.329], [0, h + 0.307, -0.329])
+      frente(marfil, -0.011, h + 0.014, 0.011, h + 0.307, 0.036)
+      frente(marfil, -w * 0.69, h + 0.014, w * 0.69, h + 0.034, 0.036)
+    }
+    if (tipo === 'piedra' || anexo === 'postigos') {
+      for (const j of [-1, 1])
+        frente([0x2c5d6b, 0xa7361b][pintura % 2], j * w * 0.599 - 0.089, 0.17, j * w * 0.599 + 0.089, 0.388, 0.004)
+    }
+    if (tipo === 'ventanal' || tipo === 'galeria' || anexo === 'balcon') {
+      const y = 0.055 + 0.445 * (a.pisos - 1) + 0.093
+      for (const side of [-1, 1]) {
+        const x = side * w * 0.59
+        b.caja(viga, x, y, -0.344, 0.153, 0.051, 0.07)
+        b.caja(0x467236, x, y + 0.038, -0.344, 0.151, 0.04, 0.069)
+        for (const j of [-1, 1]) b.caja(0xfb6649, x + 0.041 * j, y + 0.064, -0.348, 0.053, 0.038, 0.061)
+      }
+    }
+    if (anexo === 'lucarna' && a.modo === 'galeria') lucarna(b, 1, w, 0.055 + 0.445 * a.pisos, 0.361, t)
   }
   if (estilo?.tipo === 'hosteria') galeriaBlanca(b, w - 0.021, -0.299, a.pisos, chapas[estilo.cubierta], estilo.frente, true)
   // Una única malla por edificio conserva el sombreado y el picking de la obra.

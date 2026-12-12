@@ -1039,7 +1039,7 @@ test('el dado ofrece seis Cerros sin alterar el paso, el puntaje ni el desbloque
   const siluetas: number[][] = []
   let paso: ReturnType<typeof perfil> | undefined
   let resultado: ReturnType<typeof estado> | undefined
-  for (const n of [-1, 0.5, 6]) assert.ok(!p.place(centro, 'monte', n))
+  for (const n of [-1, 0.5, 24]) assert.ok(!p.place(centro, 'monte', n))
   for (let n = 0; n < 6; n++) {
     assert.ok(p.place(centro, 'monte', n))
     assert.equal(p.logros[0], 1)

@@ -1,13 +1,14 @@
 import { Color, type BufferGeometry } from 'three'
-import { axialToWorld, neighbor } from '../../src/shared/hex.ts'
+import { axialToWorld } from '../../src/shared/hex.ts'
 import { createRng, fbm, valueNoise } from '../../src/shared/random.ts'
 import { variante } from '../../src/shared/variante.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
+import { relieve } from './alturas.ts'
 import { APOTHEM, cornerOf, dirOf, R } from '../05-juego/terrain.ts'
 
 type Pico = readonly [x: number, z: number, alto: number, ancho: number, fondo: number]
 type Macizo = { nieve: number; picos: Pico[] }
-type Paso = { lado: number; nx: number; nz: number; alto: number; desvio: number; ancho: number; curva: number; hombro: number }
+type Paso = ReturnType<typeof formaPaso>
 
 // Son perfiles locales. La Semilla les da rumbo, asimetría y escala.
 // Todas las variantes conservan los mismos empalmes con las Celdas vecinas.
@@ -84,29 +85,21 @@ const basalto = new Color(0x534e65),
 const hielo = new Color(0xa4c8e3),
   nieve = new Color(0xfffbeb)
 
-// El portezuelo pertenece a la pareja, independientemente de qué ficha
-// llegó primero. El desvío tiene signos opuestos en ambos ejes locales.
-function pasosDe(p: Placed, board: Board) {
-  const pasos: Paso[] = []
-  for (let lado = 0; lado < 6; lado++) {
-    const vecino = board.get(neighbor(p.cell, lado))
-    if (vecino?.def.kind !== 'monte') continue
-    const a = Math.min(p.def.id, vecino.def.id),
-      b = Math.max(p.def.id, vecino.def.id)
-    const rng = createRng(Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca6b) ^ (lado % 3))
-    const [nx, nz] = dirOf(lado)
-    pasos.push({
-      lado,
-      nx,
-      nz,
-      alto: 1.32 + rng() ** 1.55 * 1.16,
-      desvio: (rng() - 0.5) * 0.24 * (lado < 3 ? 1 : -1),
-      ancho: 0.79 + 0.075 * rng(),
-      curva: (rng() - 0.5) * 0.47,
-      hombro: rng() * 0.87 - 0.43,
-    })
+// El borde usa la Semilla común. La elevación del hombro y del remate
+// interior se resuelve en cada cara y se anula al llegar a la junta.
+function formaPaso({ lado, semilla, cota, hombro }: ReturnType<typeof relieve>['pasos'][number]) {
+  const rng = createRng(semilla)
+  const [nx, nz] = dirOf(lado)
+  return {
+    lado,
+    nx,
+    nz,
+    alto: [1.31, 1.56, 1.98][cota] + rng() * [0.12, 0.25, 0.39][cota],
+    desvio: (rng() - 0.5) * 0.21 * (lado < 3 ? 1 : -1),
+    ancho: 0.79 + 0.075 * rng(),
+    curva: (rng() - 0.5) * 0.47,
+    hombro: [1.33, 1.79, 2.32][hombro] + (rng() - 0.5) * 0.28,
   }
-  return pasos
 }
 
 // El collado es casi horizontal en el cruce. Se va curvando y ensanchando
@@ -120,7 +113,7 @@ function cresta(p: Paso, x: number, z: number) {
   const eje = p.desvio * (1 - suave(t)) + s * s * p.curva
   const d = Math.abs(p.nx * z - p.nz * x - eje) / (p.ancho + 0.54 * t)
   if (d >= 1) return 0
-  const cota = p.alto + (1.89 - p.alto) * suave(t) + s * s * p.hombro
+  const cota = p.alto + (p.hombro - p.alto) * suave(t * 1.65)
   return cota * (1 - d) * (1 - 0.23 * d) * suave((avance + 0.18) / 0.48)
 }
 
@@ -137,18 +130,20 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
   const azar = createRng(semilla)
   const familia = (azar.int(0, macizos.length - 1) + variante(p.def)) % macizos.length
   const perfil = macizos[familia]
-  const escala = 0.956 + azar() * 0.095
+  const { nivel, nieve: manto, pasos: enlaces } = relieve(p, board)
+  const alturaMeta = [1.68, 2.54, 3.64][nivel - 1] + [0.24, 0.62, 0.77][nivel - 1] * azar()
+  const anchura = [1.16, 1.04, 0.98][nivel - 1]
   const rumbo = (azar() - 0.5) * Math.PI - (p.rot * Math.PI) / 3
   const cos = Math.cos(rumbo),
     sin = Math.sin(rumbo)
-  const pasos = pasosDe(p, board)
+  const pasos = enlaces.map(formaPaso)
   // Los tres Cerros que rodean un mismo valle comparten su altura.
   // El radio se mantiene por debajo de la distancia a cualquier otra arista.
   const valles = pasos
     .filter((p) => pasos.some((q) => q.lado === (p.lado + 1) % 6))
     .map(({ lado }) => {
       const [x, z] = cornerOf(lado)
-      return { x, z, cota: 0.14 + valueNoise(cx + x, cz + z, 921) * 1.52 }
+      return { x, z, cota: 0.14 + valueNoise(cx + x, cz + z, 921) * 1.15 }
     })
   const orilla: Orilla[] = []
   const puntos = new Float32Array(pos.count * 3)
@@ -157,6 +152,11 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
   // también recuperan la misma muestra a pesar del redondeo de Float32.
   const nLado = Math.round(Math.sqrt(g.index!.count / 18))
 
+  // La grilla puede no contener el ápice exacto de un perfil girado.
+  // Medir el máximo muestreado conserva la altura al cambiar de silueta.
+  const cimas = new Float32Array(pos.count)
+  const granos = new Float32Array(pos.count)
+  let maximo = 0
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i) - cx,
       z = pos.getZ(i) - cz
@@ -178,22 +178,34 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
       x = wx - cx
       z = wz - cz
     }
-    const fuerza = suave(margen / 0.53)
+    const fuerza = borde ? 0 : suave(margen / 0.53)
     puntos[3 * i] = wx
     puntos[3 * i + 1] = fuerza
     puntos[3 * i + 2] = wz
 
     const grano = fbm(wx * 3.8, wz * 3.8, 728) - 0.5
+    granos[i] = grano
     const u = cos * x + sin * z + grano * 0.14 * fuerza
     const v = cos * z - sin * x + (valueNoise(wx * 2.2, wz * 2.2, 581) - 0.5) * 0.13 * fuerza
     let altura = 0
     for (const [a, b, h, ancho, fondo] of perfil.picos) {
-      const dx = Math.abs((u - a) / ancho),
-        dz = Math.abs((v - b) / fondo)
+      const dx = Math.abs((u - a) / (ancho * anchura)),
+        dz = Math.abs((v - b) / (fondo * anchura))
       const d = Math.max(dx, dz) * 0.4 + Math.hypot(dx, dz) * 0.4 + (dx + dz) * 0.17
       altura = Math.max(altura, h * (1 - d))
     }
-    altura *= escala * fuerza
+    cimas[i] = altura * fuerza
+    maximo = Math.max(maximo, cimas[i])
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const wx = puntos[3 * i],
+      wz = puntos[3 * i + 2],
+      fuerza = puntos[3 * i + 1]
+    const x = wx - cx,
+      z = wz - cz
+    const borde = fuerza === 0
+    const proporcion = cimas[i] / maximo
+    let altura = alturaMeta * proporcion
     for (const paso of pasos) {
       const distancia = APOTHEM - x * paso.nx - z * paso.nz
       if (borde && distancia > 0.001) continue
@@ -204,12 +216,12 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
       const d2 = (v.x - x) ** 2 + (v.z - z) ** 2
       valle = Math.max(valle, v.cota * suave(1.33 - d2 * 0.55))
     }
-    altura += valle * unidad(1 - altura / 2.4)
+    altura += valle * unidad(1 - altura / 2.4) * (1 - proporcion)
     // El perfil original llega intacto al bosque y a la orilla del lago.
     // La escala de erosión es común a ambos lados del paso.
     const base = pos.getY(i) * (1 - 0.42 * fuerza)
-    const roca = (grano * 0.33 + (valueNoise(wx * 6, wz * 6, 663) - 0.5) * 0.14) * suave(altura)
-    const y = Math.max(base, altura + roca)
+    const roca = (granos[i] * 0.33 + (valueNoise(wx * 6, wz * 6, 663) - 0.5) * 0.14) * suave(altura)
+    const y = Math.max(base, altura + roca * (1 - proporcion ** 4))
     pos.setY(i, Math.min(4.5, y))
   }
 
@@ -235,9 +247,11 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     const m = 1 / Math.hypot(dx * pendiente, 1, dz * pendiente)
     normal.setXYZ(i, dx * pendiente * m, m, dz * pendiente * m)
   }
-  g.userData.cordillera = { familia, pasos: pasos.map((paso) => paso.lado), alturas }
+  g.userData.cordillera = { familia, nivel, manto, pasos: pasos.map((paso) => paso.lado), alturas }
 
   const c = new Color()
+  const linea = [3.3, perfil.nieve + 0.37, perfil.nieve - 0.17][manto]
+  const limite = [0.68, 0.15, 0][nivel - 1]
   for (let i = 0; i < pos.count; i++) {
     const x = puntos[i * 3],
       y = pos.getY(i),
@@ -247,13 +261,16 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     const pendiente = 1 - normal.getY(i)
     const banda = Math.sin(y * 11 + x * 1.63 + z * 2.45 + rugosidad * 5)
     const estria = valueNoise(x * 7 + y * 0.55, z * 7, 471) - 0.5
-    const umbral = 1.67 + (perfil.nieve - 1.67) * fuerza + 0.64 * pendiente + 1.04 * rugosidad + 0.53 * estria
+    const bosqueAlto = fuerza * limite
+    // La exposición norte (Z negativo) retiene menos nieve.
+    const umbral = 1.67 + (linea - 1.67) * fuerza + 0.64 * pendiente + 1.04 * rugosidad + 0.53 * estria - normal.getZ(i) * 0.24
     const nevada = suave((y - umbral + 0.12) / 0.32)
+    const roca = y - bosqueAlto * (1.3 - 0.81 * pendiente)
     c.copy(pasto)
       .lerp(bosque, unidad(0.15 - rugosidad * 0.84 + y * 0.97))
-      .lerp(basalto, suave((y + 0.24 * pendiente + 0.24 * rugosidad - 0.25) / 0.58))
-      .lerp(granito, suave((y - 0.18) / 0.69) * unidad(0.62 + rugosidad + 0.19 * banda - 0.39 * pendiente))
-      .lerp(laja, suave(y - 0.44) * 0.27)
+      .lerp(basalto, suave((roca + 0.24 * pendiente + 0.24 * rugosidad - 0.25) / 0.58))
+      .lerp(granito, suave((roca - 0.18) / 0.69) * unidad(0.62 + rugosidad + 0.19 * banda - 0.39 * pendiente))
+      .lerp(laja, suave(roca - 0.44) * 0.27)
       .multiplyScalar(0.98 + 0.16 * rugosidad + 0.16 * estria + 0.09 * banda)
       .lerp(hielo, nevada)
       .lerp(nieve, nevada * unidad(1.16 - 0.81 * pendiente + 0.36 * estria))

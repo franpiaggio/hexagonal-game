@@ -1,7 +1,7 @@
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
-import { id, Partida, TURNOS, cantidadDisenos, tipoDe, type Pieza, type Zona } from './partida.ts'
+import { id, Partida, TURNOS, cantidadDisenos, SILUETAS, otroDiseno, otraAltura, tipoDe, type Pieza, type Zona } from './partida.ts'
 import {
   labels,
   paisajes,
@@ -18,7 +18,10 @@ import {
   siguiente,
   type Premio,
 } from './encargos.ts'
-import type { Edificio } from '../08-bahia/manzana.ts'
+import type { Edificio } from './barrios.ts'
+import { variante } from '../../src/shared/variante.ts'
+import { nivelCerro } from './alturas.ts'
+import { union } from './entorno.ts'
 import { crearObjetivos } from './objetivos.ts'
 import { Escena } from './escena.ts'
 import { tarjeta, enlazarMiniatura } from './miniaturas.ts'
@@ -83,7 +86,9 @@ let invierno = sellos === 7 && read('estacion') === 'invierno'
 let zona: Zona = read('follaje') === 'lacar' ? 'lacar' : 'bariloche'
 let light: Luz = 'tarde'
 let pieza: Pieza = partida.mano[0] ?? 'pueblo'
-type Obra = { cell: Axial; kind: Pieza; design: number; premio: Premio }
+// premio nulo identifica una edición de una ficha que ya está en el Mapa.
+type Obra = { cell: Axial; kind: Pieza; design: number; premio: Premio | null }
+const propuestas = new Map<Pieza, number>()
 type Altura = { cell: Axial; sector: number; pisos: number; inicial: number; esquina: string }
 let plan: Obra | Altura | null = null
 let oculto = false
@@ -284,7 +289,8 @@ function mostrarMano() {
 // posición y confirmar() consume el turno. Las dos usan la misma Celda.
 const tablero = $<HTMLCanvasElement>('game')
 let puntero: { x: number; y: number; arrastre?: HTMLImageElement } | undefined
-let apuntada: { clave: string; desde: number; cell: Axial; tipo: Pieza; ocupada: boolean; visible: boolean } | undefined
+let apuntada:
+  { clave: string; desde: number; cell: Axial; tipo: Pieza; casa?: Edificio; ocupada: boolean; visible: boolean } | undefined
 let revisarPuntero = false
 function salir() {
   puntero = apuntada = undefined
@@ -310,25 +316,25 @@ function apuntar(t: number) {
       salir()
       return
     }
-    const clave = id(cell) + '/' + (tipo ?? pieza)
-    tablero.dataset.cursor = disponible ? 'colocar' : hit?.casa ? 'editar' : 'mirar'
+    const clave = id(cell) + '/' + (tipo ?? pieza) + '/' + (hit?.casa?.sector ?? '')
+    tablero.dataset.cursor = disponible ? 'colocar' : tipo && cantidadDisenos(tipo) > 1 ? 'editar' : 'mirar'
     if (apuntada?.clave === clave) {
       if (apuntada.visible) return
     } else {
       escena.quitarFoco()
       if (ocupada) delete tablero.dataset.vista
       if (arrastre) arrastre.hidden = false
-      apuntada = { clave, cell, tipo: tipo ?? pieza, ocupada, desde: t, visible: false }
+      apuntada = { clave, cell, tipo: tipo ?? pieza, casa: hit?.casa, ocupada, desde: t, visible: false }
     }
   }
   if (!apuntada || t - apuntada.desde < (apuntada.ocupada ? 135 : arrastre ? 20 : 48)) return
   const { cell, tipo, ocupada } = apuntada
-  if (ocupada) escena.mirar(cell, tipo)
+  if (ocupada) escena.mirar(cell, tipo, undefined, undefined, apuntada.casa)
   else {
     const premio = partida.calcular(cell, tipo)
     if (!premio) return salir()
     tablero.dataset.vista = 'true'
-    escena.mirar(cell, tipo, partida.preview(cell, tipo), premio)
+    escena.mirar(cell, tipo, partida.preview(cell, tipo, propuestas.get(tipo)), premio)
     if (arrastre) arrastre.hidden = true
   }
   apuntada.visible = true
@@ -345,13 +351,53 @@ window.addEventListener('keydown', (e) => {
   if (!/^[123]$/.test(e.key)) salir()
 })
 document.addEventListener('visibilitychange', salir)
+function verPropuesta({ cell, kind, design, premio }: Obra) {
+  const mapa = premio ? partida.preview(cell, kind, design) : partida.previewDesign(cell, design)
+  const ficha = mapa.get(cell)!
+  escena.sync(mapa, zona, [], cell)
+  const monte = kind === 'monte'
+  const total = monte ? SILUETAS : cantidadDisenos(kind)
+  $('perfil').textContent = escena.nombre(cell)
+  const dado = btn('reroll')
+  dado.hidden = total === 1
+  dado.title = 'Otro diseño de ' + labels[kind] + ' · ' + ((design % total) + 1) + ' de ' + total
+  dado.setAttribute('aria-label', dado.title + ' · ' + $('perfil').textContent)
+  const boton = btn('cota')
+  boton.hidden = !monte
+  if (monte) {
+    const modo = Math.floor(design / SILUETAS)
+    const nivel = nivelCerro(ficha, mapa)
+    const nombres = ['Auto', 'Baja', 'Media', 'Alta']
+    $('alturaCerro').textContent = nombres[modo]
+    boton.title = 'Cambiar altura · ' + (modo ? nombres[modo] : 'Automática (' + nombres[nivel].toLowerCase() + ')')
+    boton.setAttribute('aria-label', boton.title)
+    boton.dataset.nivel = String(nivel)
+  }
+  if (!premio) {
+    btn('accept').disabled = mapa === partida.board
+    $('delta').innerHTML = '<b>Diseño</b><small>Sin costo</small>'
+    return
+  }
+  const nombres = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
+  const detalle = premio.extra
+    ? '+' + premio.extra + ' turnos'
+    : premio.esquinas.length > 1
+      ? premio.esquinas.length + ' tríos'
+      : nombres ||
+        union(ficha, mapa) ||
+        (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
+  $('delta').innerHTML = '<b>+' + premio.puntos + ' pts</b><small>' + detalle + '</small>'
+  if (partida.moves) guias()
+}
+
 function sync() {
   escena.invierno = invierno
   mostrarMano()
   marcador()
   const altura = plan && 'sector' in plan ? plan : null
   nav.hidden = !!plan
-  $('pieces').hidden = partida.fin || !!altura
+  const edicion = plan && 'kind' in plan && !plan.premio
+  $('pieces').hidden = partida.fin || !!altura || !!edicion
   $('result').hidden = !partida.fin
   $('preview').hidden = !plan
   $('preview').classList.toggle('altura', !!altura)
@@ -363,27 +409,14 @@ function sync() {
   btn('redo').disabled = !partida.canRedo
   if (altura) {
     const { cell, sector, pisos, inicial } = altura
-    $('reroll').hidden = true
+    $('reroll').hidden = $('cota').hidden = true
     $('count').textContent = String(pisos)
     btn('lower').disabled = pisos <= 1
     btn('higher').disabled = pisos >= 4
     btn('accept').disabled = pisos === inicial
     escena.sync(partida.previewFloor(cell, sector, pisos), zona, [], cell, sector)
   } else if (plan && 'kind' in plan) {
-    const { cell, kind, design, premio } = plan
-    $('reroll').hidden = cantidadDisenos(kind) === 1
-    const nombre = kind === 'monte' ? 'Cambiar silueta del Cerro · ' + (design + 1) + ' de ' + cantidadDisenos(kind) : 'Otro diseño'
-    btn('reroll').title = nombre
-    btn('reroll').setAttribute('aria-label', nombre)
-    const nombres = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
-    const detalle = premio.extra
-      ? '+' + premio.extra + ' turnos'
-      : premio.esquinas.length > 1
-        ? premio.esquinas.length + ' tríos'
-        : nombres || (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
-    $('delta').innerHTML = '<b>+' + premio.puntos + ' pts</b><small>' + detalle + '</small>'
-    escena.sync(partida.preview(cell, kind, design), zona, [], cell)
-    if (partida.moves) guias()
+    verPropuesta(plan)
   } else {
     escena.sync(partida.board, zona)
     if (!oculto && !partida.fin) guias()
@@ -391,6 +424,7 @@ function sync() {
   salir()
 }
 function cancel() {
+  propuestas.clear()
   plan = null
   notify('')
   sync()
@@ -401,9 +435,10 @@ function seleccionar(kind: Pieza) {
   pieza = kind
   sonido.play('tap')
   notify('')
+  if (plan && 'kind' in plan && !plan.premio) cancel()
   if (plan && 'kind' in plan) {
     const premio = partida.calcular(plan.cell, kind)
-    plan = premio ? { cell: plan.cell, kind, design: 0, premio } : null
+    plan = premio ? { cell: plan.cell, kind, design: propuestas.get(kind) ?? 0, premio } : null
     sync()
   } else if (!plan) {
     mostrarMano()
@@ -429,7 +464,7 @@ function probar(cell: Axial) {
     return
   }
   notify('')
-  plan = { cell, kind: pieza, design: 0, premio }
+  plan = { cell, kind: pieza, design: propuestas.get(pieza) ?? 0, premio }
   sonido.play('tap')
   sync()
 }
@@ -458,6 +493,14 @@ function confirmar() {
     return
   }
   const { cell, kind, design, premio } = plan
+  if (!premio) {
+    if (partida.setDesign(cell, design)) {
+      sonido.play('place')
+      save()
+    }
+    cancel()
+    return
+  }
   const prev = estrellas(partida.puntos, partida.clasico)
   const antes = sellos
   if (!partida.place(cell, kind, design)) return cancel()
@@ -604,7 +647,7 @@ for (const [k, shape] of Object.entries({
   higher: icon('plus'),
   cancel: icon('close'),
   accept: icon('check'),
-  reroll: icon('dice'),
+  reroll: icon('dice') + '<span id="perfil"></span>',
   close: icon('close'),
   volver: icon('close'),
   inspect: shapes.inspect,
@@ -637,13 +680,15 @@ btn('redo').onclick = () => {
 btn('lower').onclick = () => subir(-1)
 btn('higher').onclick = () => subir(1)
 btn('inspect').onclick = () => escena.zoomCasa()
-btn('reroll').onclick = () => {
-  if (plan && 'kind' in plan) {
-    plan.design = (plan.design + 1) % cantidadDisenos(plan.kind)
-    sonido.play('rotate')
-    sync()
-  }
+function cambiarDiseno(altura: boolean, paso = 1) {
+  if (!plan || !('kind' in plan) || cantidadDisenos(plan.kind) < 2 || (altura && plan.kind !== 'monte')) return
+  plan.design = altura ? otraAltura(plan.design) : otroDiseno(plan.kind, plan.design, paso)
+  if (plan.premio) propuestas.set(plan.kind, plan.design)
+  sonido.play('rotate')
+  sync()
 }
+btn('reroll').onclick = (e) => cambiarDiseno(false, e.shiftKey ? -1 : 1)
+btn('cota').onclick = () => cambiarDiseno(true)
 btn('cancel').onclick = cancel
 btn('accept').onclick = confirmar
 function hide(value: boolean) {
@@ -739,6 +784,7 @@ camera.bind($('game'), (point) => {
     else cancel()
     return
   }
+  if (plan && !plan.premio && id(hit.cell) !== id(plan.cell)) return cancel()
   if (plan && id(hit.cell) === id(plan.cell)) {
     confirmar()
     return
@@ -746,7 +792,15 @@ camera.bind($('game'), (point) => {
   if (partida.board.get(hit.cell)) {
     if (plan) cancel()
     else if (hit.casa) piso(hit.casa)
-    else notify('El mapa crece desde los bordes')
+    else {
+      const p = partida.board.get(hit.cell)!
+      const kind = tipoDe(p.def)!
+      if (cantidadDisenos(kind) === 1) return notify(labels[kind])
+      plan = { cell: hit.cell, kind, design: variante(p.def), premio: null }
+      notify('')
+      sonido.play('tap')
+      sync()
+    }
     return
   }
   probar(hit.cell)
@@ -775,6 +829,10 @@ addEventListener('keydown', (e) => {
     else undo()
   }
   if (!e.metaKey && !e.ctrlKey) {
+    if (plan && 'kind' in plan && !e.altKey && !e.repeat && !trios.abierto) {
+      if (e.key.toLowerCase() === 'r') cambiarDiseno(false, e.shiftKey ? -1 : 1)
+      if (e.key.toLowerCase() === 'h') cambiarDiseno(true)
+    }
     const k = partida.mano[Number(e.key) - 1]
     if (k) {
       const mouse = puntero

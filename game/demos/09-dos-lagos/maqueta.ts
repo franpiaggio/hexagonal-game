@@ -3,7 +3,8 @@ import type { Axial } from '../../src/shared/hex.ts'
 import { variante } from '../../src/shared/variante.ts'
 import type { Board } from '../05-juego/rules.ts'
 import { Landscape, type Art } from '../06-valle/paisaje.ts'
-import { patio, plaza } from '../08-bahia/plaza.ts'
+import { patio } from '../08-bahia/plaza.ts'
+import { accesos, calle } from './calles.ts'
 import { terreno } from '../08-bahia/terreno.ts'
 import { resolver, type Edificio } from './barrios.ts'
 import { arboleda, jardinAndino } from './arboleda.ts'
@@ -15,7 +16,7 @@ import { civico } from './civico.ts'
 import { lanin } from './lanin.ts'
 import { modeloCasa } from './obras.ts'
 import { construirParaje, resolverParajes, type Plano } from './parajes.ts'
-import { amarres, celda, esBarrio, esSitio, id, tipoDe, type Pieza, type Zona } from './partida.ts'
+import { amarres, celda, esBarrio, esSitio, id, tipoDe, vecinas, type Pieza, type Zona } from './partida.ts'
 
 export function sinLagos(board: Board) {
   // La superficie de cada lago tiene su propia malla. Filtrar el agua
@@ -36,6 +37,15 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
   return {
     ...art,
     key: zona,
+    // sinLagos conserva la geometría de tierra. La vegetación, las calles
+    // y el relieve sí dependen de la costa y de los solares habitados.
+    keyAt(p) {
+      const entorno = vecinas(p.cell).map((v) => {
+        const d = board.get(v)?.def
+        return d?.kind === 'lago' ? 'L' + variante(d) : (tipoDe(d) ?? '-')
+      })
+      return [tipoDe(p.def), lotes.get(id(p.cell))?.join('.'), ...entorno].join('|')
+    },
     ground(g, f) {
       const pieza = board.get(celda(f.cx, f.cz))
       if (pieza?.def.kind === 'monte') return cordillera(g, pieza, board)
@@ -56,13 +66,14 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
       }
     },
     town(p, f, vecinas, nivel) {
+      if (p.def.kind === 'linde' || p.def.kind === 'soto') return accesos(p, board)
       if (p.def.center !== 'pueblo') return art.town(p, f, vecinas, nivel)
-      return plaza(p, f, vecinas, lotes.get(id(p.cell)) ?? [], jardinAndino(p, f, zona))
+      return calle(p, f, vecinas, lotes.get(id(p.cell)) ?? [], jardinAndino(p, f, zona), board)
     },
     flora(p, f, vecinas, g, town) {
       if (esSitio(tipoDe(p.def)) || p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
       if (p.def.kind === 'soto') return patio(f, vecinas, jardinAndino(p, f, zona))
-      if (p.def.kind === 'monte' || p.def.kind === 'bosque') return arboleda(p, f, vecinas, g, zona)
+      if (p.def.kind === 'monte' || p.def.kind === 'bosque') return arboleda(p, f, vecinas, g, zona, board)
       return art.flora(p, f, vecinas, g, town)
     },
   }
@@ -95,10 +106,10 @@ export function detalle(board: Board, cell: Axial, tipo: Pieza, zona: Zona, n: n
 
 // Resolver la Celda con sus vecinos y la misma Semilla que la colocación.
 // Esta malla cuelga de la escena sin entrar en el Mapa ni en sus rayos.
-export function maqueta(board: Board, cell: Axial, zona: Zona, material: Material) {
+export function maqueta(board: Board, cell: Axial, zona: Zona, material: Material, edificios?: Edificio[]) {
   const p = board.get(cell)!
   const tipo = tipoDe(p.def)!
-  const casas = esBarrio(tipo) ? resolver(board) : []
+  const casas = esBarrio(tipo) ? (edificios ?? resolver(board)) : []
   const centro = world(cell)
   const grupo = new Group()
   grupo.position.copy(centro)

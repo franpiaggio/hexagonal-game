@@ -1,12 +1,14 @@
-// La estructura de la 08 resuelve los pisos, pasos y medianeras. Sobre ella
-// se resuelven dos grafos locales: la cubierta de cada esquina y los frentes
-// de cada plaza. Extender un barrio nunca vuelve a sortear un barrio lejano.
+// Sobre los pisos, pasos y medianeras de la 08 se resuelven los tipos de
+// vivienda, la cubierta de cada esquina y los frentes de cada plaza.
+// Extender un barrio deja intacto el diseño de los barrios lejanos.
 import { key, neighbor } from '../../src/shared/hex.ts'
 import { variante } from '../../src/shared/variante.ts'
 import { Wave } from '../../src/shared/wfc.ts'
 import type { Board, TileDef } from '../05-juego/rules.ts'
 import { alturas } from '../08-bahia/isla.ts'
 import { resolver as manzanas, type Edificio as Base } from '../08-bahia/manzana.ts'
+import { lotesActivos, proyectarViviendas, type Vivienda } from './viviendas.ts'
+export { nombreVivienda, nombreBarrio } from './viviendas.ts'
 
 export type Barrio = 'refugio' | 'mercado' | 'hosteria'
 type Proyecto = {
@@ -16,7 +18,7 @@ type Proyecto = {
   frente: number
   pintura: number
 }
-export type Edificio = Base & { barrio?: Proyecto }
+export type Edificio = Base & { barrio?: Proyecto; vivienda?: Vivienda }
 type Ficha = TileDef & { tipo?: string }
 const familias: Barrio[] = ['refugio', 'mercado', 'hosteria']
 const afinidad = {
@@ -43,6 +45,7 @@ function agrupar<T>(lista: T[], clave: (item: T) => string) {
 // En una esquina mixta la propagación descarta los tonos que no continúan
 // del otro lado. Los aleros y las galerías conservan la pendiente de la 08.
 function cubiertas(board: Board, solares: Edificio[]) {
+  solares.sort((a, b) => a.cell.q - b.cell.q || a.cell.r - b.cell.r)
   const ola = new Wave()
   let seed = 617
   const tipos = solares.map((e) => especialidad(board.get(e.cell)!.def))
@@ -117,7 +120,16 @@ function frentes(board: Board, solares: Edificio[]) {
 }
 
 export function resolver(board: Board): Edificio[] {
-  const solares: Edificio[] = manzanas(board)
+  const solares: Edificio[] = []
+  for (const plaza of agrupar(manzanas(board), (e) => key(e.cell.q, e.cell.r))) {
+    const def = board.get(plaza[0].cell)!.def
+    if (especialidad(def)) solares.push(...plaza)
+    else {
+      const activos = lotesActivos(board, plaza)
+      proyectarViviendas(board, activos, semilla(def))
+      solares.push(...activos)
+    }
+  }
   for (const vertice of agrupar(solares, (e) => e.esquina)) cubiertas(board, vertice)
   for (const plaza of agrupar(solares, (e) => key(e.cell.q, e.cell.r))) frentes(board, plaza)
   for (const e of solares)

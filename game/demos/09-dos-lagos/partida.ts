@@ -1,6 +1,6 @@
 import { hexDistance, key, neighbor, type Axial } from '../../src/shared/hex.ts'
 import { createRng } from '../../src/shared/random.ts'
-import { elegir } from '../../src/shared/variante.ts'
+import { variante } from '../../src/shared/variante.ts'
 import { Board, tileOf, type TileDef } from '../05-juego/rules.ts'
 import { paisajes, puntuar, type Premio } from './encargos.ts'
 import { alturas } from '../08-bahia/isla.ts'
@@ -35,7 +35,8 @@ export function celda(x: number, z: number): Axial {
 
 type Ficha = TileDef & { tipo?: Pieza; alturas?: readonly number[]; variante?: number }
 type Accion =
-  [q: number, r: number, kind: Pieza, variante: number] | [q: number, r: number, kind: 'pisos', sector: number, pisos: number]
+  | [q: number, r: number, kind: Pieza | 'diseno', variante: number]
+  | [q: number, r: number, kind: 'pisos', sector: number, pisos: number]
 type Estado = {
   board: Board
   mano: Pieza[]
@@ -57,18 +58,29 @@ type Paso = { accion: Accion; estado: Estado }
 export const esBarrio = (t: Pieza) => t === 'pueblo' || t === 'mercado' || t === 'refugio' || t === 'hosteria'
 export const esSitio = (t?: Pieza): t is 'termas' | 'chacra' | 'faro' => t === 'termas' || t === 'chacra' || t === 'faro'
 export const tipoDe = (def?: Ficha): Pieza | undefined => def?.tipo ?? (def?.kind as Pieza | undefined)
+export const SILUETAS = 6
+export const ALTURAS = 4
+const catalogo: Partial<Record<Pieza, number>> = { monte: SILUETAS * ALTURAS, bosque: 6, lago: 4, soto: 3 }
 export function cantidadDisenos(kind: Pieza) {
-  return kind === 'monte' ? 6 : kind === 'soto' ? 3 : esBarrio(kind) ? 256 : 1
+  return catalogo[kind] ?? (esBarrio(kind) ? 256 : 1)
+}
+
+// Los primeros seis índices se conservan para los mapas guardados con
+// altura automática. Cambiar el perfil nunca deshace la altura elegida.
+export function otroDiseno(kind: Pieza, design: number, paso = 1) {
+  const total = kind === 'monte' ? SILUETAS : cantidadDisenos(kind)
+  return design - (design % total) + ((design + total + paso) % total)
+}
+export function otraAltura(design: number) {
+  return (design + SILUETAS) % (SILUETAS * ALTURAS)
 }
 export function ficha(kind: Pieza, n: number, design = 0) {
   const terreno = esBarrio(kind) ? 'pueblo' : esSitio(kind) ? 'pradera' : (kind as TileDef['kind'])
   const def: Ficha = tileOf(terreno, n)
   if (terreno !== kind) def.tipo = kind
   if (esBarrio(kind) || kind === 'soto' || kind === 'linde') def.edges.fill('pradera')
-  if (kind === 'soto' || kind === 'monte') {
-    if (!Number.isInteger(design) || design < 0 || design >= cantidadDisenos(kind)) return null
-    if (design || kind === 'soto') def.variante = design
-  } else if (!elegir(def, design)) return null
+  if (!Number.isInteger(design) || design < 0 || design >= cantidadDisenos(kind)) return null
+  if (design || kind === 'soto') def.variante = design
   return def
 }
 
@@ -288,6 +300,16 @@ export class Partida {
     if (this.fin || !editable(cell) || !Number.isInteger(n)) return null
     const old = this.board.get(cell)
     const b = this.board.clone()
+    if (kind === 'diseno') {
+      if (!old || a.length !== 4 || variante(old.def) === n) return null
+      const tipo = tipoDe(old.def)!
+      if (n < 0 || n >= cantidadDisenos(tipo)) return null
+      // Cambia la apariencia de una Celda, nunca su tipo, sus pisos
+      // editados, los objetivos, el puntaje ni la mano siguiente.
+      const def: Ficha = { ...old.def, variante: n }
+      b.cells.set(id(cell), { ...old, def })
+      return { ...this.actual, board: b }
+    }
     if (kind === 'pisos') {
       if (a.length !== 5 || !Number.isInteger(pisos) || pisos < 1 || pisos > 4 || n < 0 || n > 5 || old?.def.center !== 'pueblo')
         return null
@@ -329,6 +351,12 @@ export class Partida {
   }
   place(cell: Axial, kind: Pieza, design = 0) {
     return this.commit([cell.q, cell.r, kind, design])
+  }
+  previewDesign(cell: Axial, design: number) {
+    return this.construir([cell.q, cell.r, 'diseno', design])?.board ?? this.board
+  }
+  setDesign(cell: Axial, design: number) {
+    return this.commit([cell.q, cell.r, 'diseno', design])
   }
   previewFloor(cell: Axial, sector: number, pisos: number) {
     return this.construir([cell.q, cell.r, 'pisos', sector, pisos])?.board ?? this.board
