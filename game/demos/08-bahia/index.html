@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#224d52" />
+    <title>Bahía Austral</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="mar" aria-hidden="true"></canvas>
+    <canvas id="game" aria-label="Isla 3D. Arrastrá para girar, usá dos dedos para mover y acercar."></canvas>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <main>
+      <header>
+        <button class="round" id="menu" aria-label="Menú"></button>
+        <h1>Bahía Austral</h1>
+        <button class="round" id="light" aria-label="Cambiar luz"></button>
+      </header>
+      <section id="dock">
+        <output aria-live="polite" id="toast" hidden></output>
+        <nav aria-label="Cámara">
+          <button class="circle" id="undo" aria-label="Deshacer"></button>
+          <div id="views">
+            <button id="port" aria-label="Ver el faro"></button>
+            <button id="home" aria-label="Ver la bahía"></button>
+            <button id="map" aria-label="Ver el mapa"></button>
+          </div>
+          <button class="circle" id="hide" aria-label="Ocultar controles"></button>
+        </nav>
+        <section id="pieces" aria-label="Construcción"></section>
+        <section id="preview" hidden>
+          <button id="cancel" aria-label="Cancelar"></button>
+          <button id="remove" aria-label="Quitar ficha"></button>
+          <button id="inspect" aria-label="Ver de cerca"></button>
+          <button id="reroll" aria-label="Otro diseño"></button>
+          <button id="accept" aria-label="Confirmar"></button>
+        </section>
+      </section>
+    </main>
+    <button id="show" class="circle" hidden aria-label="Mostrar controles"></button>
+    <dialog id="settings">
+      <div class="heading">
+        <h2>Bahía Austral</h2>
+        <button class="circle" id="close" aria-label="Volver a la bahía"></button>
+      </div>
+      <div id="guide">
+        <p><b>Arrastrá</b> para girar. Con dos dedos movés la vista y ajustás el zoom.</p>
+        <p><b>Elegí una ficha</b> y tocá la costa o el terreno. Sumá un pueblo sobre otro para ampliarlo.</p>
+        <p>Tocá el dado para probar otras casas. Cuando te guste, confirmá con el tilde.</p>
+        <div class="options"><button id="sound"></button><button id="redo"></button></div>
+        <button id="restart">Nueva isla</button>
+        <small id="saved"></small>
+      </div>
+      <div id="question" hidden>
+        <p>¿Empezar otra isla? Se va a borrar la actual.</p>
+        <div class="options"><button id="back">Volver</button><button id="reset">Nueva isla</button></div>
+      </div>
+    </dialog>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

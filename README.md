@@ -2,6 +2,7 @@
 
 Armá un paisaje patagónico con fichas hexagonales. Podés jugar desde el celular o la compu. [Levantá el servidor de desarrollo](#el-juego-game) y elegí una partida en el índice.
 
+- **[08 · Bahía Austral](game/demos/08-bahia/README.md)** · `/demos/08-bahia/`. Construí una isla a tu ritmo. Ampliá las aldeas, bajá al puerto o pasá a la vista cenital. Arrastrá con un dedo para girar alrededor de la isla y con dos para desplazar la cámara. Separalos o juntalos para cambiar el zoom.
 - **[07 · Patagonia en miniatura](game/demos/07-patagonia/README.md)** · `/demos/07-patagonia/`. Elegí uno de tres Mapas y conseguí las tres estrellas. Cada turno recibís tres fichas nuevas.
 - **[06 · Valle Austral](game/demos/06-valle/README.md)** · `/demos/06-valle/`. Extendé el bosque, llevá el río hasta un lago y uní pueblos. Conservás las fichas que todavía entran en el valle.
 
@@ -32,6 +33,7 @@ pnpm install --frozen-lockfile
 pnpm dev             # http://localhost:5173/ abre el índice de demos
 pnpm build           # tsc + vite build en game/dist
 pnpm test:wfc        # construcciones, lotes, propagación y retroceso
+pnpm test:bahia      # expansión de la isla, aldeas, deshacer y rehacer en la 08
 pnpm test:patagonia  # reparto, objetivos, deshacer y guardado de la 07
 pnpm test:valle      # partida, encargos, gestos y guardado de la 06
 pnpm test:juego      # reglas compartidas con la 05
@@ -42,6 +44,7 @@ Por ahora el juego es una serie de **demos independientes**. Cada una es una pá
 
 | Demo | Para qué sirve hoy |
 | --- | --- |
+| [08 · Bahía Austral](game/demos/08-bahia/README.md) | Construcción libre de hasta 60 fichas. Wave Function Collapse (WFC) combina formas, pisos, techos y anexos de las casas. La cámara orbital en perspectiva recorre una panorámica de 360° de día, tarde o noche. |
 | [07 · Patagonia en miniatura](game/demos/07-patagonia/README.md) | Maqueta 3D con los tres Mapas y las reglas de la 05. Cámara táctil, vista previa, deshacer, guardado por Mapa y modo automático independiente. |
 | [06 · Valle Austral](game/demos/06-valle/README.md) | Nueve etapas de encargos y guardado local. El fondo ilustrado se adapta a tres proporciones de pantalla, con destellos en el lago y hojas que caen. |
 | [05 · Juego de fichas](game/demos/05-juego/README.md) | Tres mapas con objetivos, pueblos que crecen, ríos y caminos. En cada turno elegís una ficha de tres y descartás las otras dos. Incluye un modo automático. |
@@ -59,7 +62,7 @@ game/
 ├── demos/NN-nombre/      Una demo por carpeta, con su README
 ├── src/shared/           Código común: hex.ts (coordenadas), random.ts (semillas), base.css
 ├── public/assets/        GLB optimizados (fichas/, patagonia/, atlas/) generados por scripts
-├── scripts/              Exportación de assets y pruebas de las demos 02, 05, 06 y 07
+├── scripts/              Exportación de assets y pruebas de WFC y de las demos 02, 05, 06, 07 y 08
 └── vite.config.ts        Multipágina automática, base relativa
 ```
 
