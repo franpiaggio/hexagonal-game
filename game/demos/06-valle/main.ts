@@ -6,10 +6,11 @@ import fraunces from '@fontsource/fraunces/LICENSE?raw'
 import nunito from '@fontsource/nunito/LICENSE?raw'
 import { mod6, neighbor, type Axial } from '../../src/shared/hex.ts'
 import { type Kind } from '../05-juego/rules.ts'
-import { Partida, MAX_TURNS, START_TILES, type Goal } from './partida.ts'
+import { Partida, type Goal } from './partida.ts'
 import { fondo } from './fondo.ts'
 import { icon, type Icon } from './iconos.ts'
 import { Vista, idOf } from './vista.ts'
+import { Gestos, type Point } from './gestos.ts'
 import { Sonido } from './sonido.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -70,6 +71,10 @@ let view: Vista
 let cursor: Axial | null = null
 let rot = 0
 let flash = 0
+const fingers = new Gestos()
+let slots: number[] = []
+const isLandscapePhone = () => innerHeight <= 600 && innerWidth > innerHeight
+
 const fmt = (n: number) => n.toLocaleString('es-AR')
 const save = () => {
   store(storageKey, game.save())
@@ -82,17 +87,32 @@ function notify(msg: string) {
   text.hidden = false
   flash = window.setTimeout(() => {
     text.hidden = true
-  }, 2050)
+  }, 1550)
 }
 
-function bounds(): [number, number] {
-  const portrait = innerWidth <= 720 && innerHeight >= innerWidth
-  const short = innerHeight <= 600 && innerWidth >= innerHeight
-  const top = portrait ? $('goals').getBoundingClientRect().bottom + 4 : short ? 3 : $('menu').getBoundingClientRect().bottom + 7
-  const bottom = short ? 52 : innerHeight - $('dock').getBoundingClientRect().top + (portrait ? 47 : 3)
-  return [top, bottom]
+let limits: [number, number] = [0, 0]
+function layout() {
+  const landscape = isLandscapePhone()
+  const top = landscape ? 9 : $('menu').getBoundingClientRect().bottom + 10
+  const bottom = landscape ? 10 : innerHeight - $('dock').getBoundingClientRect().top + 10
+  limits = [top, bottom]
 }
-
+let readyToPlace = false
+let centreHint = false
+function updateView() {
+  if (!view) return
+  const inFrame = view.onScreen(...limits, cursor)
+  const guide = !inFrame
+  if (centreHint !== guide) {
+    centreHint = guide
+    $('center').classList.toggle('guide', centreHint)
+  }
+  if (cursor) {
+    const blocked = !readyToPlace || !inFrame || view.rotating
+    if (button('place').disabled !== blocked) button('place').disabled = blocked
+  }
+  bubble()
+}
 function bubble() {
   if (!cursor) return
   const p = view.point(cursor)
@@ -100,34 +120,49 @@ function bubble() {
   const w = el.offsetWidth
   const x = Math.min(innerWidth - w - 6, Math.max(6, p.x - w / 2))
   const above = p.y - Math.max(41, view.radius * 1.32) - el.offsetHeight
-  const y = above < (innerHeight <= 600 && innerWidth > innerHeight ? 2 : innerWidth <= 720 ? 120 : 74) ? p.y + view.radius * 1.12 : above
+  const y = above < limits[0] ? p.y + view.radius * 1.12 : above
   el.style.transform = 'translate(' + x + 'px,' + Math.max(5, y) + 'px)'
-  el.style.visibility = p.x < 0 || p.x > innerWidth || p.y < 0 || p.y > innerHeight ? 'hidden' : 'visible'
+  el.style.visibility = p.x < 0 || p.x > innerWidth || p.y < 0 || p.y > innerHeight - limits[1] ? 'hidden' : 'visible'
 }
 
+// Keep the physical slots still when the logical queue rotates. A new draw
+// fills only the slot that was played, so a second tap always hits the same tile.
 function fillHand() {
   const hand = $('hand')
+  const ids = game.queue.map((d) => d.id)
+  const fresh = ids.filter((id) => !slots.includes(id))
+  slots = slots.map((id) => (ids.includes(id) ? id : (fresh.shift() ?? -1))).filter((id) => id >= 0)
+  slots.push(...fresh)
   hand.replaceChildren()
-  game.queue.forEach((def, i) => {
+  for (const id of slots) {
     const b = document.createElement('button')
     b.className = 'piece'
+    const i = game.queue.findIndex((d) => d.id === id)
+    const def = game.queue[i]
+    b.title = names[def.kind]
+    b.setAttribute('aria-label', b.title)
     b.setAttribute('aria-pressed', String(i === 0))
-    b.innerHTML = '<canvas aria-hidden="true"></canvas><span>' + names[def.kind] + '</span>'
-    b.onclick = () => choose(i)
+    b.innerHTML = '<canvas aria-hidden="true"></canvas>'
+    b.onclick = () => choose(id)
     hand.append(b)
     view.card(def, i === 0 ? rot : 0, b.querySelector('canvas')!)
-  })
+  }
+}
+function updateCard() {
+  const canvas = $('hand').querySelector<HTMLCanvasElement>('[aria-pressed=true] canvas')
+  if (canvas && !game.ended) view.card(game.queue[0], rot, canvas)
 }
 function renderGoals() {
   const goals = $('goals')
   goals.replaceChildren()
   for (const g of game.goals) {
     const b = document.createElement('button')
-    b.className = 'goal glass'
+    b.className = 'goal'
     b.dataset.id = g.id
     b.style.setProperty('--progress', (g.value / g.target) * 100 + '%')
     b.setAttribute('aria-label', g.label + ' ' + g.value + ' de ' + g.target + '. Ver encargo')
-    b.innerHTML = `<i>${icon(g.id)}</i><span><em>${g.label}</em><b>${g.done ? '✓' : g.value + '<small> / ' + g.target + '</small>'}</b></span><div class="meter"></div>`
+    b.title = g.label + ' · ' + g.value + ' / ' + g.target
+    b.innerHTML = `<i>${icon(g.id)}</i><b>${g.done ? '✓' : g.value + '/' + g.target}</b>`
     b.onclick = () => showGoal(g)
     goals.append(b)
   }
@@ -137,15 +172,11 @@ function hud() {
   $('stack').textContent = String(game.remaining)
   button('undo').disabled = !game.canUndo
   $('dock').hidden = false
-  $('prompt').innerHTML = game.ended
-    ? 'Partida terminada'
-    : game.turn === 0
-      ? 'Tocá un espacio con ' + icon('plus')
-      : 'Elegí una ficha y tocá el mapa'
   renderGoals()
 }
 
 function start() {
+  view.resetHeading()
   cursor = null
   rot = 0
   view.aim(null)
@@ -153,10 +184,14 @@ function start() {
   view.optionsFor(game.queue[0])
   hud()
   fondo($<HTMLCanvasElement>('topo'))
-  view.resize(...bounds())
+  slots = []
+  layout()
+  view.resize(...limits)
   fillHand()
   clearSelection()
-  view.home(...bounds())
+  layout()
+  view.home(...limits)
+  updateView()
   $('loading').hidden = true
   if (game.ended) finish()
 }
@@ -166,22 +201,15 @@ function clearSelection() {
   rot = 0
   $('bubble').hidden = true
   $('actions').hidden = true
-  $('prompt').hidden = false
+  $('goals').hidden = false
   view.aim(null)
-  if (!game.ended) view.card(game.queue[0], rot, $('hand').querySelector('canvas')!)
+  updateCard()
 }
 
-function choose(index: number) {
-  if (!game.queue[index]) return
-  if (index === 0) {
-    if (cursor) spin()
-    else {
-      sound.play('tap')
-      view.home(...bounds())
-      notify('Tocá un + para probar la ficha')
-    }
-    return
-  }
+function choose(id: number) {
+  if (fingers.active || view.rotating) return
+  const index = game.queue.findIndex((d) => d.id === id)
+  if (index <= 0) return
   sound.play('tap')
   game.cycle(index)
   save()
@@ -197,9 +225,7 @@ function choose(index: number) {
     }
   }
   clearSelection()
-  view.refit(...bounds())
 }
-
 function select(cell: Axial, r: number) {
   $('toast').hidden = true
   const preview = game.preview(cell, r)
@@ -207,30 +233,28 @@ function select(cell: Axial, r: number) {
   rot = mod6(r)
   view.aim(cell, game.queue[0], rot, preview)
   $('actions').hidden = false
-  $('prompt').hidden = true
-  button('place').disabled = !preview.valid
-  $('place').innerHTML = preview.valid ? icon('check') + 'Colocar' : 'No encaja'
+  $('goals').hidden = true
+  readyToPlace = preview.valid
   $('bubble').hidden = false
   $('bubble').innerHTML = preview.valid
-    ? `${icon('star')} +${preview.points}${preview.tiles ? `<span>${icon('tiles')}+${preview.tiles}</span>` : ''}`
-    : 'Girá la ficha'
-  view.card(game.queue[0], rot, $('hand').querySelector('canvas')!)
-  view.reveal(cell, ...bounds())
-  bubble()
+    ? `${icon('star')}+${preview.points}${preview.tiles ? `<span>${icon('tiles')}+${preview.tiles}</span>` : ''}`
+    : icon('turn') + ' Girá'
+  updateCard()
+  updateView()
 }
 function spin(d = -1) {
-  if (!cursor) return
+  if (!cursor || fingers.active || view.rotating) return
   sound.play('rotate')
   select(cursor, mod6(rot + d))
 }
 
 function commit() {
-  if (!cursor || game.ended) return
+  if (!cursor || game.ended || fingers.active || view.rotating || !readyToPlace || !view.onScreen(...limits, cursor)) return
   const cell = cursor
   const prize = game.place(cell, rot)
   if (!prize) {
     sound.play('no')
-    notify('Girá la ficha para conectar los bordes')
+    notify('Probá otro giro')
     return
   }
   save()
@@ -243,31 +267,22 @@ function commit() {
   hud()
   fillHand()
   clearSelection()
-  view.refit(...bounds())
-  const reason = prize.goals.length
-    ? prize.goals.map((g) => g.label + ' ' + g.stage).join(' y ') + ' ✓'
-    : prize.rings.length
-      ? 'Anillo cerrado'
-      : prize.perfect
-        ? 'Encaje perfecto'
-        : prize.basins.length
-          ? 'Cuenca cerrada'
-          : prize.linked.length
-            ? 'Nueva conexión'
-            : prize.grown.length
-              ? 'Creció el pueblo'
-              : prize.forests.length
-                ? 'Creció el bosque'
-                : ''
-  const earned = prize.tiles ? ' · +' + prize.tiles + (prize.tiles === 1 ? ' ficha' : ' fichas') : ''
-  notify((reason ? reason + ' · ' : '') + '+' + prize.points + ' pts' + earned)
+  layout()
+  view.refreshLimits(...limits)
+  // A short local score pop replaces the full-width post-turn notification.
+  const score = $('stats')
+  if (typeof score.animate === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    score.animate([{ scale: 1 }, { scale: 1.08 }, { scale: 1 }], { duration: 320 })
+  }
+  if (prize.goals.length) notify('✓ ' + prize.goals.map((g) => g.label).join(' · '))
+  else if (prize.perfect) notify('¡Perfecto!')
   if (game.ended) {
     sound.play('finish')
     finish()
   }
 }
 function undo() {
-  if (game.undo()) {
+  if (!view.rotating && !fingers.active && game.undo()) {
     save()
     sound.play('undo')
     view.setBoard(game.board)
@@ -276,8 +291,8 @@ function undo() {
     fillHand()
     clearSelection()
     view.optionsFor(game.queue[0])
-    view.refit(...bounds())
-    notify('Jugada deshecha')
+    layout()
+    view.refreshLimits(...limits)
   }
 }
 
@@ -311,36 +326,23 @@ function inspect(cell: Axial) {
   const v = b.villages.get(id)
   const forest = b.forests().find((f) => f.includes(id))
   if (v) {
-    const request = {
-      agua: 'Acercá un río o un lago.',
-      lena: 'Colocá dos fichas con bosque junto al pueblo.',
-      pasto: 'Juntá tres bordes de pradera hacia el pueblo.',
-      camino: 'Unilo con otro pueblo o un mirador.',
-    }
+    const request = { agua: 'Agua cerca', lena: 'Dos bosques vecinos', pasto: 'Tres bordes de pradera', camino: 'Camino a otro pueblo' }
     const free = [0, 1, 2, 3, 4, 5].some((k) => !b.get(neighbor(cell, k)))
-    const info = v.need
-      ? free || v.need === 'camino'
-        ? request[v.need]
-        : 'Ya no queda espacio alrededor del pueblo.'
-      : 'El pueblo alcanzó su tamaño máximo.'
-    sound.play('tap')
-    dialog(names[p.def.kind], `<p class="feature">${icon('pueblo')} Nivel ${v.level} de 3</p><p>${info}</p>`, 'Volver al valle')
+    const info = v.need && (free || v.need === 'camino') ? request[v.need] : names[p.def.kind]
+    notify(info + ' · ' + v.level + '/3')
+    view.markRegion([cell])
   } else if (forest) {
     view.markRegion(forest.map((k) => b.cells.get(k)!.cell))
-    notify('Bosque de ' + forest.length + (forest.length === 1 ? ' ficha' : ' fichas'))
+    notify('Bosque · ' + forest.length)
   } else if (p.def.edges.some((e) => e === 'rio' || e === 'lago')) {
     const basin = b.basins().find((a) => a.cells.some((c) => idOf(c) === id))
     view.markRegion(basin?.cells ?? [cell])
-    notify(basin?.closed ? 'Cuenca cerrada' : basin?.open ? 'El río todavía tiene extremos abiertos' : names[p.def.kind])
-  } else {
-    view.markRegion([cell])
-    const fit = b.fit(p.def, p.rot, cell)
-    notify(names[p.def.kind] + ' · ' + fit.edges.filter((e) => e === 'match').length + ' de 6 bordes unidos')
-  }
+    notify(basin?.closed ? 'Cuenca cerrada' : basin?.open ? 'Río abierto' : names[p.def.kind])
+  } else view.hideRegion()
 }
+
 function showGoal(g: Goal) {
   sound.play('tap')
-  const stage = g.done ? '¡Completaste las tres etapas!' : 'Etapa ' + g.stage + ' de 3'
   const b = game.board
   const cells =
     g.id === 'agua'
@@ -352,30 +354,28 @@ function showGoal(g: Goal) {
             .flat()
             .map((id) => b.cells.get(id)!.cell)
         : [...b.villages.keys()].map((id) => b.cells.get(id)!.cell)
-  dialog(
-    g.label,
-    `<p class="feature">${icon(g.id)} ${stage}<b>${g.value} / ${g.target}</b></p>
-    <p>${g.detail}</p><p>Cada etapa suma <strong>100 puntos</strong> y hasta <strong>2 fichas</strong>.</p>`,
-    'Ver en el mapa',
-    () => {
-      sheet.close()
-      if (cursor) clearSelection()
-      view.home(...bounds())
-      view.markRegion(cells)
-    },
-  )
+  view.markRegion(cells)
+  const text = {
+    agua: ['Sumá un río o lago', 'Cerrá una cuenca', 'Cerrá dos cuencas'][g.stage - 1],
+    bosque: 'Uní ' + g.target + ' fichas de bosque',
+    pueblo: 'Conectá ' + g.target + ' pueblos',
+  }
+  notify(g.done ? '✓ ' + g.label : text[g.id])
 }
 function help() {
   dialog(
     'Cómo jugar',
     `
-    <p><strong>Armá el valle.</strong> Elegí una de las tres fichas. Las otras dos quedan para después si todavía entran. Tocá un + para probar la jugada, girá con el botón circular y confirmá con Colocar.</p>
-    <p><strong>Uní los bordes.</strong> El verde suma 10 puntos. El naranja se permite. En rojo, buscá otro giro o lugar. El agua sigue en agua y un camino sigue en camino.</p>
-    <p><strong>Ganate más fichas.</strong> Tocá los encargos para ubicarlos en el mapa. Tocá un pueblo para saber qué necesita. Si coinciden todos los bordes con cuatro vecinos o más, ganás 30 puntos extra y una ficha. Rodear otra ficha con seis coincidencias suma 60 y una ficha.</p>
-    <p>También ganás fichas al unir pueblos, extender bosques o cerrar cuencas. Arrancás con ${START_TILES} fichas y podés jugar hasta ${MAX_TURNS} turnos.</p>
-    <p><strong>Explorá.</strong> Arrastrá para mover y usá dos dedos o la rueda para acercarte. Con teclado, 1–3 para elegir, Q/E para girar y Enter para colocar.</p>
-    <details><summary>Licencias de las tipografías</summary><pre id="licenses"></pre></details>`,
-    '¡A jugar!',
+    <p>${icon('plus')} Elegí una ficha y tocá un +.</p>
+    <p>${icon('turn')} Girala para unir los bordes.</p>
+    <p>${icon('check')} Confirmá para colocarla.</p>
+    <details><summary>Encargos y premios</summary>
+    <p>Tocá un encargo para verlo en el mapa. Uní bosques y pueblos, y llevá ríos desde su naciente hasta un lago.</p>
+    <p>Verde suma 10 puntos. Naranja se permite. Rojo bloquea. Un encaje perfecto con cuatro o más vecinos o un anillo completo te dan una ficha extra.</p></details>
+    <details><summary>Controles</summary><p>Arrastrá para moverte. Separá dos dedos para acercarte. Usá el botón de encuadre para ver todo el valle.</p>
+    <p>Con teclado, 1–3 para elegir, Q y E para girar, Enter para colocar y Z para deshacer.</p></details>
+    <details><summary>Tipografías</summary><pre id="licenses"></pre></details>`,
+    'Jugar',
   )
   $('licenses').textContent = fraunces + '\n' + nunito
 }
@@ -392,14 +392,14 @@ function finish() {
     'Tu valle quedó listo',
     `<div class="big">${fmt(game.score)} puntos</div>
     <p>${game.turn} fichas colocadas · ${count} de 9 encargos</p>
-    <p>Mejor puntaje en este dispositivo <strong>${fmt(Math.max(game.score, Number(read(recordKey))))}</strong></p>
+    <p>Récord <strong>${fmt(Math.max(game.score, Number(read(recordKey))))}</strong></p>
     <button class="row" id="visit">${icon('fit')} Recorrer el valle</button>`,
     'Nueva partida',
     restart,
   )
   $('visit').onclick = () => {
     sheet.close()
-    view.home(...bounds())
+    view.home(...limits)
   }
 }
 function menu() {
@@ -407,7 +407,7 @@ function menu() {
   dialog(
     'Valle Austral',
     `
-    <p>Turno ${Math.min(game.turn + 1, MAX_TURNS)} · Récord ${fmt(Number(read(recordKey)))} pts</p>
+    <button class="row" id="orbit">${icon('orbit')} Girar mapa</button>
     <button class="row" id="explain">${icon('help')} Cómo jugar</button>
     <button class="row" id="toggle"></button>
     <button class="row" id="again">${icon('turn')} Nueva partida</button>`,
@@ -415,19 +415,30 @@ function menu() {
     game.ended ? finish : undefined,
   )
   updateAudio()
+  $('orbit').onclick = () => {
+    sheet.close()
+    view.rotate(...limits)
+    fillHand()
+    sound.play('rotate')
+  }
   $('explain').onclick = help
   $('again').onclick = () =>
     game.turn && !game.ended
       ? dialog('¿Empezar de nuevo?', '<p>Vas a perder esta partida. El récord se conserva.</p>', 'Nueva partida', restart)
       : restart()
 }
+let backdropTimer = 0
 function resize() {
-  fondo($<HTMLCanvasElement>('topo'))
-  view.resize(...bounds())
-  if (cursor) view.reveal(cursor, ...bounds())
+  fingers.cancel()
+  canvas.classList.remove('drag')
+  layout()
+  // Let the old background stretch while mobile browser chrome settles.
+  clearTimeout(backdropTimer)
+  backdropTimer = window.setTimeout(() => fondo($<HTMLCanvasElement>('topo')), 180)
+  view.resize(...limits)
 }
-type Point = { x: number; y: number }
 function tap(point: Point) {
+  if (view.rotating) return
   const choice = view.pick(point)
   if (!choice) {
     if (cursor) clearSelection()
@@ -439,92 +450,86 @@ function tap(point: Point) {
     return
   }
   if (choice.count < 0) {
+    if (cursor) clearSelection()
     sound.play('no')
-    notify('Ahí no encaja. Probá en un + o cambiá de ficha.')
+    notify('Probá en un +')
     return
   }
-  if (cursor && idOf(choice.cell) === idOf(cursor)) {
-    spin()
-    return
-  }
+  if (cursor && idOf(choice.cell) === idOf(cursor)) return
   sound.play('tap')
   select(choice.cell, choice.rot)
 }
 
 function gestures() {
-  const pointers = new Map<number, Point>()
-  let start: Point = { x: 0, y: 0 }
-  let moved = false
   const pos = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY })
-  const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
-  const midpoint = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  let pending = false
+  function flush() {
+    pending = false
+    const step = fingers.sample()
+    if (step) {
+      canvas.classList.add('drag')
+      view.transform(step.from, step.to, step.factor)
+    }
+  }
+  view.beforeFrame = () => {
+    if (pending) flush()
+  }
   canvas.onpointerdown = (e) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || sheet.open || view.rotating) return
     canvas.setPointerCapture(e.pointerId)
-    pointers.set(e.pointerId, pos(e))
-    if (pointers.size === 1) {
-      start = pos(e)
-      moved = false
-    } else moved = true
+    if (pending) flush()
+    fingers.down(e.pointerId, pos(e), e.pointerType !== 'mouse')
     view.highlight()
   }
   canvas.onpointermove = (e) => {
-    const prev = pointers.get(e.pointerId)
-    const now = pos(e)
-    if (!prev) {
-      if (e.pointerType === 'mouse' && !pointers.size) {
-        const ok = view.pick(now)
-        canvas.style.cursor = ok && ok.count >= 0 ? 'pointer' : 'grab'
-        view.highlight(now)
-      }
-      return
-    }
-    if (!moved && dist(start, now) < 7) return
-    moved = true
-    canvas.classList.add('drag')
-    pointers.set(e.pointerId, now)
-    if (pointers.size === 1) view.move(now.x - prev.x, now.y - prev.y)
-    if (pointers.size === 2) {
-      const other = [...pointers.entries()].find(([id]) => id !== e.pointerId)![1]
-      const before = midpoint(other, prev),
-        after = midpoint(other, now)
-      view.zoom(dist(other, now) / Math.max(1, dist(other, prev)), before)
-      view.move(after.x - before.x, after.y - before.y)
+    const pt = pos(e)
+    if (fingers.move(e.pointerId, pt)) {
+      pending = true
+    } else if (e.pointerType === 'mouse' && !fingers.active) {
+      const ok = view.pick(pt)
+      canvas.style.cursor = ok && ok.count >= 0 ? 'pointer' : 'grab'
+      view.highlight(pt)
     }
   }
   function end(e: PointerEvent) {
-    if (!pointers.delete(e.pointerId)) return
-    if (pointers.size === 0) {
-      canvas.classList.remove('drag')
-      if (!moved && e.type === 'pointerup' && dist(start, pos(e)) < 8) tap(pos(e))
-    }
+    if (pending) flush()
+    const tapped = fingers.up(e.pointerId, pos(e), e.type !== 'pointerup')
+    if (!fingers.active) canvas.classList.remove('drag')
+    if (tapped) tap(pos(e))
   }
   canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = end
   canvas.onpointerleave = () => view.highlight()
   canvas.oncontextmenu = (e) => {
     e.preventDefault()
-    spin()
+    if (e.button === 2 && !fingers.active) spin()
   }
+  canvas.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false })
   canvas.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault()
-      view.zoom(Math.exp(Math.min(0.38, Math.max(-0.38, -e.deltaY * 0.00165))), { x: e.clientX, y: e.clientY })
+      if (fingers.active || sheet.open) return
+      const delta = e.deltaY * (e.deltaMode === 1 ? 15 : e.deltaMode === 2 ? innerHeight : 1)
+      view.zoom(Math.exp(Math.min(0.18, Math.max(-0.18, -delta * 0.00135))), { x: e.clientX, y: e.clientY })
     },
     { passive: false },
   )
+  addEventListener('blur', () => {
+    fingers.cancel()
+    canvas.classList.remove('drag')
+  })
   addEventListener('keydown', (e) => {
-    if (sheet.open || e.altKey || e.metaKey || e.ctrlKey) return
+    if (sheet.open || e.altKey || e.metaKey || e.ctrlKey || fingers.active) return
     const k = e.key.toLowerCase()
     if (k === 'enter' && cursor && !e.repeat) {
       e.preventDefault()
       commit()
     }
-    if (['1', '2', '3'].includes(k)) choose(Number(k) - 1)
+    if (['1', '2', '3'].includes(k)) choose(slots[Number(k) - 1])
     if (k === 'q' || k === 'e') spin(k === 'q' ? 1 : -1)
     if (k === 'z') undo()
     if (k === 'escape') cursor ? clearSelection() : menu()
-    if (k === 'f') view.home(...bounds())
+    if (k === 'f') view.home(...limits)
   })
 }
 function boot() {
@@ -533,7 +538,7 @@ function boot() {
     if (e.ariaLabel) e.title = e.ariaLabel
   })
   try {
-    view = new Vista(canvas, bubble)
+    view = new Vista(canvas, updateView)
     start()
   } catch (e) {
     console.error(e)
@@ -542,13 +547,8 @@ function boot() {
     return
   }
   gestures()
-  $('orbit').onclick = () => {
-    view.rotate(...bounds())
-    fillHand()
-    sound.play('rotate')
-  }
   $('center').onclick = () => {
-    view.home(...bounds())
+    view.home(...limits)
     sound.play('tap')
   }
   $('in').onclick = () => view.zoom(1.23)
@@ -567,7 +567,25 @@ function boot() {
     const r = sheet.getBoundingClientRect()
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) sheet.close()
   }
-  addEventListener('resize', resize)
+  let resizing = false
+  addEventListener('resize', () => {
+    if (!resizing)
+      requestAnimationFrame(() => {
+        resizing = false
+        resize()
+      })
+    resizing = true
+  })
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (fingers.active) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    },
+    true,
+  )
   updateAudio()
 }
 requestAnimationFrame(() => requestAnimationFrame(boot))

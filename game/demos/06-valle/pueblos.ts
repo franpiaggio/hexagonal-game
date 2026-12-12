@@ -11,9 +11,11 @@ const wood = 0x874625,
   beam = 0x4f3026,
   pine = 0xcca066,
   white = 0xffefd0,
-  glass = 0x233b44
-const walls = [white, 0xffda95, 0xc57742, 0xffedb7, 0x925038]
-const roofs = [0xce3626, 0xe45028, 0x9f2824, 0x187e79, 0xd58622]
+  stone = 0x887762,
+  glass = 0x2c3937,
+  amber = 0xffbe53
+const walls = [0xb87749, 0xc98e54, 0x9b5535, 0xffe1ab, 0x81482c]
+const roofs = [0xb73725, 0xdf5731, 0x683b2b, 0x226765, 0x993b27]
 const colors = new Map<number, Color>()
 
 class Buildings {
@@ -80,28 +82,56 @@ class Buildings {
   }
 }
 
+// A complete window takes only a few faces. The dark reveal around each
+// amber pane keeps it visible even on a light wall in a small thumbnail.
+function windowPane(b: Buildings, side: number, pos: number, y: number, pane: number, gable: boolean, size = 0.135) {
+  function square(color: number, half: number, depth: number) {
+    const pt = (u: number, v: number): Point =>
+      gable ? [pos + u, y + v, side * (0.33 + depth)] : [side * (0.285 + depth), y + v, pos + u]
+    b.face(color, pt(-half, -half), pt(half, -half), pt(half, half), pt(-half, half))
+  }
+  square(beam, size / 2 + 0.023, 0.004)
+  square(pane, size / 2, 0.011)
+}
+
+// Fold each roof plane into broad metal panels. At this scale two shallow
+// seams catch the sun as the camera turns without fine stripes or textures.
+function roofPitch(b: Buildings, roof: number, side: number, tip: number, gutter: number) {
+  const e = side * 0.345
+  const folds = [-0.395, -0.15, -0.13, -0.11, 0.11, 0.13, 0.15, 0.395]
+  const height = (i: number) => (i === 2 || i === 5 ? 0.014 : 0)
+  for (let i = 1; i < folds.length; i++) {
+    const u = folds[i - 1],
+      v = folds[i],
+      a = height(i - 1),
+      c = height(i)
+    b.face(roof, [0, tip + a, u], [e, gutter + a, u], [e, gutter + c, v], [0, tip + c, v])
+  }
+  b.box(beam, e, gutter - 0.018, 0, 0.023, 0.037, 0.79)
+  for (const z of [-0.395, 0.395]) {
+    b.face(white, [0, tip, z], [0, tip - 0.039, z], [e, gutter - 0.039, z], [e, gutter, z])
+  }
+}
+
 function house(b: Buildings, wall: number, roof: number, h: number, chapel: boolean) {
-  const tip = h + 0.32
+  const rise = chapel ? 0.33 : roof === 0x226765 ? 0.51 : 0.44
+  const tip = h + rise
+  const gutter = tip - ((rise - 0.018) * 0.345) / 0.285
   b.box(wall, 0, h / 2 - 0.04, 0, 0.57, h + 0.08, 0.66)
-  b.box(beam, 0, 0.035, 0, 0.585, 0.07, 0.675)
+  b.box(stone, 0, 0.037, 0, 0.592, 0.106, 0.68)
   for (const s of [-1, 1]) {
-    b.face(wall, [-s * 0.285, h, s * 0.33], [s * 0.285, h, s * 0.33], [0, tip, s * 0.33])
-    // Full eaves, a contrasting fascia and a ridge cap give the roof thickness.
-    const e = s * 0.345,
-      z = s * 0.39
-    b.face(roof, [0, tip, z], [e, h - 0.04, z], [e, h - 0.04, -z], [0, tip, -z])
-    b.box(beam, e, h - 0.057, 0, 0.018, 0.035, 0.78)
-    b.face(white, [0, tip, z], [0, tip - 0.04, z], [e, h - 0.08, z], [e, h - 0.04, z])
-    b.face(white, [-e, h - 0.04, z], [-e, h - 0.08, z], [0, tip - 0.04, z], [0, tip, z])
-    b.box(glass, 0, h + 0.082, s * 0.33, 0.091, 0.106, 0.014)
+    b.face(chapel ? white : wood, [-s * 0.285, h, s * 0.33], [s * 0.285, h, s * 0.33], [0, tip, s * 0.33])
+    roofPitch(b, roof, s, tip, gutter)
+    b.box(beam, 0, h - 0.015, s * 0.331, 0.577, 0.034, 0.024)
+    if (!chapel || s < 0) windowPane(b, s, 0, h + rise * 0.36, amber, true, 0.145)
     for (const side of [-1, 1]) {
-      b.box(wood, s * 0.278, h / 2, side * 0.326, 0.025, h, 0.026)
-      b.box(glass, s * 0.285, h * 0.51, side * 0.147, 0.018, 0.135, 0.121)
-      b.box(white, s * 0.292, h * 0.51 - 0.07, side * 0.147, 0.034, 0.019, 0.15)
-      b.box(glass, s * 0.175, h * 0.51, side * 0.33, 0.096, 0.125, 0.018)
+      b.box(beam, s * 0.278, h / 2, side * 0.326, 0.025, h, 0.026)
+      windowPane(b, s, side * 0.147, h * 0.5, side > 0 ? amber : glass, false)
+      b.box(pine, s * 0.292, h * 0.5 - 0.085, side * 0.147, 0.04, 0.019, 0.19)
+      windowPane(b, side, s * 0.177, h * 0.5, side > 0 || s > 0 ? amber : glass, true, 0.111)
     }
   }
-  b.box(roof, 0, tip, 0, 0.041, 0.033, 0.795)
+  b.box(roof, 0, tip, 0, 0.041, 0.04, 0.8)
   b.box(beam, 0, 0.127, 0.338, 0.135, 0.254, 0.03)
   b.box(pine, 0, 0.038, 0.388, 0.205, 0.06, 0.077)
   if (chapel) {
@@ -114,9 +144,12 @@ function house(b: Buildings, wall: number, roof: number, h: number, chapel: bool
     b.box(0xf8bc59, 0, 1.47, 0.23, 0.023, 0.21, 0.023)
     b.box(0xf8bc59, 0, 1.517, 0.23, 0.115, 0.022, 0.022)
   } else {
-    b.box(0x795143, 0.14, tip - 0.064, -0.19, 0.096, 0.35, 0.09)
-    b.box(beam, 0.14, tip + 0.11, -0.19, 0.123, 0.041, 0.12)
-    b.box(roof, 0, 0.275, 0.378, 0.213, 0.035, 0.11)
+    // Rubble-stone stack with a projecting cap. Embed its base into the
+    // pitch so no part of the chimney hovers above a steep roof.
+    b.box(stone, 0.149, tip - 0.09, -0.208, 0.123, 0.5, 0.127)
+    b.box(0xb29f84, 0.149, tip + 0.05, -0.208, 0.13, 0.058, 0.133)
+    b.box(beam, 0.149, tip + 0.176, -0.208, 0.162, 0.043, 0.168)
+    b.box(roof, 0, 0.281, 0.38, 0.205, 0.035, 0.123)
   }
 }
 
@@ -160,6 +193,22 @@ function village(b: Buildings, p: Placed, own: Field, fields: Field[], level: nu
   if (lakes) harbor(b, p, own, fields)
 }
 
+// A small roofed landing on the sheltered side of the longer piers.
+// Its four posts stand below lake level, opposite the moored sailboat.
+function boatShelter(b: Buildings) {
+  b.box(pine, 1.22, 0, -0.311, 0.61, 0.045, 0.46)
+  for (const x of [0.96, 1.47]) {
+    for (const z of [-0.49, -0.17]) b.box(wood, x, 0.031, z, 0.045, 0.625, 0.045)
+    b.face(wood, [x, 0.33, -0.53], [x, 0.33, -0.13], [x, 0.545, -0.33])
+    b.box(white, x, 0.317, -0.33, 0.048, 0.043, 0.371)
+  }
+  for (const z of [-0.57, -0.09]) {
+    b.face(0xb73725, [0.89, 0.547, -0.33], [1.55, 0.547, -0.33], [1.55, 0.301, z], [0.89, 0.301, z])
+    b.box(beam, 1.22, 0.298, z, 0.66, 0.032, 0.026)
+  }
+  b.box(0xd95833, 1.22, 0.547, -0.33, 0.686, 0.022, 0.031)
+}
+
 function harbor(b: Buildings, p: Placed, own: Field, fields: Field[]) {
   const a = p.def.edges.indexOf('lago') * turn
   const dx = Math.cos(a),
@@ -176,6 +225,7 @@ function harbor(b: Buildings, p: Placed, own: Field, fields: Field[]) {
     b.box(wood, (shore + 1.35) / 2, -0.027, z, 1.67 - shore, 0.03, 0.028)
     for (let x = 1.46; x >= shore - 0.12; x -= 0.35) b.box(beam, x, -0.115, z, 0.04, 0.36, 0.04)
   }
+  if (shore < 0.8 && p.def.edges.filter((e) => e === 'lago').length > 1) boatShelter(b)
   const [x, z] = toBoard(own, 1.33 * dx - 0.34 * dz, 1.33 * dz + 0.34 * dx)
   if (sampleAt(fields, x, z).water > -0.15) return
   b.at(x, WATER_LEVEL, z, own.rot * turn + a + 0.11)

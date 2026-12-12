@@ -15,7 +15,7 @@ export class Software {
   private ratio = 1
   private width = 0
   private height = 0
-  private shadows = new Float32Array(N * N)
+  private shadows = new Float32Array(0)
   private shadowProjection = new Matrix4()
   private image?: ImageData
   private depth = new Float32Array(0)
@@ -25,20 +25,12 @@ export class Software {
     this.ctx = canvas.getContext('2d')!
   }
 
-  getPixelRatio() {
-    return this.ratio
-  }
   setPixelRatio(n: number) {
     this.ratio = Math.min(n > 1 ? n : 2, Math.sqrt(3600000 / (innerWidth * innerHeight)))
   }
   setSize(w: number, h: number) {
-    this.domElement.width = w * this.ratio
-    this.domElement.height = h * this.ratio
-    this.setViewport(0, 0, w, h)
-  }
-  setViewport(_x: number, _y: number, w: number, h: number) {
-    this.width = Math.round(w * this.ratio)
-    this.height = Math.round(h * this.ratio)
+    this.width = this.domElement.width = Math.round(w * this.ratio)
+    this.height = this.domElement.height = Math.round(h * this.ratio)
   }
   render(scene: Scene, cam: OrthographicCamera) {
     scene.updateMatrixWorld()
@@ -54,6 +46,7 @@ export class Software {
     if (sun.castShadow && this.shadowMap.needsUpdate) {
       sun.shadow.updateMatrices(sun)
       this.shadowProjection = pv(sun.shadow.camera)
+      if (!this.shadows.length) this.shadows = new Float32Array(N * N)
       this.shadows.fill(2)
       for (const m of meshes) if (m.castShadow) this.draw(m, this.shadowProjection, N, N, this.shadows)
       this.shadowMap.needsUpdate = false
@@ -65,7 +58,7 @@ export class Software {
     } else this.image.data.fill(0)
     this.depth.fill(2)
     for (const m of meshes) this.draw(m, matrix, w, h, this.depth, this.image.data, sun.castShadow)
-    this.ctx.putImageData(this.image, 0, this.domElement.height - h)
+    this.ctx.putImageData(this.image, 0, 0)
   }
   private draw(mesh: Mesh, view: Matrix4, w: number, h: number, z: Float32Array, rgba?: Uint8ClampedArray, lit = false) {
     const g = mesh.geometry,
@@ -111,7 +104,7 @@ export class Software {
           ny = normals[p + 1],
           nz = normals[p] * model[2] + normals[p + 2] * model[10]
         const sign = view.elements[2] * nx + view.elements[6] * ny + view.elements[10] * nz > 0 ? -1 : 1
-        diffuse = Math.max(0, (-0.54 * nx + 0.78 * ny + 0.35 * nz) * sign)
+        diffuse = Math.max(0, (-0.65 * nx + 0.72 * ny + 0.2 * nz) * sign)
       }
       v[j + 3] = colors ? colors[p] : c.r
       v[j + 4] = colors ? colors[p + 1] : c.g
@@ -191,9 +184,9 @@ export class Software {
               const sz = inv[2] * ((2 * x + 1) / w - 1) + inv[6] * (1 - (2 * y + 1) / h) + inv[10] * zz + inv[14]
               if (this.shadows[sy * N + sx] < sz - 0.0013) lightness *= 0.075
             }
-            red *= 0.49 + 0.82 * lightness
-            green *= 0.54 + 0.72 * lightness
-            blue *= 0.6 + 0.57 * lightness
+            red *= 0.51 + 0.94 * lightness
+            green *= 0.53 + 0.73 * lightness
+            blue *= 0.56 + 0.47 * lightness
           }
           const dst = at * 4
           const under = ((1 - opacity) * rgba[dst + 3]) / 255

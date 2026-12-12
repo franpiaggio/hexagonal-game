@@ -23,18 +23,18 @@ import { Landscape, miniature, release, waterTime } from './paisaje.ts'
 export const idOf = (c: Axial) => key(c.q, c.r)
 const world = (c: Axial) => axialToWorld(c.q, c.r, R)
 const TAU = Math.PI * 2
-const angle = (54 * Math.PI) / 180
+const angle = (51 * Math.PI) / 180
 const sin = Math.sin(angle),
   cos = Math.cos(angle)
 const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
 const mats = {
-  usable: new MeshBasicMaterial({ color: 0xa6e2d4, side: DoubleSide, transparent: true, opacity: 0.115, depthWrite: false }),
-  idle: new MeshBasicMaterial({ color: 0x9ac5c8, side: DoubleSide, transparent: true, opacity: 0.045, depthWrite: false }),
-  outlines: new MeshBasicMaterial({ color: 0xc8f2e0, side: DoubleSide, transparent: true, opacity: 0.59, depthWrite: false }),
-  unavailable: new MeshBasicMaterial({ color: 0xc2e0d6, side: DoubleSide, transparent: true, opacity: 0.21, depthWrite: false }),
+  usable: new MeshBasicMaterial({ color: 0x245866, side: DoubleSide, transparent: true, opacity: 0.2, depthWrite: false }),
+  idle: new MeshBasicMaterial({ color: 0xcfe6d1, side: DoubleSide, transparent: true, opacity: 0.028, depthWrite: false }),
+  outlines: new MeshBasicMaterial({ color: 0xfff4cf, side: DoubleSide, transparent: true, opacity: 0.49, depthWrite: false }),
+  unavailable: new MeshBasicMaterial({ color: 0xfff5cb, side: DoubleSide, transparent: true, opacity: 0.14, depthWrite: false }),
   hover: new MeshBasicMaterial({ color: 0xffdb7d, side: DoubleSide, transparent: true, opacity: 0.44, depthWrite: false }),
-  marks: new MeshBasicMaterial({ color: 0xf5ffe6, side: DoubleSide, transparent: true, opacity: 0.86, depthWrite: false }),
+  marks: new MeshBasicMaterial({ color: 0xfff9e0, side: DoubleSide, transparent: true, opacity: 0.95, depthWrite: false }),
   gold: new MeshBasicMaterial({ color: 0xffda77, side: DoubleSide, depthTest: false }),
   bad: new MeshBasicMaterial({ color: 0xff7556, side: DoubleSide, depthTest: false }),
   good: new MeshBasicMaterial({ color: 0x99ff93, side: DoubleSide, depthTest: false }),
@@ -42,8 +42,8 @@ const mats = {
 }
 type Paint = keyof typeof mats
 function illuminate(scene: Scene, shadows: boolean) {
-  const sun = new DirectionalLight('#fff0d8', 2.56)
-  const sky = new HemisphereLight('#e2f3ff', '#eddac8', 1.96)
+  const sun = new DirectionalLight('#ffe1b8', 2.96)
+  const sky = new HemisphereLight('#e8f0ff', '#ffd4b0', 1.87)
   sun.position.set(-17, 23, 9)
   sun.castShadow = shadows
   if (shadows) {
@@ -130,6 +130,8 @@ export class Vista {
   private renderer: WebGLRenderer | Software
   private scene = new Scene()
   private album = new Scene()
+  // Never clear the visible framebuffer while compositing hand thumbnails.
+  private cards = new Software(document.createElement('canvas'))
   private cam = new OrthographicCamera(-1, 1, 1, -1, 0.1, 300)
   private small = new OrthographicCamera(-2.34, 2.34, 2.15, -2.15, 0.1, 70)
   private sun = illuminate(this.scene, true)
@@ -155,8 +157,18 @@ export class Vista {
   private changed = true
   private width = 1
   private height = 1
+  beforeFrame?: () => void
   private afterCamera: () => void
   private fullFrame = true
+  private minZoom = 1
+  private maxZoom = 1
+  private gridDirty = false
+  private turnStart = 0
+  private turnFrom = 0
+  private turnBy = 0
+  private min = new Vector3()
+  private max = new Vector3()
+  private layoutTall: boolean | undefined
 
   constructor(canvas: HTMLCanvasElement, afterCamera: () => void) {
     this.afterCamera = afterCamera
@@ -173,6 +185,7 @@ export class Vista {
     }
     this.scene.add(this.land.group, this.shade)
     illuminate(this.album, false)
+    this.cards.setSize(220, 220)
     this.small.position.set(0, 9, 8)
     this.small.lookAt(0, 0.025, 0)
     canvas.addEventListener('webglcontextrestored', () => {
@@ -192,10 +205,12 @@ export class Vista {
     this.shade.add(backdrop(board))
     this.scene.add(this.shade)
     const { min, max } = this.land.bounds()
+    this.min.copy(min)
+    this.max.copy(max)
     const target = min.clone().lerp(max, 0.5)
     const size = Math.max(14, min.distanceTo(max) * 0.54 + 3)
     this.sun.target.position.copy(target)
-    this.sun.position.copy(target).add(new Vector3(-0.68, 1, 0.45).multiplyScalar(size * 1.7))
+    this.sun.position.copy(target).add(new Vector3(-0.91, 1, 0.27).multiplyScalar(size * 1.7))
     Object.assign(this.sun.shadow.camera, { top: size, bottom: -size, left: -size, right: size, far: size * 5 })
     this.sun.shadow.camera.updateProjectionMatrix()
     if (added && motion) this.drop = { g: this.land.at(added)!, start: performance.now() }
@@ -215,22 +230,13 @@ export class Vista {
       this.small.position.y = high ? 9.65 : 9
       this.small.lookAt(0, high ? 0.5 : 0.03, 0)
       this.small.updateProjectionMatrix()
-      const px = 220
-      const size = px / this.renderer.getPixelRatio()
-      this.renderer.setViewport(0, 0, size, size)
-      const dirty = this.renderer.shadowMap.needsUpdate
-      this.renderer.shadowMap.needsUpdate = false
-      this.renderer.render(this.album, this.small)
-      this.renderer.shadowMap.needsUpdate = dirty
-      const canvas = this.renderer.domElement
+      this.cards.render(this.album, this.small)
       snap = document.createElement('canvas')
-      snap.width = snap.height = px
-      snap.getContext('2d')!.drawImage(canvas, 0, canvas.height - px, px, px, 0, 0, px, px)
+      snap.width = snap.height = this.cards.domElement.width
+      snap.getContext('2d')!.drawImage(this.cards.domElement, 0, 0)
       release(tile)
-      this.renderer.setViewport(0, 0, this.width, this.height)
       if (this.cache.size > 16) this.cache.delete(this.cache.keys().next().value!)
       this.cache.set(id, snap)
-      this.changed = true
     }
     dest.width = dest.height = snap.width
     dest.getContext('2d')!.drawImage(snap, 0, 0)
@@ -307,15 +313,20 @@ export class Vista {
     this.drawGrid()
   }
   private drawGrid() {
+    this.gridDirty = true
+    this.changed = true
+  }
+  private rebuildGrid() {
+    this.gridDirty = false
     const ink = new Ink()
-    const w = clamp(1.24 / this.scale, 0.014, 0.14)
+    const w = clamp(1.16 / this.scale, 0.014, 0.14)
     for (const opt of this.options) {
       const c = opt.cell,
         [x, z] = world(c)
       const active = this.cursor && idOf(c) === idOf(this.cursor)
       const pointed = this.hover && idOf(c) === idOf(this.hover)
       const valid = opt.count >= 0
-      const outer = R - 0.05
+      const outer = R - 0.085
       for (let k = 0; k < 6; k++) {
         if (active) {
           const e = this.fit?.edges[k]
@@ -334,10 +345,14 @@ export class Vista {
         }
       }
       if (valid && !active) {
-        const l = clamp((opt.count > 1 ? 7.8 : 6.25) / this.scale, 0.17, 0.375),
+        const l = clamp((opt.count > 1 ? 7.1 : 5.7) / this.scale, 0.13, 0.375),
           t = l * 0.155
-        ink.quad('marks', [x - l, z - t], [x + l, z - t], [x + l, z + t], [x - l, z + t], -0.05)
-        ink.quad('marks', [x - t, z - l / sin], [x + t, z - l / sin], [x + t, z + l / sin], [x - t, z + l / sin], -0.05)
+        // Keep placement crosses upright for all six camera headings.
+        const ca = Math.cos(this.yaw),
+          sa = Math.sin(this.yaw)
+        const p = (a: number, b: number) => [x + ca * a + (sa * b) / sin, z + (ca * b) / sin - sa * a]
+        ink.quad('marks', p(-l, -t), p(l, -t), p(l, t), p(-l, t), -0.05)
+        ink.quad('marks', p(-t, -l), p(t, -l), p(t, l), p(-t, l), -0.05)
       }
     }
     ink.draw(this.grid)
@@ -364,7 +379,16 @@ export class Vista {
         nearest = o
       }
     }
-    return dist <= Math.max(22, this.scale * 2.03) ? nearest : undefined
+    if (dist > Math.max(22, this.scale * 2.03)) return
+    // At a distant zoom several cells share one touch target. Prefer an
+    // occupied cell over a more distant empty one when inspecting the map.
+    if (dist > this.scale * 1.7) {
+      for (const { cell } of this.board.cells.values()) {
+        const p = this.point(cell)
+        if (Math.hypot(at.x - p.x, (at.y - p.y) / sin) < dist) return
+      }
+    }
+    return nearest
   }
   highlight(at?: Point) {
     const c = at ? (this.pick(at)?.cell ?? null) : null
@@ -375,76 +399,105 @@ export class Vista {
   }
 
   resize(top: number, bottom: number) {
+    const initial = this.layoutTall === undefined
+    const tall = innerHeight >= innerWidth
+    const flipped = !initial && this.layoutTall !== tall
+    const oldRelative = this.scale / this.fitted
+    this.layoutTall = tall
     this.width = innerWidth
     this.height = innerHeight
-    const ratio = Math.min(devicePixelRatio || 1, 2.5, Math.sqrt(3000000 / (innerWidth * innerHeight)))
+    const ratio = Math.min(devicePixelRatio || 1, 2.25, Math.sqrt(2500000 / (innerWidth * innerHeight)))
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(this.width, this.height, false)
-    this.home(top, bottom)
-  }
-  home(top: number, bottom: number) {
     this.screen = { x: this.width / 2, y: (top + this.height - bottom) * 0.5 }
-    const prev = this.az
-    this.az = this.yaw
+    // Preserve the user's view through Safari toolbar changes. Rotate the
+    // phone with the same relative framing on both sides of the transition.
+    if (initial || (this.fullFrame && flipped)) this.home(top, bottom)
+    else {
+      this.measure(top, bottom)
+      if (flipped) this.scale = clamp(oldRelative * this.fitted, this.minZoom, this.maxZoom)
+      this.drawGrid()
+    }
+  }
+  private measure(top: number, bottom: number) {
     let l = Infinity,
       r = -Infinity,
       t = Infinity,
       b = -Infinity
+    const ca = Math.cos(this.yaw),
+      sa = Math.sin(this.yaw)
     for (const cell of this.board.open()) {
-      const p = this.projected(...world(cell))
-      l = Math.min(l, p.x)
-      r = Math.max(r, p.x)
-      t = Math.min(t, p.y)
-      b = Math.max(b, p.y)
+      const [x, z] = world(cell)
+      const u = x * ca - z * sa,
+        v = sin * (z * ca + x * sa)
+      l = Math.min(l, u)
+      r = Math.max(r, u)
+      t = Math.min(t, v)
+      b = Math.max(b, v)
     }
-    const tall = this.height > this.width
-    const width = this.width - (tall ? 6 : Math.min(this.width * 0.28, 250))
-    const height = this.height - top - bottom
-    this.fitted = Math.max(1, Math.min(width / (r - l + 3.78), height / (b - t + 3.5)))
-    this.scale = this.fitted
-    this.centre.set(0, 0, 0)
-    this.move(-(l + r) * 0.5 * this.scale, -(t + b) * 0.5 * this.scale)
-    this.fullFrame = true
-    this.az = prev
+    const tall = this.height >= this.width
+    const width = this.width - (tall ? 8 : this.height <= 600 ? Math.min(242, this.width * 0.36) : Math.min(190, this.width * 0.22))
+    this.fitted = Math.max(1, Math.min(width / (r - l + 3.66), (this.height - top - bottom) / (b - t + 3.48)))
+    this.minZoom = this.fitted * 0.92
+    this.maxZoom = Math.max(this.fitted * 1.8, Math.min(62, Math.min(this.width, this.height) * 0.119))
+    return new Vector3(((l + r) * ca + ((t + b) * sa) / sin) / 2, 0, (((t + b) * ca) / sin - (l + r) * sa) / 2)
+  }
+  resetHeading() {
+    this.turnBy = 0
+    this.az = this.yaw = 0
     this.drawGrid()
   }
-  rotate(top: number, bottom: number) {
-    this.yaw = (mod6(Math.round(this.yaw / (TAU / 6)) + 1) * TAU) / 6
-    if (this.fullFrame) this.home(top, bottom)
-    this.changed = true
+  home(top: number, bottom: number) {
+    this.screen = { x: this.width * 0.5, y: (top + this.height - bottom) * 0.5 }
+    this.centre.copy(this.measure(top, bottom))
+    this.scale = this.fitted
+    this.fullFrame = true
+    this.drawGrid()
   }
-  move(dx: number, dy: number) {
-    this.centre.x -= (Math.cos(this.az) * dx + (Math.sin(this.az) * dy) / sin) / this.scale
-    this.centre.z -= ((Math.cos(this.az) * dy) / sin - Math.sin(this.az) * dx) / this.scale
-    const { min, max } = this.land.bounds()
-    this.centre.x = clamp(this.centre.x, min.x - 4, max.x + 4)
-    this.centre.z = clamp(this.centre.z, min.z - 4, max.z + 4)
+  // Committing and undoing change camera limits only. Zoom and focus stay put.
+  refreshLimits(top: number, bottom: number) {
+    this.measure(top, bottom)
+  }
+  get rotating() {
+    return this.turnBy !== 0
+  }
+  rotate(top: number, bottom: number) {
+    if (this.rotating) return
+    this.turnFrom = this.az
+    this.yaw = (mod6(Math.round(this.yaw / (TAU / 6)) + 1) * TAU) / 6
+    this.turnBy = TAU / 6
+    this.turnStart = performance.now()
+    this.measure(top, bottom)
     this.fullFrame = false
     this.changed = true
   }
-  zoom(factor: number, at: Point = this.screen) {
+  // Transform one fixed point on the board from the old pinch centre to
+  // the new one. Clamp once after both zoom and translation have been applied.
+  transform(from: Point, to: Point, factor: number) {
+    if (!Number.isFinite(factor) || factor <= 0 || this.rotating) return
     const old = this.scale
-    this.scale = clamp(old * factor, this.fitted * 0.75, Math.max(72, this.fitted * 3.6))
-    this.move((at.x - this.screen.x) * (1 - this.scale / old), (at.y - this.screen.y) * (1 - this.scale / old))
-    this.drawGrid()
+    this.scale = clamp(old * factor, Math.min(old, this.minZoom), Math.max(old, this.maxZoom))
+    const dx = (from.x - this.screen.x) / old - (to.x - this.screen.x) / this.scale
+    const dz = ((from.y - this.screen.y) / old - (to.y - this.screen.y) / this.scale) / sin
+    const ca = Math.cos(this.az),
+      sa = Math.sin(this.az)
+    this.centre.x = clamp(this.centre.x + ca * dx + sa * dz, this.min.x - 2.8, this.max.x + 2.8)
+    this.centre.z = clamp(this.centre.z + ca * dz - sa * dx, this.min.z - 2.8, this.max.z + 2.8)
+    this.fullFrame = false
+    if (this.scale !== old) this.drawGrid()
+    this.changed = true
   }
-  reveal(c: Axial, top: number, bottom: number) {
-    if (this.fullFrame) return
-    const p = this.point(c)
-    const radius = Math.min(this.scale * 2.3, this.width * 0.33, (this.height - top - bottom) * 0.4)
-    const x = clamp(p.x, radius, this.width - radius)
-    const y = clamp(p.y, top + radius, this.height - bottom - radius)
-    if (x !== p.x || y !== p.y) this.move(x - p.x, y - p.y)
+  zoom(factor: number, at: Point = this.screen) {
+    this.transform(at, at, factor)
   }
-  refit(top: number, bottom: number) {
-    if (!this.fullFrame && this.options.length) {
-      const visible = this.options.some((o) => {
-        const p = this.point(o.cell)
-        return o.count >= 0 && p.x > 23 && p.x < this.width - 23 && p.y > top + 20 && p.y < this.height - bottom - 20
-      })
-      if (!visible) this.fullFrame = true
+  onScreen(top: number, bottom: number, selected?: Axial | null) {
+    const visible = (c: Axial) => {
+      const p = this.point(c)
+      const margin = this.height <= 600 && this.height < this.width ? Math.min(98, this.width * 0.18) : Math.min(13, this.scale * 1.4)
+      const vertical = Math.min(8, this.scale * 1.2)
+      return p.x >= margin && p.x <= this.width - margin && p.y >= top + vertical && p.y <= this.height - bottom - vertical
     }
-    if (this.fullFrame) this.home(top, bottom)
+    return selected ? visible(selected) : !this.options.length || this.options.some((o) => o.count >= 0 && visible(o.cell))
   }
   get radius() {
     return R * this.scale
@@ -452,14 +505,21 @@ export class Vista {
   private last = 0
   private animate = (now: number) => {
     requestAnimationFrame(this.animate)
-    const da = Math.atan2(Math.sin(this.yaw - this.az), Math.cos(this.yaw - this.az))
-    const active = this.drop || Math.abs(da) > 0.001
-    if (!active && !this.changed && (this.renderer instanceof Software || !motion || now - this.last < 83)) return
-    if (Math.abs(da) > 0.001) {
-      this.az = motion && Math.abs(da) > 0.005 ? this.az + da * Math.min(1, 0.016 * (now - this.last)) : this.yaw
+    this.beforeFrame?.()
+    const active = this.drop || this.rotating
+    if (!active && !this.changed && (this.renderer instanceof Software || !motion || now - this.last < 110)) return
+    if (this.rotating) {
+      const t = motion ? clamp((now - this.turnStart) / 295, 0, 1) : 1
+      this.az = this.turnFrom + this.turnBy * t * t * (3 - 2 * t)
+      if (t >= 1) {
+        this.az = this.yaw
+        this.turnBy = 0
+        this.drawGrid()
+      }
     }
+    if (this.gridDirty) this.rebuildGrid()
     if (this.drop) {
-      const t = Math.min(1, (now - this.drop.start) / 310)
+      const t = clamp((now - this.drop.start) / 310, 0, 1)
       this.drop.g.position.y = 0.86 * (1 - t) ** 3 - 0.07 * Math.sin(Math.PI * t)
       if (t === 1) {
         this.drop = null

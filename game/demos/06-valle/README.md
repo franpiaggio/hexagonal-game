@@ -14,23 +14,25 @@ pnpm dev --host
 
 Abrí `/demos/06-valle/` en el servidor de Vite o elegí **Valle Austral** en el [índice](../../index.html). Para probarla en un celular conectado a la misma red, usá la dirección de red que muestra Vite con esa misma ruta.
 
-**Primera jugada.** Elegí **Recodo**, tocá el único `+` junto a la salida del río y confirmá con **Colocar**. Después elegí **Bahía** y probala en el extremo nuevo. Al cerrar el curso hasta el lago completás la segunda etapa de Agua.
+Para la primera jugada, elegí la ficha del medio, con un recodo de río. Tocá el `+` en la salida del río y confirmá con **✓**. Después elegí la ficha con una bahía y probala en el extremo nuevo. Al cerrar el curso hasta el lago completás la segunda etapa de Agua.
 
 ## Controles
 
-En vertical, la mano queda abajo y los encargos arriba. Al girar el celular en horizontal, la mano pasa al costado derecho. Tocá un encargo y elegí **Ver en el mapa** para ver el contorno de la zona. Si tocás un pueblo, aparece su pedido. Al tocar un bosque o un río, se marca su extensión. Desde el menú podés consultar **Cómo jugar**, silenciar los efectos o empezar otra partida.
+En vertical, los encargos y la mano quedan abajo. En horizontal, los encargos quedan a la izquierda y la mano a la derecha. Cada ficha conserva su lugar mientras la tengas en la mano. Tocá un encargo para resaltar la zona y ver qué te falta. Si tocás un pueblo, aparece su pedido. Al tocar un bosque o un río, se marca su extensión. Desde el menú podés consultar **Cómo jugar**, silenciar los efectos o empezar otra partida.
 
 | Acción | Celular | Escritorio |
 | --- | --- | --- |
 | Elegir ficha | Tocá una miniatura | Clic o `1`, `2`, `3` |
 | Probar una posición | Tocá una Celda con `+` | Clic en el `+` |
-| Girar la ficha 60° | Tocá la vista previa, la miniatura activa o el botón de giro | `Q` y `E` para ambos sentidos, o clic derecho |
-| Confirmar | **Colocar** | **Colocar** o `Enter` |
+| Girar la ficha 60° | Tocá la flecha circular de la vista previa | `Q` y `E` para ambos sentidos, o clic derecho |
+| Confirmar | **✓** | **✓** o `Enter` |
 | Cancelar la vista previa | Botón de la cruz | `Esc` |
 | Deshacer la última jugada | Flecha de deshacer | `Z` |
 | Mover y acercar el mapa | Arrastrá con un dedo y separá o juntá dos dedos | Arrastrá y usá la rueda |
-| Girar la cámara 60° | Botón **Girar el mapa** | Mismo botón |
+| Girar la cámara 60° | Menú → **Girar mapa** | Mismo menú |
 | Volver a ver todo el mapa | Botón **Ver todo el mapa** | Mismo botón o `F` |
+
+El zoom sigue el punto entre los dedos. Al mover el Mapa, cambiar de ficha, colocar o deshacer, conservás el nivel de zoom. Si la vista previa queda fuera de pantalla, volvé a ella antes de confirmar. El botón de encuadre se ilumina cuando la vista previa o todas las posiciones posibles quedan fuera de la vista.
 
 ## Cómo se juega
 
@@ -82,9 +84,11 @@ La demo reutiliza el [tablero y las reglas de la 05](../05-juego/rules.ts) y la 
 | Archivo | Responsabilidad |
 | --- | --- |
 | [mapa.ts](mapa.ts) y [partida.ts](partida.ts) | Mapa inicial, reparto, encargos, puntaje, vista previa y guardado. La lógica de la partida funciona sin Three.js. |
-| [main.ts](main.ts) y [style.css](style.css) | Gestos, teclado, mano, encargos y distribución de controles según la orientación. |
+| [gestos.ts](gestos.ts) | Distingue toques, arrastres y pellizcos. Calcula el desplazamiento y el zoom una vez por cuadro. |
+| [fondo.ts](fondo.ts) | Atardecer en la cordillera, bosque y reflejos del lago en Canvas 2D. |
+| [main.ts](main.ts) y [style.css](style.css) | Teclado, mano, encargos y distribución de controles según la orientación. |
 | [vista.ts](vista.ts) y [software.ts](software.ts) | Cámara ortográfica, selección y miniaturas. Si el navegador no ofrece WebGL 2, la CPU dibuja las mismas mallas en Canvas 2D y la imagen queda estática entre interacciones. |
-| [paisaje.ts](paisaje.ts), [vegetacion.ts](vegetacion.ts) y [pueblos.ts](pueblos.ts) | Relieve, nieve, costas, vegetación, casas, muelles, puentes y miradores. En WebGL 2 el agua tiene reflejos animados. |
+| [paisaje.ts](paisaje.ts), [vegetacion.ts](vegetacion.ts) y [pueblos.ts](pueblos.ts) | Relieve, nieve, costas, pehuenes, lengas, lupinos, cabañas, muelles, puentes y miradores. En WebGL 2 el agua tiene reflejos animados. |
 | [sonido.ts](sonido.ts) | Efectos de madera y cuerdas generados con Web Audio a partir de la primera interacción. |
 
 Desde `game/`, ejecutá las [pruebas de Valle Austral](../../scripts/valle.test.ts), las reglas compartidas y la compilación de todas las demos.

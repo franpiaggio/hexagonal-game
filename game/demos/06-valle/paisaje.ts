@@ -67,12 +67,12 @@ export const waterTime = (time: number) => {
 }
 const smooth = (v: number) => Math.min(1, Math.max(0, v))
 const chalk = new Color('#fffaf0'),
-  slate = new Color('#555469'),
-  grey = new Color('#948d80')
+  slate = new Color('#595269'),
+  grey = new Color('#ac8e79')
 const sand = new Color('#eac98c'),
-  grass = new Color('#b5c658'),
-  green = new Color('#81aa46')
-const woods = new Color('#557b41'),
+  grass = new Color('#c2bd5b'),
+  green = new Color('#91af54')
+const woods = new Color('#567940'),
   path = new Color('#f5c687'),
   clay = new Color('#ac733d')
 

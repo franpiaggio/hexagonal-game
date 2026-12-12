@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#164144" />
+    <meta name="theme-color" content="#edc7a1" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="icon" type="image/svg+xml" href="./marca.svg" />
     <title>Valle Austral · Patagonia en miniatura</title>
@@ -15,10 +15,6 @@
       aria-label="Mapa del valle. Tocá un espacio marcado para probar una ficha. Arrastrá para mover y pellizcá para acercarte."
     ></canvas>
     <header>
-      <div class="brand">
-        <img src="./marca.svg" alt="" />
-        <h1>Valle Austral</h1>
-      </div>
       <div id="stats" class="glass">
         <span title="Puntos" aria-label="Puntos"><i data-icon="star"></i><b id="score">0</b></span>
         <span title="Fichas disponibles" aria-label="Fichas disponibles"><i data-icon="tiles"></i><b id="stack">30</b></span>
@@ -28,22 +24,22 @@
         <button class="round" id="menu" aria-label="Menú" data-icon="menu"></button>
       </div>
     </header>
-    <aside id="goals" aria-label="Encargos"></aside>
-    <nav id="camera" aria-label="Controles del mapa">
-      <button class="round" id="undo" aria-label="Deshacer jugada" data-icon="undo" disabled></button>
-      <button class="round" id="orbit" aria-label="Girar el mapa" data-icon="orbit"></button>
-      <button class="round" id="center" aria-label="Ver todo el mapa" data-icon="fit"></button>
-      <button class="round zoom" id="in" aria-label="Acercar" data-icon="plus"></button>
-      <button class="round zoom" id="out" aria-label="Alejar" data-icon="minus"></button>
+    <nav id="camera" aria-label="Zoom">
+      <button class="round" id="in" aria-label="Acercar" data-icon="plus"></button>
+      <button class="round" id="out" aria-label="Alejar" data-icon="minus"></button>
     </nav>
     <div id="bubble" aria-hidden="true" hidden></div>
     <div id="toast" role="status" hidden></div>
     <footer id="dock" hidden>
-      <div id="prompt" aria-live="polite"></div>
-      <div id="actions" hidden>
-        <button class="round" id="cancel" data-icon="close" aria-label="Cancelar"></button>
-        <button class="round" id="rotate" data-icon="turn" aria-label="Girar ficha"></button>
-        <button id="place" class="main"></button>
+      <div id="bar">
+        <button class="round" id="undo" aria-label="Deshacer jugada" data-icon="undo" disabled></button>
+        <aside id="goals" aria-label="Encargos"></aside>
+        <div id="actions" hidden>
+          <button class="round" id="cancel" data-icon="close" aria-label="Cancelar"></button>
+          <button class="round" id="rotate" data-icon="turn" aria-label="Girar ficha"></button>
+          <button class="round" id="place" data-icon="check" aria-label="Colocar"></button>
+        </div>
+        <button class="round" id="center" aria-label="Ver todo el mapa" data-icon="fit"></button>
       </div>
       <section id="hand" aria-label="Fichas disponibles"></section>
     </footer>
@@ -55,7 +51,7 @@
     <div id="loading">
       <img src="./marca.svg" alt="" />
       <div>Valle Austral</div>
-      <span>Armando el paisaje…</span>
+      <span></span>
     </div>
     <script type="module" src="./main.ts"></script>
   </body>

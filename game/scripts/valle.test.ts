@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compatible, edgeOf, tileOf } from '../demos/05-juego/rules.ts'
+import { Gestos } from '../demos/06-valle/gestos.ts'
 import { MAX_TURNS, Partida, START_TILES } from '../demos/06-valle/partida.ts'
 import { neighbor } from '../src/shared/hex.ts'
 import { createRng } from '../src/shared/random.ts'
@@ -214,4 +215,88 @@ test('se rechazan datos dañados y jugadas imposibles del guardado', () => {
     assert.equal(Partida.load(JSON.stringify({ ...valid, moves })), null)
   }
   for (const raw of ['', '{', 'null', '{}', JSON.stringify({ ...valid, shift: 3 })]) assert.equal(Partida.load(raw), null)
+})
+
+const punto = (x: number, y = 140) => ({ x, y })
+
+test('un toque con un temblor pequeño no mueve el mapa y se registra una sola vez', () => {
+  const g = new Gestos()
+  g.down(1, punto(100), true)
+  g.move(1, punto(105, 146))
+  assert.equal(g.sample(), undefined)
+  assert.equal(g.up(1, punto(103)), true)
+  assert.equal(g.up(1, punto(103)), false)
+})
+
+test('un arrastre que vuelve al origen no se convierte en un toque, incluso entre cuadros', () => {
+  for (const sample of [true, false]) {
+    const g = new Gestos()
+    g.down(1, punto(100), true)
+    g.move(1, punto(130))
+    if (sample) assert.deepEqual(g.sample(), { from: punto(100), to: punto(130), factor: 1 })
+    g.move(1, punto(100))
+    assert.equal(g.up(1, punto(100)), false)
+  }
+})
+
+test('dos dedos que avanzan juntos desplazan el mapa sin alterar el zoom', () => {
+  const g = new Gestos()
+  g.down(1, punto(100), true)
+  g.down(2, punto(200), true)
+  g.move(1, punto(135, 160))
+  g.move(2, punto(235, 160))
+  assert.deepEqual(g.sample(), { from: punto(150), to: punto(185, 160), factor: 1 })
+  assert.equal(g.sample(), undefined)
+})
+
+test('el pellizco conserva el centro y soltar los dedos en cualquier orden no selecciona una Celda', () => {
+  for (const first of [1, 2]) {
+    const g = new Gestos()
+    g.down(1, punto(100), true)
+    g.down(2, punto(200), true)
+    g.move(1, punto(75))
+    g.move(2, punto(225))
+    assert.deepEqual(g.sample(), { from: punto(150), to: punto(150), factor: 1.5 })
+    const ends = [punto(75), punto(225)]
+    assert.equal(g.up(first, ends[first - 1]), false)
+    assert.equal(g.sample(), undefined)
+    assert.equal(g.up(3 - first, ends[2 - first]), false)
+    assert.equal(g.active, false)
+  }
+})
+
+test('una cancelación descarta el gesto pendiente y permite el siguiente toque', () => {
+  const g = new Gestos()
+  g.down(1, punto(100), true)
+  assert.equal(g.up(1, punto(100), true), false)
+  g.down(2, punto(100), true)
+  g.move(2, punto(140))
+  g.cancel()
+  assert.equal(g.active, false)
+  assert.equal(g.sample(), undefined)
+  assert.equal(g.up(2, punto(140)), false)
+  g.down(3, punto(100), true)
+  assert.equal(g.up(3, punto(100)), true)
+})
+
+test('al cruzar los dedos el zoom se retoma desde la nueva separación sin saltos', () => {
+  const g = new Gestos()
+  g.down(1, punto(100), true)
+  g.down(2, punto(200), true)
+  g.move(1, punto(150))
+  g.move(2, punto(150))
+  assert.equal(g.sample(), undefined)
+  g.move(1, punto(175))
+  g.move(2, punto(125))
+  assert.equal(g.sample(), undefined)
+  g.move(1, punto(180))
+  g.move(2, punto(120))
+  assert.deepEqual(g.sample(), { from: punto(150), to: punto(150), factor: 1.2 })
+  // Los dedos se cruzan entre cuadros, sin ninguna muestra con distancia cero.
+  g.move(1, punto(70))
+  g.move(2, punto(230))
+  assert.equal(g.sample(), undefined)
+  g.move(1, punto(90))
+  g.move(2, punto(210))
+  assert.deepEqual(g.sample(), { from: punto(150), to: punto(150), factor: 0.75 })
 })
