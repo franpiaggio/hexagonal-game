@@ -14,7 +14,7 @@ import {
   WebGLRenderer,
 } from 'three'
 import { type Axial } from '../../src/shared/hex.ts'
-import { type Board, tileOf } from '../05-juego/rules.ts'
+import { Board, tileOf } from '../05-juego/rules.ts'
 import { cornerOf } from '../05-juego/terrain.ts'
 import { Landscape, miniature, release } from '../06-valle/paisaje.ts'
 import { Software as Tarjetas } from '../06-valle/software.ts'
@@ -22,7 +22,8 @@ import { type Point } from '../06-valle/gestos.ts'
 import { Software } from '../08-bahia/software.ts'
 import { Camara, clamp, MAR, world } from './camara.ts'
 import { Lago, type Luz } from './lago.ts'
-import { amarres, celda, id, type Zona, type Pieza } from './partida.ts'
+import { amarres, celda, id, vecinas, type Zona, type Pieza } from './partida.ts'
+import { createRng } from '../../src/shared/random.ts'
 import { variante } from '../../src/shared/variante.ts'
 import { terreno } from '../08-bahia/terreno.ts'
 import { patio } from '../08-bahia/plaza.ts'
@@ -32,6 +33,8 @@ import { civico } from './civico.ts'
 import { lanin } from './lanin.ts'
 import { imprimir } from './postal.ts'
 import { muelle } from './muelle.ts'
+import { agua } from './agua.ts'
+import { BASE } from './encargos.ts'
 import { costa } from './costa.ts'
 
 const amber = new Color(0xffbe53)
@@ -49,14 +52,25 @@ export function tarjeta(canvas: HTMLCanvasElement, kind: Pieza) {
   if (kind === 'soto' || kind === 'linde') {
     def.edges.fill('pradera')
   }
-  const obj = miniature(
-    { def, cell: { q: 0, r: 0 }, rot: 0 },
-    kind === 'linde'
-      ? { ...art, flora: () => muelle('bariloche', 5) }
-      : kind === 'soto'
-        ? { ...art, flora: (_p, f, around) => patio(f, around) }
-        : art,
-  )
+  const obj =
+    kind === 'lago'
+      ? new Group()
+      : miniature(
+          { def, cell: { q: 0, r: 0 }, rot: 0 },
+          kind === 'linde'
+            ? { ...art, flora: () => muelle('bariloche', 5) }
+            : kind === 'soto'
+              ? { ...art, flora: (_p, f, around) => patio(f, around) }
+              : art,
+        )
+  if (kind === 'lago') {
+    const b = new Board(createRng(91)),
+      cell = { q: 0, r: 0 }
+    b.put(def, 0, cell)
+    const m = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
+    obj.add(new Mesh(agua(b, cell), m))
+    obj.position.y = 0.3
+  }
   const scene = new Scene(),
     sun = new DirectionalLight()
   scene.add(obj, sun)
@@ -109,6 +123,13 @@ export class Escena {
   private h = 1
   private light: Luz = 'tarde'
   private open: Axial[] = []
+  private valores = new Map<string, number>()
+  opciones(celdas: Axial[], valores: Map<string, number>) {
+    this.open = celdas
+    this.valores = valores
+    this.visibles = this.guias()
+    this.lastFx = -Infinity
+  }
   private visibles: Axial[] = []
   private celdas: Axial[] = []
   private mallas = new Map<string, Mesh>()
@@ -185,7 +206,7 @@ export class Escena {
       zona +
       '|' +
       [...board.cells]
-        .map(([k, p]) => k + (p.def.kind === 'linde' ? 'm' : ''))
+        .map(([k, p]) => k + p.def.kind)
         .sort()
         .join(';')
     if (this.borde !== borde) {
@@ -208,12 +229,18 @@ export class Escena {
     for (const [k, p] of board.cells) {
       const tipo = p.def.kind
       const n = variante(p.def)
-      if (tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
+      if (tipo !== 'lago' && tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
       const lado = barcos.get(k) ?? -1
-      const clave = [k, tipo, n, lado, zona].join('/')
+      const vecindad =
+        tipo === 'lago'
+          ? vecinas(p.cell)
+              .map((c) => board.get(c)?.def.kind ?? '-')
+              .join(',')
+          : ''
+      const clave = [k, tipo, p.def.id, n, lado, zona, vecindad].join('/')
       let mesh = this.mallas.get(clave)
       if (!mesh) {
-        const g = tipo === 'linde' ? muelle(zona, lado) : n === 1 ? civico() : lanin()
+        const g = tipo === 'lago' ? agua(board, p.cell) : tipo === 'linde' ? muelle(zona, lado) : n === 1 ? civico() : lanin()
         mesh = new Mesh(g, this.material)
         mesh.position.copy(world(p.cell))
         mesh.userData.cell = p.cell
@@ -279,7 +306,11 @@ export class Escena {
         return arboles
       },
     }
-    this.land.sync(board)
+    // La superficie de cada lago tiene su propia malla. Filtrar el agua
+    // evita que se mezcle el Terreno de la 05 a través de la orilla.
+    const tierra = board.clone()
+    for (const [k, p] of board.cells) if (p.def.kind === 'lago') tierra.cells.delete(k)
+    this.land.sync(tierra)
     this.obras.sync(casas, chosen)
     this.root.updateMatrixWorld(true)
     this.open = open
@@ -290,7 +321,7 @@ export class Escena {
       for (const v of mesh.geometry.userData.chimneys ?? []) this.fires.push(new Vector3().fromArray(v).add(mesh.position))
     }
     let size = 14
-    for (const { cell } of board.cells.values()) {
+    for (const { cell } of tierra.cells.values()) {
       const g = this.land.at(cell)!
       g.userData.cell = cell
       const geo = (g.children[1] as Mesh).geometry
@@ -301,7 +332,7 @@ export class Escena {
         for (let i = 0; i < pos.count; i++) {
           const y = pos.getY(i),
             d = clamp(-y / 0.38, 0, 1)
-          if (y < MAR) pos.setY(i, MAR)
+          if (y < -0.85) pos.setY(i, -0.85)
           col.setXYZ(i, col.getX(i) * (0.87 - 0.34 * d), col.getY(i) * 0.95 + 0.028 * d, col.getZ(i) + 0.056 * d)
         }
         geo.computeBoundingSphere()
@@ -334,7 +365,7 @@ export class Escena {
     this.obras.tick(t)
     this.obras.tick(t + 1000)
     this.camera.dirty = this.draw.shadowMap.needsUpdate = true
-    return imprimir(this.scene, this.root, this.sun, this.zona!, this.light, nombre, lago, this.celdas)
+    return imprimir(this.scene, this.zona!, this.light, nombre, lago, this.celdas)
   }
   zoomCasa() {
     const h = this.selected[0]
@@ -386,7 +417,7 @@ export class Escena {
   // recorrer los triángulos de todas las casas por cada signo.
   private guias() {
     const c = this.camera
-    if (!this.open.length || this.arranque || c.tilt > 1.03) return this.open
+    if (!this.open.length || this.arranque || c.tilt > 0.96) return this.open
     const siluetas = this.celdas.map((cell) => {
       const base = world(cell, MAR)
       const pie = c.project(base)
@@ -416,6 +447,7 @@ export class Escena {
         d = dist
       }
     }
+    if (cerca && this.camera.tilt > 0.96) return { cell: cerca }
     const hit = this.camera
       .cast(point)
       .intersectObject(this.root, true)
@@ -425,9 +457,9 @@ export class Escena {
       if (cell) return { cell, casa: hit.object.userData.casa }
     }
     if (cerca) return { cell: cerca }
-    const agua = this.camera.plane(point, MAR)
-    if (!agua) return
-    const cell = celda(agua.x, agua.z)
+    const plano = this.camera.plane(point, MAR)
+    if (!plano) return
+    const cell = celda(plano.x, plano.z)
     if (!this.ubicaciones.has(id(cell))) return { cell }
   }
   frame(time: number) {
@@ -450,21 +482,8 @@ export class Escena {
         r.setPixelRatio(Math.min(busy ? 1 : 2, Math.sqrt((busy ? 230000 : 1600000) / (this.w * this.h))))
         r.setSize(this.w, this.h)
       }
-      const mirror = !(cpu && busy) && c.tilt < 0.96
-      if (mirror) {
-        // Reflejar en el plano del lago. Se reutiliza la misma superficie
-        // de dibujo, antes de la pasada principal con sombras.
-        this.root.scale.y = -1
-        this.root.position.y = 2 * MAR
-        this.sun.castShadow = false
-        r.render(this.scene, c.cam)
-        this.agua.capture(r.domElement)
-        this.sun.castShadow = true
-        this.root.scale.y = 1
-        this.root.position.y = 0
-      }
       r.render(this.scene, c.cam)
-      this.agua.compose(c, this.light, mirror)
+      this.agua.compose(c, this.light, this.celdas)
       c.dirty = false
     }
     this.agua.draw(time, busy)
@@ -512,11 +531,14 @@ export class Escena {
     }
     if (this.visibles.length) {
       const cerca = c.focal / c.distance
-      const escala = clamp(cerca / 37, 0.4, 1)
+      const escala = clamp(cerca / 22, 0.56, 1)
       for (const cell of this.visibles) {
         const p = this.marca(cell)
         if (!p.visible || p.x < 0 || p.x > this.w || p.y < 0 || p.y > this.h) continue
         const central = this.arranque && cell.q === 0 && cell.r === 0
+        const puntos = this.valores.get(id(cell)) ?? BASE
+        const premio = puntos > BASE && !this.arranque
+        const combo = puntos >= BASE + 20
         if (this.arranque || c.tilt > 0.57) {
           const center = world(cell, MAR)
           g.beginPath()
@@ -527,12 +549,14 @@ export class Escena {
           }
           g.closePath()
           g.lineWidth = central ? 2 : 1
-          g.fillStyle = central ? '#f4f4da2d' : '#ecffff09'
+          g.fillStyle = central ? '#fffbdfbd' : combo ? '#ffcf676b' : premio ? '#fff9db6b' : '#fffde733'
           g.fill()
-          g.strokeStyle = central ? '#fffadac4' : '#daf5ff54'
+          if (!central) g.setLineDash([4, 4])
+          g.strokeStyle = central ? '#b16931' : night ? '#fff6ca7a' : combo ? '#a75e1d' : '#345b4575'
           g.stroke()
+          g.setLineDash([])
         }
-        const r = central ? 18 : Math.max(6, 12 * escala)
+        const r = central ? 20 : premio ? Math.max(11, 16 * escala) : Math.max(7, 12 * escala)
         if (central) {
           g.beginPath()
           g.arc(p.x, p.y, r + 5 + 1.3 * Math.sin(t * 3), 0, Math.PI * 2)
@@ -541,17 +565,25 @@ export class Escena {
         }
         g.beginPath()
         g.arc(p.x, p.y, r, 0, Math.PI * 2)
-        g.fillStyle = central ? '#ffe39c' : '#144b54aa'
+        g.fillStyle = central ? '#b7552f' : combo ? '#ba5126' : premio ? '#216353' : '#2957499e'
         g.fill()
-        g.strokeStyle = central ? '#fff4cf' : '#dcfcffba'
+        g.strokeStyle = central || combo ? '#fff4cf' : '#ffffe7b8'
         g.lineWidth = 1.25
         g.stroke()
         g.beginPath()
+        if (premio) {
+          g.font = 'bold ' + Math.floor(r * 0.87) + 'px DM, sans-serif'
+          g.textAlign = 'center'
+          g.textBaseline = 'middle'
+          g.fillStyle = '#ffffec'
+          g.fillText(String(puntos), p.x, p.y + 0.4, r * 1.7)
+          continue
+        }
         g.moveTo(p.x - r * 0.44, p.y)
         g.lineTo(p.x + r * 0.44, p.y)
         g.moveTo(p.x, p.y - r * 0.44)
         g.lineTo(p.x, p.y + r * 0.44)
-        g.strokeStyle = central ? '#1c504c' : '#effffce8'
+        g.strokeStyle = '#fffceb'
         g.lineCap = 'round'
         g.lineWidth = central ? 2.6 : 1.8
         g.stroke()
@@ -581,7 +613,7 @@ export class Escena {
       }
     }
     if (this.chosen) {
-      const center = world(this.chosen, 0.1)
+      const center = world(this.chosen, 0.13)
       g.beginPath()
       for (let i = 0; i < 6; i++) {
         const [x, z] = cornerOf(i, 1.985)

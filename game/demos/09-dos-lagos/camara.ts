@@ -22,7 +22,7 @@ export class Camara {
   private h = 1
   private motion = typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches
   private max = 68
-  private preset: 'port' | 'map' | 'home' | null = 'home'
+  private preset: 'port' | 'map' | 'home' | null = 'map'
   private extent: Axial[] = []
   private towns: Axial[] = []
   private reframing = false
@@ -169,17 +169,35 @@ export class Camara {
   private lookHeight(v: Vector3) {
     return Math.max(0.65, 0.5 * (this.surface?.(v.x, v.z) ?? 0))
   }
+  // En vista de Mapa sólo alejamos si ya no entran los bordes jugables.
+  // Cuando el jugador mueve la cámara, el encuadre queda bajo su control.
+  ajustar() {
+    if (this.preset !== 'map') return
+    const d = this.sideways ? 150 : 15
+    const fuera = this.extent.some((cell) => {
+      const p = this.project(world(cell))
+      const margen = Math.min(100, (3.8 * this.focal) / this.distance)
+      return (
+        !p.visible ||
+        p.x < margen + 8 ||
+        p.x > this.w - margen - d ||
+        p.y < margen + (this.sideways ? 5 : 83) ||
+        p.y > this.h - margen - (this.sideways ? 8 : Math.min(184, this.h * 0.24))
+      )
+    })
+    if (fuera) this.map()
+  }
   map(cells: Axial[] = this.extent) {
     this.extent = cells
     const { x, z, points } = this.bounds(0)
-    const pitch = 69 * deg,
+    const pitch = 63 * deg,
       si = Math.sin(pitch),
       co = Math.cos(pitch)
     // Reservar el espacio de los controles y las seis Celdas donde puede
     // continuar la construcción. La grilla vacía usa el origen sin NaN.
-    const half = Math.max(95, this.w / 2 - (this.sideways ? 101 : 23))
-    const top = this.sideways ? Math.min(119, this.h * 0.36) : Math.min(159, this.h * 0.23)
-    const bottom = this.h - (this.sideways ? 20 : Math.min(226, this.h * 0.285))
+    const half = Math.max(95, this.w / 2 - (this.sideways ? 156 : 20))
+    const top = this.sideways ? 26 : Math.min(138, this.h * 0.19)
+    const bottom = this.h - (this.sideways ? 23 : Math.min(224, this.h * 0.28))
     const mid = (bottom + top) / 2
     const base = ((1 + this.cam.projectionMatrix.elements[9]) * this.h) / 2
     const margin = Math.max(64, (bottom - top) / 2 - 17)

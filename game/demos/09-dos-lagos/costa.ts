@@ -2,8 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { axialToWorld, neighbor } from '../../src/shared/hex.ts'
 import { createRng, valueNoise } from '../../src/shared/random.ts'
 import type { Board } from '../05-juego/rules.ts'
-import { APOTHEM, R } from '../05-juego/terrain.ts'
-import { MAR } from './camara.ts'
+import { APOTHEM, R, fieldOf, sampleAt } from '../05-juego/terrain.ts'
 import { amarres, id } from './partida.ts'
 
 type Punto = [x: number, y: number, z: number]
@@ -13,8 +12,8 @@ const toba = [0x826864, 0xb98f74, 0xb17958, 0x8b7e71, 0x706465]
 const mezclar = (a: number, b: number, t: number) => a + (b - a) * t
 const interpolar = (a: Punto, b: Punto, t: number): Punto => [mezclar(a[0], b[0], t), mezclar(a[1], b[1], t), mezclar(a[2], b[2], t)]
 
-/** Ribera entre la pared de cada ficha y el plano del agua. Al ocupar un
- * hueco desaparece también la orilla de sus vecinos que miraba hacia él. */
+/** Sólo las aristas compartidas entre tierra y lago tienen orilla.
+ * El ripio queda del lado seco y deja libres las futuras Celdas del Mapa. */
 export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry | null {
   if (!board.cells.size) return null
   const xyz: number[] = [],
@@ -30,16 +29,20 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     punto(d, n)
   }
   const puertos = amarres(board)
-  const tramos = [...board.cells.values()].flatMap(({ cell, def }) =>
-    [0, 1, 2, 3, 4, 5].filter((k) => !board.get(neighbor(cell, k))).map((k) => ({ cell, k, monte: def.kind === 'monte' })),
-  )
+  const tramos = [...board.cells.values()].flatMap((p) => {
+    if (p.def.kind === 'lago') return []
+    const { cell, def } = p
+    const vecinos = [0, 1, 2, 3, 4, 5].map((k) => board.get(neighbor(cell, k)))
+    const campos = [fieldOf(p), ...vecinos.flatMap((v) => (v && v.def.kind !== 'lago' ? [fieldOf(v)] : []))]
+    return vecinos.flatMap((v, k) => (v?.def.kind === 'lago' ? [{ cell, k, campos, monte: def.kind === 'monte' }] : []))
+  })
   if (!tramos.length) return null
 
-  // Un presupuesto por borde limita el costo incluso en archipiélagos.
+  // Acotar el detalle de los cantos incluso con muchas costas.
   const limite = Math.floor(15000 / tramos.length)
   const cortes = Math.min(12, Math.max(2, Math.floor(limite / 12)))
   const sur = zona === 'lacar'
-  for (const { cell, k, monte } of tramos) {
+  for (const { cell, k, monte, campos } of tramos) {
     const hasta = xyz.length + limite * 9
     const entra = (caras: number) => xyz.length + caras * 9 <= hasta
     const [x, z] = axialToWorld(cell.q, cell.r, R)
@@ -52,24 +55,21 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     const roca = monte || rng.chance(sur ? 0.24 : 0.48)
     const paleta = roca ? granito : toba
 
-    // En una punta las dos normales se separan. En una ensenada se
-    // cruzan. Cada extremo de la franja sigue la bisectriz compartida.
-    const inicio = (board.get(neighbor(cell, k + 1)) ? 1 : -1) / Math.sqrt(3)
-    const fin = (board.get(neighbor(cell, k - 1)) ? -1 : 1) / Math.sqrt(3)
+    // Muestrear el mismo Terreno que hay debajo. La franja se angosta
+    // hacia las puntas y su borde interior sigue los claros del pasto.
     const seccion = (u: number) => {
       const dx = x + nx * APOTHEM - nz * u
       const dz = z + nz * APOTHEM + nx * u
-      const giro = mezclar(inicio, fin, (1 + u) / 2)
-      const pie = (ancho: number, y: number): Punto => [dx + (nx - nz * giro) * ancho, y, dz + (nz + nx * giro) * ancho]
       const onda = valueNoise(dx * 2.4, dz * 2.4, 720)
-      const pendiente = valueNoise(dx * 0.85, dz * 0.85, 218)
-      const ancho = 0.155 + 0.177 * onda + 0.083 * pendiente + (1 - u * u) * (roca ? -0.025 : 0.175)
-      return [
-        pie(0, -0.049 - 0.06 * pendiente),
-        pie(ancho * (0.19 + 0.17 * pendiente), -0.165 - 0.056 * onda),
-        pie(ancho * 0.82, MAR + 0.035 + 0.018 * onda),
-        pie(ancho, MAR),
-      ]
+      const ancho = 0.088 + 0.083 * onda + (1 - u * u) * (roca ? 0.038 : 0.119)
+      const pie = (t: number, h: number): Punto => {
+        const d = ancho * t
+        const l = u * (1 - d / APOTHEM)
+        const px = x + nx * (APOTHEM - d) - nz * l
+        const pz = z + nz * (APOTHEM - d) + nx * l
+        return [px, sampleAt(campos, px, pz).h + h, pz]
+      }
+      return [pie(0, 0.002), pie(0.21, 0.014), pie(0.76, 0.016), pie(1, -0.009)]
     }
     // La cantidad de divisiones no afecta a los grupos de rocas ya colocados.
     const sombra = createRng(seed ^ 3173)
@@ -82,35 +82,16 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
         c.setHex(tintes[i])
         const luz = 0.88 + sombra() * 0.21
         const baja = luz * (i === 2 ? 0.62 : 0.91)
-        cara(a[i], b[i], a[i + 1], luz, luz, baja)
-        cara(b[i], b[i + 1], a[i + 1], luz, baja, baja)
+        cara(a[i], a[i + 1], b[i], luz, baja, luz)
+        cara(b[i], a[i + 1], b[i + 1], luz, baja, baja)
       }
     }
-    const orilla = (u: number, i = 3) => {
+    const orilla = (u: number, i: number) => {
       const t = Math.max(0, Math.min(1, (u + 1) * 0.5)) * cortes
       const j = Math.min(cortes - 1, Math.floor(t))
       return interpolar(borde[j][i], borde[j + 1][i], t - j)
     }
-    // Media luna de espuma, interrumpida por pequeños remansos.
-    for (let j = 0; j < 4 && entra(2); j++) {
-      const u = -0.785 + j * 0.48 + 0.12 * rng()
-      const largo = 0.055 + 0.131 * rng()
-      const d = 0.038 + 0.17 * rng()
-      const ola = (t: number, h: number): Punto => {
-        const [px, , pz] = orilla(u + largo * t)
-        return [px + nx * (d + h), MAR + 0.009, pz + nz * (d + h)]
-      }
-      c.setHex(j % 2 ? 0xd8f3ed : 0xbbe6d6)
-      const a = ola(-1, 0.048),
-        b = ola(0, 0),
-        e = ola(1, 0.062),
-        f = ola(0, 0.023 + 0.022 * rng())
-      cara(a, b, f, 0.62, 1.22, 1)
-      cara(b, e, f, 1.22, 0.59, 1)
-    }
-
-    // Los cantos grandes nacen en el agua. Los chicos se apoyan en el
-    // ripio moldeado arriba, con el anillo inferior hundido en la pendiente.
+    // Los cantos y sus bases quedan dentro de la franja de ripio.
     function piedra(p: Punto, r: number, grande: boolean) {
       const [px, y, pz] = p
       const n = grande ? 6 : 4
@@ -125,7 +106,7 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
           w = r * (0.8 + 0.27 * rng())
         const dx = w * Math.cos(t),
           dz = w * Math.sin(t)
-        base.push([px + dx, Math.max(MAR, y - 0.62 * r), pz + dz])
+        base.push([px + dx, y - 0.62 * r, pz + dz])
         hombro.push([px + 0.72 * dx + 0.12 * dz, y + h * (0.47 + rng() * 0.25), pz + 0.7 * dz - 0.13 * dx])
       }
       for (let j = 0; j < n; j++) {
@@ -143,20 +124,18 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     for (let j = 0; j < (roca ? 4 : 2); j++) {
       const u = centro + mano * [0, 0.31, -0.27, 0.5][j]
       if (embarcadero && Math.abs(u) < 0.57) continue
-      const p = orilla(u)
-      const r = (roca ? 0.29 : 0.173) * [1, 0.72, 0.56, 0.45][j] * (0.83 + 0.33 * rng())
-      const d = r * (rng() - 0.66)
-      p[0] += nx * d
-      p[2] += nz * d
-      const grande = r > 0.14 && entra(25)
+      const p = orilla(u, 2)
+      const ancho = APOTHEM - (p[0] - x) * nx - (p[2] - z) * nz
+      const r = Math.min(ancho * 0.83, (roca ? 0.151 : 0.081) * [1, 0.72, 0.56, 0.45][j] * (0.83 + 0.33 * rng()))
+      const grande = r > 0.091 && entra(25)
       if (entra(4)) piedra(p, r, grande)
     }
     const matas = roca ? 1 : rng.int(2, 4)
     for (let j = 0; j < matas && entra(5); j++) {
       const u = -mano * (0.42 + j * 0.119 + 0.09 * rng())
       if (embarcadero && Math.abs(u) < 0.63) continue
-      const [px, y, pz] = orilla(u, 1)
-      const h = 0.13 + rng() * 0.2
+      const [px, y, pz] = orilla(u, 2)
+      const h = 0.1 + rng() * 0.16
       c.setHex(rng.pick(sur ? [0x9ea039, 0xd6a73c, 0x7f923d] : [0x81a93e, 0x5e9138, 0xa4bb3f]))
       for (let i = 0; i < 5; i++) {
         const t = (tau * i) / 5,
@@ -165,7 +144,7 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
         cara(
           [px + dz * 0.029, y - 0.055, pz - dx * 0.029],
           [px - dz * 0.029, y - 0.055, pz + dx * 0.029],
-          [px + dx * 0.101, y + h * (0.5 + rng() * 0.58), pz + dz * 0.101],
+          [px + dx * 0.064, y + h * (0.5 + rng() * 0.58), pz + dz * 0.064],
           0.46,
           0.46,
           1.46,
@@ -189,7 +168,7 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     for (let j = 0; j < 14 && entra(4); j++) {
       const u = rng() * 1.73 - 0.865
       const p = interpolar(orilla(u, 1), orilla(u, 2), 0.23 + 0.73 * rng())
-      piedra(p, 0.019 + rng() ** 2 * 0.052, false)
+      piedra(p, 0.011 + rng() ** 2 * 0.024, false)
     }
   }
   const g = new BufferGeometry()

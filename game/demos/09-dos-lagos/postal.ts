@@ -1,22 +1,13 @@
-import type { Group, DirectionalLight, Scene } from 'three'
+import type { Scene } from 'three'
 import { Software } from '../08-bahia/software.ts'
-import { Camara, MAR } from './camara.ts'
+import { Camara } from './camara.ts'
 import { Lago, type Luz } from './lago.ts'
 import type { Axial } from '../../src/shared/hex.ts'
 import type { Zona } from './partida.ts'
 
 // Una cámara independiente hace la postal con las mismas mallas del Mapa.
 // No depende de los píxeles que el navegador conserve del último cuadro WebGL.
-export function imprimir(
-  scene: Scene,
-  root: Group,
-  sun: DirectionalLight,
-  zona: Zona,
-  luz: Luz,
-  nombre: string,
-  subtitulo: string,
-  cells: Axial[] = [],
-) {
+export function imprimir(scene: Scene, zona: Zona, luz: Luz, nombre: string, subtitulo: string, cells: Axial[] = []) {
   const w = 1200,
     h = 782
   const lienzo = () => document.createElement('canvas')
@@ -25,6 +16,7 @@ export function imprimir(
     papel = lienzo()
   const cam = new Camara()
   cam.setCells(cells)
+  cam.home()
   cam.resize(w, h)
   cam.update()
   const agua = new Lago(mar)
@@ -32,20 +24,8 @@ export function imprimir(
   agua.resize(w, h)
   const render = new Software(vista)
   render.setSize(w, h)
-  try {
-    root.scale.y = -1
-    root.position.y = 2 * MAR
-    sun.castShadow = false
-    render.render(scene, cam.cam)
-    agua.capture(vista)
-  } finally {
-    root.scale.y = 1
-    root.position.y = 0
-    sun.castShadow = true
-    root.updateMatrixWorld(true)
-  }
   render.render(scene, cam.cam)
-  agua.compose(cam, luz, true)
+  agua.compose(cam, luz, cells)
   agua.draw(0, false)
   papel.width = w + 56
   papel.height = h + 175

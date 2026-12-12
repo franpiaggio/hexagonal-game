@@ -1,9 +1,14 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
+import { APOTHEM } from '../05-juego/terrain.ts'
+import { NIVEL_LAGO } from './agua.ts'
 
 type Point = [number, number, number]
 type Zona = 'bariloche' | 'lacar'
-const tau = Math.PI * 2,
-  agua = -0.38
+const tau = Math.PI * 2
+const escala = 0.69
+const amarre = 3.429
+const inicio = 1.08
+const escalaRampa = (2 * APOTHEM - inicio) / amarre
 const iron = 0x213a45,
   black = 0x1c2832,
   navy = 0x153954,
@@ -95,18 +100,19 @@ class Port {
   // su línea de flotación a pesar de la diferencia de escala con la tierra.
   ajustarAlBorde() {
     for (let i = 0; i < this.positions.length; i += 3) {
-      this.positions[i] *= 0.58
-      const y = this.positions[i + 1]
-      this.positions[i + 1] = y < agua ? agua : y < 0 ? y : y * 0.72
-      this.positions[i + 2] = 1.08 + this.positions[i + 2] * 0.556
+      this.positions[i] *= escala
+      this.positions[i + 1] *= escala
+      // El paseo termina sobre el centro de la Celda contigua. La
+      // rampa arranca en el último tablón del sendero del galpón.
+      this.positions[i + 2] = inicio + this.positions[i + 2] * escalaRampa
     }
   }
   mesh() {
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new Float32BufferAttribute(this.positions, 3))
     geometry.setAttribute('color', new Float32BufferAttribute(this.colors, 3))
-    const pos = geometry.getAttribute('position')
-    for (let i = 0; i < pos.count; i++) pos.setY(i, Math.max(agua, pos.getY(i)))
+    // Dejar la obra viva y los pies de los pilotes un poco sumergidos.
+    // Aplanarlos en la superficie provoca parpadeos al girar la cámara.
     geometry.computeVertexNormals()
     return geometry
   }
@@ -506,7 +512,7 @@ export function muelle(zona: Zona, lado = 0): BufferGeometry {
   const andino = zona === 'bariloche'
   if (lado >= 0) {
     embarcadero(b, andino)
-    b.at(0.166, agua, 3.429)
+    b.at(0.166, NIVEL_LAGO / escala, amarre)
     paseo(b, andino)
     b.ajustarAlBorde()
   }

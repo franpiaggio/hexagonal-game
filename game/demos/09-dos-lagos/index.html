@@ -3,44 +3,67 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#255d63" />
-    <title>Dos Lagos · Patagonia en miniatura</title>
+    <meta name="theme-color" content="#d0d2ae" />
+    <title>Dos Lagos · Tres fichas</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <canvas id="mar" aria-hidden="true"></canvas>
-    <canvas id="game" aria-label="Tocá el agua para construir. Arrastrá para girar. Con dos dedos podés mover y acercar."></canvas>
+    <canvas
+      id="game"
+      aria-label="Tablero. Tocá un hueco para probar una ficha. Arrastrá para girar. Con dos dedos podés mover y acercar."
+    ></canvas>
     <canvas id="fx" aria-hidden="true"></canvas>
-    <main>
+    <main hidden>
       <header>
         <button class="round" id="menu" aria-label="Menú"></button>
-        <h1>Dos Lagos</h1>
+        <button id="tarea" aria-live="polite">
+          <span id="score"></span>
+          <span id="stars"></span>
+          <span id="left"></span>
+        </button>
         <button class="round" id="light" aria-label="Cambiar luz"></button>
       </header>
-      <button id="tarea" aria-label="Ver objetivos" aria-live="polite"></button>
+      <div id="intro">
+        <svg
+          viewBox="0 0 148 32"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="1.6"
+          aria-hidden="true"
+        >
+          <path d="M1 28h35l17-17 7 7L74 2l19 22 10-10 13 14h31M48 28l12-10m6-5 6 2 4-5 9 5m1 13h24m-71 0h14" />
+          <circle cx="92" cy="9" r="5" stroke="none" fill="#cd693b" />
+        </svg>
+        <h1>Dos Lagos</h1>
+        <p>Elegí una ficha y tocá un <b>+</b></p>
+      </div>
+      <button id="recetas" aria-label="Ver combinaciones y puntos" hidden></button>
       <section id="dock">
-        <span id="pista">Tocá el agua para empezar</span>
         <output aria-live="polite" id="toast" hidden></output>
         <nav aria-label="Cámara">
           <button class="circle" id="undo" aria-label="Deshacer"></button>
           <div id="views">
-            <button id="port" aria-label="Ver el barrio de cerca"></button>
-            <button id="home" aria-label="Ver desde el lago"></button>
-            <button id="map" aria-label="Ver el mapa"></button>
+            <button id="port" aria-label="Acercar al barrio"></button>
+            <button id="home" aria-label="Ver la cordillera"></button>
+            <button id="map" aria-label="Ver todo el mapa"></button>
           </div>
           <button class="circle" id="hide" aria-label="Ocultar controles"></button>
         </nav>
-        <section id="pieces" aria-label="Construcción"></section>
         <section id="preview" hidden>
           <button id="cancel" aria-label="Cancelar"></button>
-          <button id="remove" aria-label="Quitar ficha"></button>
           <button id="inspect" aria-label="Ver de cerca"></button>
           <button id="lower" aria-label="Bajar un piso" hidden></button>
           <output id="count" aria-live="polite" hidden></output>
           <button id="higher" aria-label="Subir un piso" hidden></button>
           <button id="reroll" aria-label="Otro diseño"></button>
+          <output id="delta" aria-live="polite"></output>
           <button id="accept" aria-label="Confirmar"></button>
         </section>
+        <section id="pieces" aria-label="Elegí una de las tres fichas"></section>
+        <button class="primary" id="result" hidden>Ver resultado</button>
       </section>
     </main>
     <button id="show" class="circle" hidden aria-label="Mostrar controles"></button>
@@ -50,32 +73,31 @@
         <button class="circle" id="close" aria-label="Cerrar"></button>
       </div>
       <div id="guide">
-        <div class="estaciones" aria-label="Estación">
-          <button id="bariloche">Verano</button>
-          <button id="lacar">Otoño</button>
-        </div>
-        <p>Elegí una ficha y tocá el agua. Podés empezar otra isla donde quieras.</p>
-        <p>Tocá una ficha para cambiarla o quitarla. El dado varía casas y plazas. Con Casas, tocá un techo para ajustar los pisos.</p>
-        <p>Girá con un dedo. Usá dos para mover o acercar.</p>
+        <div class="estaciones"><button id="bariloche">Verano</button><button id="lacar">Otoño</button></div>
+        <p>Elegí una de las tres fichas. Tocá un hueco o arrastrala hasta ahí y confirmá con el tilde. Las otras dos se descartan.</p>
+        <p>Girá con un dedo. Con dos podés mover y acercar. Tocá un techo para ajustar los pisos.</p>
+        <button class="primary" id="rules">Cómo sumar puntos</button>
         <div class="options"><button id="sound"></button><button id="redo"></button></div>
-        <button id="restart">Nuevo mapa</button>
+        <button id="restart">Nueva partida</button>
         <small id="saved"></small>
       </div>
       <div id="question" hidden>
-        <p>¿Empezar de cero? Se borrará el mapa actual y su historial.</p>
+        <p>¿Empezar de cero? Se conserva tu récord y se borra la partida actual.</p>
         <div class="options"><button id="back">Volver</button><button id="reset">Empezar</button></div>
       </div>
     </dialog>
     <dialog id="metas">
       <div class="heading">
         <h2 id="titulo"></h2>
-        <button class="circle" id="volver" aria-label="Cerrar objetivos"></button>
+        <button class="circle" id="volver" aria-label="Cerrar puntaje"></button>
       </div>
       <img id="postal" alt="Postal de tu mapa" hidden />
       <section id="lista"></section>
       <button id="otro">Crear postal</button>
-      <a id="guardar" class="principal" hidden download>Guardar postal</a>
-      <button class="principal" id="seguir">Seguir construyendo</button>
+      <a id="guardar" class="primary" hidden download>Guardar postal</a>
+      <button class="primary" id="otra" hidden>Otra partida</button>
+      <button id="repetir" hidden>Repetir con la misma semilla</button>
+      <button class="primary" id="seguir">Seguir jugando</button>
     </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
