@@ -2,11 +2,21 @@ import type { Group, DirectionalLight, Scene } from 'three'
 import { Software } from '../08-bahia/software.ts'
 import { Camara, MAR } from './camara.ts'
 import { Lago, type Luz } from './lago.ts'
+import type { Axial } from '../../src/shared/hex.ts'
 import type { Zona } from './partida.ts'
 
 // Una cámara independiente hace la postal con las mismas mallas del Mapa.
 // No depende de los píxeles que el navegador conserve del último cuadro WebGL.
-export function imprimir(scene: Scene, root: Group, sun: DirectionalLight, zona: Zona, luz: Luz, nombre: string, lago: string) {
+export function imprimir(
+  scene: Scene,
+  root: Group,
+  sun: DirectionalLight,
+  zona: Zona,
+  luz: Luz,
+  nombre: string,
+  subtitulo: string,
+  cells: Axial[] = [],
+) {
   const w = 1200,
     h = 782
   const lienzo = () => document.createElement('canvas')
@@ -14,6 +24,7 @@ export function imprimir(scene: Scene, root: Group, sun: DirectionalLight, zona:
     vista = lienzo(),
     papel = lienzo()
   const cam = new Camara()
+  cam.setCells(cells)
   cam.resize(w, h)
   cam.update()
   const agua = new Lago(mar)
@@ -47,7 +58,7 @@ export function imprimir(scene: Scene, root: Group, sun: DirectionalLight, zona:
   c.font = '600 69px Caslon, Georgia, serif'
   c.fillText(nombre, 48, h + 104, 855)
   c.font = '600 24px DM, sans-serif'
-  c.fillText('LAGO ' + lago.toUpperCase() + '    ·    PATAGONIA ARGENTINA', 51, h + 146)
+  c.fillText(subtitulo.toUpperCase(), 51, h + 146, 855)
   // Matasellos de la cordillera, dibujado sobre el borde y el lago.
   c.translate(w - 100, h + 28)
   c.rotate(-0.19)

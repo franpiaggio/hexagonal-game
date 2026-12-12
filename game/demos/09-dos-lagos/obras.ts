@@ -21,7 +21,6 @@ type Cambio = {
 }
 
 export class Obras {
-  zona: 'bariloche' | 'lacar' = 'bariloche'
   readonly group = new Group()
   private material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
   private solares = new Map<string, Casa>()
@@ -37,7 +36,10 @@ export class Obras {
   }
 
   private construir(e: Edificio): Casa {
-    const g = edificar(e, this.zona)
+    // Las alas que comparten techo también comparten materiales. Ambos
+    // estilos conviven en el Mapa y no cambian al alternar el follaje.
+    const estilo = e.ala ? e.ala.techo : e.casa.paleta + e.sector
+    const g = edificar(e, estilo % 2 === 0 ? 'bariloche' : 'lacar')
     g.computeBoundingBox()
     const base = g.boundingBox!.min.y
     const salidas: number[][] = g.userData.chimneys ?? []

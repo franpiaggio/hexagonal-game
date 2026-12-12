@@ -20,7 +20,7 @@
   --left: max(env(safe-area-inset-left), var(--gap));
   --bottom: max(env(safe-area-inset-bottom), calc(var(--gap) + 5px));
   --edge: clamp(44px, 5.5vmin, 54px);
-  --piece: clamp(68px, min(21vw, 11svh), 104px);
+  --piece: clamp(50px, min(17.3vw, 11svh), 94px);
 }
 * {
   box-sizing: border-box;
@@ -346,7 +346,7 @@ small {
 @media (max-width: 359px), (max-height: 640px) {
   :root {
     --gap: 10px;
-    --piece: clamp(59px, min(21vw, 11svh), 72px);
+    --piece: clamp(49px, min(17.3vw, 11svh), 72px);
   }
   #pieces button {
     font-size: 12px;
@@ -358,7 +358,7 @@ small {
 }
 @media (orientation: landscape) and (max-height: 550px) {
   :root {
-    --piece: clamp(50px, 18.4svh, 76px);
+    --piece: clamp(45px, 16.7svh, 78px);
   }
   header {
     right: auto;
@@ -443,16 +443,16 @@ small {
   gap: clamp(3px, 1.45vw, 8px);
 }
 #preview.vertical button {
-  width: clamp(45px, 12vw, 58px);
-  height: clamp(45px, 12vw, 58px);
+  width: clamp(40px, 12vw, 58px);
+  height: clamp(40px, 12vw, 58px);
 }
 @media (orientation: landscape) and (max-height: 550px) {
   #preview.vertical {
     gap: 4px;
   }
   #preview.vertical button {
-    height: clamp(42px, 13.3svh, 54px);
-    width: clamp(42px, 13.3svh, 54px);
+    height: clamp(38px, 12.4svh, 54px);
+    width: clamp(38px, 12.4svh, 54px);
   }
   #count {
     height: 24px;
@@ -464,52 +464,30 @@ small {
   --depth: 0 2px 0 #ba9466, 0 6px 16px #183c4742;
   --cream: linear-gradient(#fff9e8, #ffedcb);
   --sea: #133d42ef;
-  --head: clamp(56px, 8vh, 72px);
 }
-#viaje {
-  min-height: var(--head);
-  flex-direction: column;
-  gap: 6px;
-  padding: 0 5px;
+h1 {
+  font-weight: 600;
+  font-size: clamp(32px, 4.55svh, 49px);
   color: #143f49;
   text-shadow:
     0 0 12px #fff5ddcc,
     0 1px 1px #fff7d1ba;
 }
-#lugar {
-  font:
-    600 clamp(30px, 4.1svh, 43px)/1 Caslon,
-    Georgia,
-    serif;
-  letter-spacing: -0.015em;
+#pista {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  font-size: clamp(13px, 1.7svh, 16px);
+  color: #fff9e9;
+  text-shadow: 0 1px 4px #133d42;
+  white-space: nowrap;
+  font-weight: 600;
 }
-[data-zona='lacar'] #lugar {
-  font-size: clamp(22px, min(6.3vw, 4.2svh), 39px);
-}
-.lago {
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-  line-height: 1;
-  letter-spacing: 0.16em;
-  font-weight: 800;
-  text-transform: uppercase;
-  gap: 3px;
-}
-.lago svg {
-  width: 16px;
-  height: 16px;
-}
-[data-light='noche'] #viaje,
-.over-water #viaje {
-  color: #fff7dc;
-  text-shadow:
-    0 1px 4px #10202b,
-    0 2px 18px #0e202aff;
+#dock:has(#toast:not([hidden])) #pista {
+  display: none;
 }
 #tarea {
   position: absolute;
-  top: calc(var(--head) + var(--top) + 12px);
+  top: calc(var(--edge) + var(--top) + 8px);
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
@@ -570,12 +548,12 @@ small {
   background: #b68e5410;
 }
 #pieces button span {
-  font-size: clamp(13px, 1.72vmin, 16px);
+  font-size: clamp(11px, min(3.25vw, 2.1svh), 15px);
 }
 #pieces button canvas {
-  top: -5%;
-  width: 86%;
-  height: 86%;
+  top: -6%;
+  width: 81%;
+  height: 81%;
 }
 #pieces button[aria-pressed='true'] {
   background: #256764;
@@ -597,14 +575,14 @@ dialog p {
   font-size: 15px;
   margin: 12px 0;
 }
-.viajes {
+.estaciones {
   margin-top: 14px;
   display: flex;
   gap: 9px;
 }
-.viajes button {
+.estaciones button {
   flex: 1;
-  min-height: 78px;
+  min-height: 52px;
   border-radius: 15px;
   color: #fff5db;
   box-shadow: inset 0 -28px 32px #08283450;
@@ -613,14 +591,14 @@ dialog p {
   font-size: 17px;
   background: linear-gradient(155deg, #3e949e, #1b5154);
 }
-.viajes #lacar {
+.estaciones #lacar {
   background: linear-gradient(155deg, #d48143, #9e4932);
 }
-.viajes span {
+.estaciones span {
   font-size: 13px;
   font-weight: 500;
 }
-.viajes button[aria-pressed='true'] {
+.estaciones button[aria-pressed='true'] {
   outline: 2px solid #224e48;
   outline-offset: 2px;
 }
@@ -659,9 +637,7 @@ dialog p {
   font-size: 14px;
   line-height: 1.35;
 }
-#marca {
-  font-size: 14px;
-}
+
 .principal,
 #otro {
   margin: 12px auto 0;
@@ -678,27 +654,17 @@ dialog p {
   margin: 8px auto;
 }
 @media (max-width: 359px) {
-  [data-zona='lacar'] #lugar {
-    font-size: 20px;
-  }
   #tarea {
-    top: calc(var(--head) + var(--top) + 5px);
+    top: calc(var(--edge) + var(--top) + 5px);
     padding: 7px 11px;
     gap: 5px;
     font-size: 12px;
   }
 }
 @media (orientation: landscape) and (max-height: 550px) {
-  #viaje {
-    position: fixed;
-    top: var(--top);
-    left: calc(var(--left) + 56px);
-    min-height: 43px;
-    gap: 3px;
-  }
-  #lugar,
-  [data-zona='lacar'] #lugar {
-    font-size: 23px;
+  #pista {
+    right: calc(100% + 28px);
+    bottom: 12px;
   }
   #tarea {
     left: calc(var(--left) + 54px);
@@ -722,7 +688,7 @@ dialog p {
   #lista article {
     padding: 6px 0;
   }
-  .viajes button {
+  .estaciones button {
     min-height: 52px;
   }
 }
@@ -771,9 +737,7 @@ dialog p {
   #lista strong {
     font-size: 14px;
   }
-  #marca {
-    font-size: 13px;
-  }
+
   #metas button,
   #guardar {
     font-size: 14px;
@@ -798,5 +762,25 @@ dialog p {
   }
   #metas.ganada h2 {
     font-size: 24px;
+  }
+}
+
+@media (max-width: 360px) {
+  #preview.vertical {
+    gap: 3px;
+    padding: 5px;
+  }
+  #preview.vertical button {
+    width: clamp(37px, 13.3vw, 44px);
+    height: 44px;
+  }
+}
+#metas h2 {
+  font-size: clamp(24px, 7vw, 30px);
+}
+
+@media (max-height: 630px) and (orientation: portrait) {
+  #pista {
+    bottom: calc(100% + 7px);
   }
 }

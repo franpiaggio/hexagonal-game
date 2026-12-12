@@ -3,7 +3,6 @@ import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 type Point = [number, number, number]
 type Zona = 'bariloche' | 'lacar'
 const tau = Math.PI * 2,
-  yaw = -0.08,
   agua = -0.38
 const iron = 0x213a45,
   black = 0x1c2832,
@@ -92,6 +91,16 @@ class Port {
     }
   }
 
+  // El embarcadero cruza un solo lado del hexágono. El casco conserva
+  // su línea de flotación a pesar de la diferencia de escala con la tierra.
+  ajustarAlBorde() {
+    for (let i = 0; i < this.positions.length; i += 3) {
+      this.positions[i] *= 0.58
+      const y = this.positions[i + 1]
+      this.positions[i + 1] = y < agua ? agua : y < 0 ? y : y * 0.72
+      this.positions[i + 2] = 1.08 + this.positions[i + 2] * 0.556
+    }
+  }
   mesh() {
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new Float32BufferAttribute(this.positions, 3))
@@ -347,12 +356,166 @@ function paseo(b: Port, andino: boolean) {
   pabellon(b, -0.881, deck)
 }
 
-export function muelle(zona: Zona): BufferGeometry {
+// Casilla de madera sobre basamento de piedra. La cumbrera mira al
+// lago y el alero de la entrada se apoya en dos troncos de ciprés.
+function galpon(b: Port, andino: boolean) {
+  b.at(0, 0, -0.35)
+  const chapa = andino ? 0x2d6461 : 0xb8422b
+  const remate = andino ? 0x163e40 : 0x793225
+  const pared = andino ? 0xb1723b : 0x975536
+  const sombra = 0x492f28
+  const alto = 0.81,
+    techo = 1.32
+  b.box(0x827568, 0, 0.055, 0, 1.23, 0.3, 1.1)
+  b.box(pared, 0, 0.497, 0, 1.16, 0.63, 1.036)
+  for (const s of [-1, 1]) {
+    const f = 0.518 * s
+    b.face(pared, [-0.58, alto, f], [0, techo, f], [0.58, alto, f])
+    b.box(sombra, 0, 0.82, f, 1.17, 0.075, 0.049)
+    b.box(dark, 0, 1.015, f, 0.055, 0.39, 0.044)
+    // Dos riostras encuadran la ventanita alta.
+    for (const i of [-1, 1]) {
+      b.bar(dark, [0.12 * i, 0.83, f + 0.012 * s], [0.35 * i, 1.005, f + 0.012 * s], 0.026)
+      b.box(dark, i * 0.557, 0.498, f, 0.079, 0.674, 0.076)
+    }
+    b.box(sombra, 0, 1.026, f + 0.026 * s, 0.23, 0.215, 0.035)
+    b.box(amber, 0, 1.026, f + 0.045 * s, 0.17, 0.158, 0.013)
+    b.box(eggshell, 0, 1.026, f + 0.055 * s, 0.014, 0.17, 0.009)
+    // Revestimiento de tablas. La casilla de chapa roja tiene listones
+    // verticales, la de techo verde tiene una viga entre cada hilada.
+    if (andino) {
+      for (let j = 0; j < 6; j++) {
+        const y = 0.237 + j * 0.1
+        b.box(oak, 0, y, f, 1.14, 0.017, 0.018)
+        b.box(oak, 0.58 * s, y, 0, 0.018, 0.017, 1.03)
+      }
+    } else {
+      for (let j = -5; j <= 5; j++) {
+        b.box(oak, j * 0.1, 0.498, f, 0.015, 0.61, 0.02)
+        b.box(oak, 0.58 * s, 0.498, j * 0.09, 0.02, 0.61, 0.015)
+      }
+    }
+    for (let j = 0; j < 6; j++) {
+      const piedra = [0xb4a184, 0x9e968e, 0x706a62, 0xa48e81][j % 4]
+      b.box(piedra, -0.493 + j * 0.197, 0.134, 0.55 * s, 0.188, 0.115, 0.017)
+      b.box(piedra, 0.615 * s, 0.134, -0.438 + j * 0.175, 0.017, 0.115, 0.164)
+    }
+    // Ventanas laterales y contraventanas.
+    for (const z of [-0.238, 0.238]) {
+      b.box(sombra, 0.588 * s, 0.518, z, 0.05, 0.324, 0.323)
+      b.box(amber, 0.616 * s, 0.528, z, 0.009, 0.246, 0.262)
+      b.box(pine, 0.625 * s, 0.528, z, 0.012, 0.019, 0.274)
+      b.box(pine, 0.625 * s, 0.528, z, 0.012, 0.26, 0.019)
+      b.box(pine, 0.614 * s, 0.364, z, 0.082, 0.035, 0.364)
+    }
+    // Faldón de chapa, cenefa y nervaduras.
+    const ala = 0.72 * s
+    b.face(chapa, [0, 1.365, -0.66], [ala, 0.723, -0.66], [ala, 0.723, 0.707], [0, 1.365, 0.707])
+    b.box(remate, ala, 0.704, 0.022, 0.043, 0.055, 1.39)
+    for (let j = 0; j <= 10; j++) {
+      const z = -0.66 + j * 0.137
+      b.bar(j % 10 === 0 ? dark : remate, [0, 1.364, z], [ala, 0.725, z], j % 10 === 0 ? 0.036 : 0.009)
+    }
+    b.box(dark, s * 0.482, 0.462, 0.883, 0.068, 0.72, 0.068)
+    b.bar(oak, [s * 0.482, 0.527, 0.883], [s * 0.482, 0.79, 0.65], 0.03)
+    b.box(dark, s * 0.301, 0.515, -0.548, 0.324, 0.325, 0.052)
+    b.box(amber, s * 0.301, 0.517, -0.58, 0.25, 0.247, 0.025)
+    b.box(eggshell, s * 0.301, 0.517, -0.598, 0.018, 0.25, 0.016)
+  }
+  b.box(remate, 0, 1.375, 0.02, 0.057, 0.052, 1.42)
+  b.box(dark, 0, 0.166, 0.761, 1.27, 0.085, 0.46)
+  for (let j = 0; j < 6; j++) b.box(j % 2 ? oak : pine, 0, 0.214, 0.571 + j * 0.075, 1.26, 0.021, 0.073)
+  for (let j = 0; j < 3; j++) b.box(pine, 0, 0.083 + j * 0.049, 1.188 - j * 0.083, 0.636, 0.06, 0.101)
+  b.box(sombra, 0, 0.466, 0.546, 0.379, 0.511, 0.063)
+  b.box(chapa, 0, 0.464, 0.59, 0.308, 0.457, 0.044)
+  b.box(amber, 0, 0.566, 0.617, 0.234, 0.166, 0.009)
+  b.box(eggshell, 0, 0.566, 0.626, 0.015, 0.17, 0.01)
+  b.box(brass, 0.114, 0.422, 0.624, 0.036, 0.028, 0.024)
+  b.box(amber, 0.332, 0.585, 0.578, 0.084, 0.137, 0.091)
+  b.box(iron, 0.332, 0.664, 0.578, 0.109, 0.025, 0.124)
+  aro(b, -0.333, 0.505, 0.593, 0.097)
+  b.face(chapa, [-0.66, 0.884, 0.51], [0.66, 0.884, 0.51], [0.66, 0.756, 1.017], [-0.66, 0.756, 1.017])
+  b.box(remate, 0, 0.747, 1.018, 1.356, 0.043, 0.042)
+  b.box(0x907968, 0.393, 1.145, -0.244, 0.169, 0.613, 0.187)
+  b.box(sombra, 0.393, 1.451, -0.244, 0.203, 0.063, 0.211)
+}
+
+function jardines(b: Port, andino: boolean, abierto: boolean) {
+  b.at()
+  const copa = (x: number, y: number, z: number, r: number, h: number, tinte: number, punta = false) => {
+    const p = (j: number, arriba: boolean): Point => {
+      const a = (tau * (j + (arriba ? 0.44 : 0))) / 7
+      const d = r * (arriba ? 0.75 : 1)
+      return [x + Math.cos(a) * d, y + (arriba ? 0.67 : 0.18) * h, z + Math.sin(a) * d]
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = p(i, false),
+        d = p(i + 1, false)
+      b.face(tinte, [x, y, z], a, d, undefined, 0.54)
+      if (punta) b.face(tinte, a, d, [x + 0.06 * r, y + h, z], undefined, 0.89 + 0.13 * Math.cos(i * 1.77))
+      else {
+        const c = p(i + 1, true),
+          e = p(i, true)
+        b.face(tinte, a, d, c, e, 0.81 + 0.08 * Math.cos(i * 1.3))
+        b.face(tinte, e, c, [x, y + h, z], undefined, 1.19)
+      }
+    }
+  }
+  for (const [x, z, h] of [
+    [-1.098, -0.55, 1.55],
+    [-0.814, -1.022, 1.14],
+    [1.094, -0.536, 1.39],
+    [0.731, -1.072, 1.06],
+  ]) {
+    b.bar(dark, [x, -0.075, z], [x, h * 0.59, z], 0.052, 6)
+    if (andino || z < -0.9) {
+      for (let i = 0; i < 3; i++)
+        copa(x, h * (0.124 + i * 0.201), z, h * (0.201 - i * 0.03), h * 0.48, [0x175344, 0x226741, 0x347946][i], true)
+    } else copa(x, 0.229, z, h * 0.214, h * 0.848, x > 0 ? 0xf08224 : 0xbc4024)
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const x = s * (1.29 - i * 0.152)
+      const z = -0.142 + i * 0.287
+      copa(x, -0.049, z, 0.162, 0.21 + 0.133 * Math.cos(2.19 * i), i % 2 ? 0x648a32 : 0x8eaa35)
+      for (let j = 0; j < 3; j++) {
+        const a = x + 0.072 * j - s * 0.192
+        const t = z + j * 0.079
+        const h = 0.122 + 0.079 * (i % 3)
+        b.bar(0x607636, [a, 0, t], [a, h, t], 0.01, 3)
+        copa(a, h, t, 0.042, 0.159, [0xc99afb, 0x9773da, 0xeb97b0][j], true)
+      }
+    }
+    copa(s * 0.988, -0.053, 0.897, 0.194, 0.227, 0xb9a28d)
+    copa(s * 0.801, -0.018, 1.168, 0.108, 0.149, 0x877777)
+  }
+  // Envases de carga a un costado del acceso.
+  for (let j = 0; j < 3; j++) {
+    const x = 0.74 + 0.208 * (j % 2),
+      y = 0.11 + (j === 2 ? 0.202 : 0)
+    b.box(pine, x, y, 0.386, 0.198, 0.205, 0.22)
+    b.bar(oak, [x - 0.086, y - 0.089, 0.502], [x + 0.086, y + 0.09, 0.502], 0.018)
+    for (const s of [-1, 1]) b.box(dark, x, y + 0.081 * s, 0.498, 0.2, 0.019, 0.017)
+  }
+  for (let j = 0; j < (abierto ? 4 : 8); j++) b.box(j % 2 ? 0xc69971 : 0xb99470, 0, 0.022, 0.917 + j * 0.077, 0.421, 0.068, 0.073)
+  if (!abierto) for (let i = -2; i <= 2; i++) copa(i * 0.222, -0.033, 1.55 - 0.017 * Math.abs(i), 0.141, 0.261, 0x6f973e)
+}
+
+export function muelle(zona: Zona, lado = 0): BufferGeometry {
   const b = new Port()
-  b.at(-1.1, 0, 1.2, yaw)
   const andino = zona === 'bariloche'
-  embarcadero(b, andino)
-  b.at(...b.world([0.166, agua, 3.429]), yaw)
-  paseo(b, andino)
-  return b.mesh()
+  if (lado >= 0) {
+    embarcadero(b, andino)
+    b.at(0.166, agua, 3.429)
+    paseo(b, andino)
+    b.ajustarAlBorde()
+  }
+  galpon(b, andino)
+  jardines(b, andino, lado >= 0)
+  const g = b.mesh()
+  // En el modelo local la rampa mira hacia +Z. El primer lado del Mapa es +X.
+  const angulo = Math.PI / 2 + ((lado < 0 ? 5 : lado) * Math.PI) / 3
+  g.rotateY(angulo)
+  g.userData.chimneys = [new Vector3(0.393, 1.493, -0.594).applyAxisAngle(new Vector3(0, 1, 0), angulo).toArray()]
+  return g
 }

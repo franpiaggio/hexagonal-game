@@ -2,8 +2,8 @@ import { type Axial } from '../../src/shared/hex.ts'
 import { variante } from '../../src/shared/variante.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
-import { CENTRO, Partida, id, editable, type Pieza, type Zona } from './partida.ts'
-import { encargos, completo } from './encargos.ts'
+import { MAX_FICHAS, Partida, editable, type Pieza, type Zona } from './partida.ts'
+import { encargos } from './encargos.ts'
 import type { Edificio } from '../08-bahia/manzana.ts'
 import { Escena, tarjeta } from './escena.ts'
 import type { Luz } from './lago.ts'
@@ -25,10 +25,8 @@ const shapes = {
   inspect: svg('<circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6M7 10h6M10 7v6"/>'),
   remove: svg('<path d="M3 6h18M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7"/>'),
 }
-const STORE = 'dos-lagos:1:'
+const STORE = 'dos-lagos:libre:2:'
 const sonido = new Sonido()
-const nombres = { bariloche: 'Bariloche', lacar: 'San Martín de los Andes' }
-const lagos = { bariloche: 'Nahuel Huapi', lacar: 'Lácar' }
 let writable = true
 function read(k: string) {
   try {
@@ -45,16 +43,11 @@ function write(k: string, s: string) {
     writable = false
   }
 }
-const mapas = {
-  bariloche: Partida.load('bariloche', read('bariloche')) ?? new Partida('bariloche'),
-  lacar: Partida.load('lacar', read('lacar')) ?? new Partida('lacar'),
-}
-const param = new URLSearchParams(location.search).get('lago')
-let zona: Zona = param === 'lacar' || (param !== 'bariloche' && read('actual') === 'lacar') ? 'lacar' : 'bariloche'
-let partida = mapas[zona]
-const registros = { bariloche: Number(read('mejor-bariloche')) || 0, lacar: Number(read('mejor-lacar')) || 0 }
+let partida = Partida.load(read('mapa')) ?? new Partida()
+let zona: Zona = read('follaje') === 'lacar' ? 'lacar' : 'bariloche'
 let light: Luz = 'tarde'
-let pieza: Pieza | null = null
+let pieza: Pieza = 'pueblo'
+let oculto = false
 type Obra = { cell: Axial; kind: Pieza; design: number }
 type Altura = { cell: Axial; sector: number; pisos: number; inicial: number; esquina: string }
 let plan: Obra | Altura | null = null
@@ -62,52 +55,38 @@ const escena = new Escena($('game'), $('mar'), $('fx'))
 const camera = escena.camera
 const menu = $<HTMLDialogElement>('settings')
 const metas = $<HTMLDialogElement>('metas')
-const labels: Record<Pieza, string> = { pueblo: 'Casas', bosque: 'Bosque', soto: 'Plaza', monte: 'Cerro' }
-function ciudad() {
-  document.body.dataset.zona = zona
-  $('lugar').textContent = nombres[zona]
-  $('lago').textContent = 'Lago ' + lagos[zona]
+const labels: Record<Pieza, string> = { pueblo: 'Casas', bosque: 'Bosque', monte: 'Cerro', soto: 'Plaza', linde: 'Muelle' }
+function estacion() {
   for (const k of ['bariloche', 'lacar']) btn(k).setAttribute('aria-pressed', String(zona === k))
 }
-const siguiente = () => (zona === 'lacar' ? 'bariloche' : 'lacar')
-function viajar(z: Zona) {
+function cambiar(z: Zona) {
   menu.close()
-  metas.close()
   if (z === zona) return
   zona = z
-  partida = mapas[z]
-  write('actual', zona)
-  if (param) history.replaceState(null, '', '?lago=' + zona)
-  ciudad()
-  cancel(true)
-  view('home')
+  write('follaje', zona)
+  estacion()
+  sync()
   sonido.play('rotate')
 }
 function puntos() {
-  const lista = encargos(partida.board, zona)
-  const proxima = lista.find((e) => e.actual < e.meta)
+  const total = partida.board.cells.size
+  $('pista').hidden = total > 0
+  $('tarea').hidden = !total
+  const lista = encargos(partida.board)
   const estrellas = lista.map((e) => (e.actual >= e.meta ? icon('star') : icon('star').replace('<svg', '<svg class="sin"'))).join('')
-  const texto = proxima
-    ? proxima.titulo + (proxima.meta > 1 ? ' <span>' + proxima.actual + '/' + proxima.meta + '</span>' : '')
-    : 'Postal completa'
-  $('tarea').innerHTML = '<b>' + estrellas + '</b>' + texto
-  btn('tarea').classList.toggle('gana', !proxima)
-  btn('tarea').setAttribute('aria-label', (proxima?.titulo ?? 'Postal completa') + ' · Ver objetivos')
+  $('tarea').innerHTML = '<b>' + estrellas + '</b>' + total + ' / ' + MAX_FICHAS
+  btn('tarea').classList.toggle(
+    'gana',
+    lista.every((e) => e.actual >= e.meta),
+  )
+  btn('tarea').setAttribute('aria-label', total + ' de ' + MAX_FICHAS + ' fichas · Ver desafíos y postal')
 }
 function objetivos() {
-  const lista = encargos(partida.board, zona)
-  const win = completo(partida.board, zona)
-  const img = $<HTMLImageElement>('postal')
-  const guardar = $<HTMLAnchorElement>('guardar')
-  metas.classList.toggle('ganada', win)
-  img.hidden = guardar.hidden = !win
-  $('lista').hidden = win
-  if (win) {
-    if (plan) cancel(true)
-    img.src = guardar.href = escena.postal(nombres[zona], lagos[zona])
-    guardar.download = 'Dos-Lagos-' + zona + '.jpg'
-  }
-  $('titulo').textContent = win ? '¡Postal completa!' : 'Lago ' + lagos[zona]
+  const lista = encargos(partida.board)
+  metas.classList.remove('ganada')
+  $('postal').hidden = $('guardar').hidden = true
+  $('otro').hidden = $('lista').hidden = false
+  $('titulo').textContent = 'Desafíos opcionales'
   $('lista').innerHTML = lista
     .map(
       (e) =>
@@ -125,25 +104,20 @@ function objetivos() {
         '</p></article>',
     )
     .join('')
-  $('marca').textContent =
-    partida.moves +
-    (partida.moves === 1 ? ' obra' : ' obras') +
-    (registros[zona] ? ' · Mejor partida en ' + registros[zona] : ' · Buscá las tres estrellas a la vez')
-  btn('otro').textContent = 'Viajar a ' + nombres[siguiente()]
   metas.showModal()
   metas.scrollTop = 0
 }
-function ayudas(p: Pieza) {
-  const lista = encargos(partida.board, zona)
-  const i = lista.findIndex((e) => e.actual < e.meta)
-  if (i < 0) return []
-  const ayuda: Axial[] = []
-  for (const { cell, def } of partida.board.cells.values()) {
-    if (!editable(cell) || def.kind === p) continue
-    const nuevos = encargos(partida.preview(cell, p), zona)
-    if (nuevos[i].actual > lista[i].actual && lista.every((e, j) => e.actual < e.meta || nuevos[j].actual >= e.meta)) ayuda.push(cell)
-  }
-  return ayuda
+function postal() {
+  if (plan) cancel()
+  const img = $<HTMLImageElement>('postal')
+  const guardar = $<HTMLAnchorElement>('guardar')
+  img.src = guardar.href = escena.postal('Mi Patagonia', zona === 'lacar' ? 'Otoño' : 'Verano')
+  guardar.download = 'Dos-Lagos.jpg'
+  metas.classList.add('ganada')
+  img.hidden = guardar.hidden = false
+  $('otro').hidden = $('lista').hidden = true
+  $('titulo').textContent = 'Tu postal'
+  metas.scrollTop = 0
 }
 const views = ['port', 'home', 'map'] as const
 let delay = 0
@@ -157,13 +131,13 @@ function notify(s: string) {
   }, 3000)
 }
 function save() {
-  write(zona, partida.save())
+  write('mapa', partida.save())
   if (!writable) notify('El guardado local está desactivado')
 }
 function view(v: (typeof views)[number]) {
   if (v === 'port') camera.port()
   else if (v === 'home') camera.home()
-  else camera.map(Array.from(partida.board.cells.values(), (p) => p.cell))
+  else camera.map()
 }
 function sync() {
   puntos()
@@ -178,7 +152,8 @@ function sync() {
   btn('accept').disabled = false
   if (altura) {
     const { cell, sector, pisos, inicial } = altura
-    btn('reroll').hidden = btn('remove').hidden = true
+    btn('reroll').hidden = true
+    btn('remove').hidden = false
     btn('lower').disabled = pisos <= 1
     btn('higher').disabled = pisos >= 4
     btn('accept').disabled = pisos === inicial
@@ -188,34 +163,18 @@ function sync() {
     escena.sync(draft, zona, [], cell, sector)
   } else if (plan && 'kind' in plan) {
     const { cell, kind, design } = plan
-    btn('reroll').hidden = kind !== 'pueblo'
+    btn('reroll').hidden = kind !== 'pueblo' && kind !== 'soto'
     btn('remove').hidden = !partida.canRemove(cell)
     const draft = partida.preview(cell, kind, design)
     btn('accept').disabled = draft === partida.board
     escena.sync(draft, zona, [], cell)
   } else {
-    const abiertos = pieza
-      ? Array.from(partida.board.cells.values(), (p) => p.cell).filter((c) => editable(c) && partida.board.get(c)?.def.kind !== pieza)
-      : []
-    escena.sync(partida.board, zona, abiertos, undefined, undefined, pieza ? ayudas(pieza) : [])
+    escena.sync(partida.board, zona, oculto ? [] : partida.abiertos)
   }
 }
-function cancel(all = false) {
+function cancel() {
   plan = null
-  if (all) pieza = null
   notify('')
-  sync()
-}
-function offer(cell: Axial, kind: Pieza) {
-  const p = partida.plan(cell, kind)
-  if (!p) {
-    notify('Acá ya hay ' + (kind === 'soto' ? 'una plaza' : kind === 'bosque' ? 'un bosque' : 'un cerro'))
-    return
-  }
-  const design = variante(p.def)
-  plan = { cell, kind, design }
-  notify('')
-  sonido.play('tap')
   sync()
 }
 function piso(h: Edificio) {
@@ -243,22 +202,12 @@ function finish(ok: boolean, antes: ReturnType<typeof encargos>) {
     cancel()
     return
   }
-  const actual = encargos(partida.board, zona)
+  const actual = encargos(partida.board)
   const ganado = actual.find((e, i) => e.actual >= e.meta && antes[i].actual < e.meta)
-  const win = completo(partida.board, zona)
-  if (win && (!registros[zona] || partida.moves < registros[zona])) {
-    registros[zona] = partida.moves
-    write('mejor-' + zona, String(partida.moves))
-  }
-  cancel(win || !!ganado)
+  cancel()
   save()
-  sonido.play(win && ganado ? 'finish' : ganado ? 'reward' : 'place')
-  if (win && ganado) {
-    view('home')
-    objetivos()
-  } else if (ganado) {
-    notify('¡Estrella conseguida!')
-  }
+  sonido.play(ganado ? 'reward' : 'place')
+  if (ganado) notify('★ ' + ganado.titulo)
 }
 function undo() {
   if (plan) {
@@ -269,16 +218,14 @@ function undo() {
     sonido.play('undo')
     save()
     sync()
+    if (!partida.board.cells.size) camera.home()
   }
 }
 function select(kind: Pieza) {
-  const first = !pieza
-  pieza = pieza === kind ? null : kind
+  pieza = kind
   sonido.play('tap')
-  if (first && (camera.tilt < 0.47 || camera.distance < 12)) view('map')
-  sync()
-  if (!pieza) notify('')
-  else notify(ayudas(pieza).length ? 'Los + dorados te acercan al objetivo' : 'Tocá un + para probar la ficha')
+  notify('')
+  for (const k of Object.keys(labels)) btn(k).setAttribute('aria-pressed', String(pieza === k))
 }
 for (const kind of Object.keys(labels) as Pieza[]) {
   const el = document.createElement('button')
@@ -292,7 +239,6 @@ for (const v of views) {
   btn(v).innerHTML = shapes[v]
   btn(v).onclick = () => {
     sonido.play('tap')
-    if (v !== 'map' && pieza && !plan) cancel(true)
     view(v)
   }
 }
@@ -342,7 +288,7 @@ btn('inspect').onclick = () => {
 btn('reroll').onclick = () => {
   if (plan && 'kind' in plan) {
     notify('')
-    plan.design = (plan.design + 1) % 256
+    plan.design = (plan.design + 1) % (plan.kind === 'soto' ? 3 : 256)
     sonido.play('rotate')
     sync()
   }
@@ -352,16 +298,20 @@ btn('cancel').onclick = () => {
   cancel()
 }
 btn('accept').onclick = () => {
-  const antes = encargos(partida.board, zona)
+  const antes = encargos(partida.board)
   if (plan && 'sector' in plan) finish(partida.setFloor(plan.cell, plan.sector, plan.pisos), antes)
   else if (plan) finish(partida.place(plan.cell, plan.kind, plan.design), antes)
 }
 btn('remove').onclick = () => {
-  const antes = encargos(partida.board, zona)
-  if (plan) finish(partida.remove(plan.cell), antes)
+  const antes = encargos(partida.board)
+  if (plan) {
+    finish(partida.remove(plan.cell), antes)
+    if (!partida.board.cells.size) camera.home()
+  }
 }
 function hide(value: boolean) {
-  if (value) cancel(true)
+  oculto = value
+  cancel()
   document.querySelector('main')!.hidden = value
   btn('show').hidden = !value
 }
@@ -385,21 +335,18 @@ btn('menu').onclick = () => {
   menu.showModal()
 }
 btn('close').onclick = () => menu.close()
-btn('restart').onclick = () => {
-  $('pregunta').textContent = '¿Reiniciar ' + nombres[zona] + '? Se conservan tu récord y el otro pueblo.'
-  question(true)
-}
-btn('bariloche').onclick = () => viajar('bariloche')
-btn('lacar').onclick = () => viajar('lacar')
-btn('viaje').onclick = () => viajar(siguiente())
+btn('restart').onclick = () => question(true)
+btn('bariloche').onclick = () => cambiar('bariloche')
+btn('lacar').onclick = () => cambiar('lacar')
 btn('tarea').onclick = objetivos
-btn('otro').onclick = () => viajar(siguiente())
+btn('otro').onclick = postal
 btn('seguir').onclick = btn('volver').onclick = () => metas.close()
 
 btn('back').onclick = () => question(false)
 btn('reset').onclick = () => {
-  partida = mapas[zona] = new Partida(zona)
-  cancel(true)
+  partida = new Partida(Math.floor(Math.random() * 2 ** 32))
+  pieza = 'pueblo'
+  cancel()
   save()
   view('home')
   menu.close()
@@ -416,33 +363,45 @@ menu.onclick = (e) => {
     menu.close()
 }
 camera.bind($('game'), (point) => {
-  if (!btn('show').hidden) return
+  if (oculto) return
   const hit = escena.pick(point)
-  if (!hit) {
+  if (!hit || !editable(hit.cell)) {
     if (plan) cancel()
-    else if (pieza) notify('Tocá un + o una ficha del pueblo')
+    else notify('Tocá el agua más cerca o usá la vista de mapa')
     return
   }
   const { cell, casa } = hit
-  if (plan && 'sector' in plan && !casa) {
-    cancel()
-    return
-  }
-  if (casa && (!pieza || pieza === 'pueblo') && (!plan || 'sector' in plan)) {
+  const old = partida.board.get(cell)
+  if (casa && pieza === 'pueblo' && (!plan || 'sector' in plan)) {
     piso(casa)
     return
   }
-  if (id(cell) === id(CENTRO)) {
-    if (pieza) notify(zona === 'bariloche' ? 'Acá está el Centro Cívico' : 'Acá está la antigua Intendencia')
-    else view('port')
-  } else if (pieza) offer(cell, pieza)
-  else camera.focus(cell)
+  if (plan) {
+    cancel()
+    return
+  }
+  if (!old) {
+    if (partida.board.cells.size >= MAX_FICHAS) {
+      notify('Llegaste a 60 fichas. Podés cambiar o quitar una.')
+      return
+    }
+    const antes = encargos(partida.board)
+    const ok = partida.place(cell, pieza)
+    finish(ok, antes)
+    if (ok) escena.onda(cell)
+    return
+  }
+  const misma = old.def.kind === pieza
+  const design = misma ? variante(old.def) : 0
+  plan = { cell, kind: pieza, design }
+  notify('')
+  sonido.play('tap')
+  sync()
 })
 addEventListener('keydown', (e) => {
   if (menu.open || metas.open) return
   if (e.key === 'Escape') {
     hide(false)
-    cancel(true)
   }
   if (e.key === 'Enter' && plan && e.target === document.body) btn('accept').click()
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -455,9 +414,9 @@ function resize() {
   escena.resize(innerWidth, innerHeight)
 }
 addEventListener('resize', resize)
-resize()
-ciudad()
+estacion()
 sync()
+resize()
 let shown: string | null | undefined
 let dark = false
 function frame(t: number) {

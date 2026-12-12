@@ -22,7 +22,8 @@ import { type Point } from '../06-valle/gestos.ts'
 import { Software } from '../08-bahia/software.ts'
 import { Camara, clamp, MAR, world } from './camara.ts'
 import { Lago, type Luz } from './lago.ts'
-import { CENTRO, id, type Zona, type Pieza } from './partida.ts'
+import { amarres, celda, id, type Zona, type Pieza } from './partida.ts'
+import { variante } from '../../src/shared/variante.ts'
 import { terreno } from '../08-bahia/terreno.ts'
 import { patio } from '../08-bahia/plaza.ts'
 import { resolver, type Edificio } from '../08-bahia/manzana.ts'
@@ -45,12 +46,16 @@ export function tarjeta(canvas: HTMLCanvasElement, kind: Pieza) {
   render.setSize(192, 192)
   const art = terreno()
   const def = tileOf(kind, 91)
-  if (kind === 'soto') {
+  if (kind === 'soto' || kind === 'linde') {
     def.edges.fill('pradera')
   }
   const obj = miniature(
     { def, cell: { q: 0, r: 0 }, rot: 0 },
-    kind === 'soto' ? { ...art, flora: (_p, f, around) => patio(f, around) } : art,
+    kind === 'linde'
+      ? { ...art, flora: () => muelle('bariloche', 5) }
+      : kind === 'soto'
+        ? { ...art, flora: (_p, f, around) => patio(f, around) }
+        : art,
   )
   const scene = new Scene(),
     sun = new DirectionalLight()
@@ -58,6 +63,7 @@ export function tarjeta(canvas: HTMLCanvasElement, kind: Pieza) {
   const cam = new OrthographicCamera(-2.22, 2.22, 2.22, -2.22, 0.1, 70)
   const top = kind === 'monte'
   if (top) cam.zoom = 0.71
+  if (kind === 'linde') cam.zoom = 0.81
   if (kind === 'bosque') cam.zoom = 0.91
   cam.updateProjectionMatrix()
   cam.position.set(4.6, top ? 7 : 8, 10)
@@ -103,8 +109,14 @@ export class Escena {
   private h = 1
   private light: Luz = 'tarde'
   private open: Axial[] = []
-  private guias = new Set<string>()
-  private alturas = new Map<string, number>()
+  private visibles: Axial[] = []
+  private celdas: Axial[] = []
+  private mallas = new Map<string, Mesh>()
+  private ribera?: Mesh
+  private borde = ''
+  private arranque = false
+  private pulso?: { p: Vector3; t: number }
+  private ubicaciones = new Set<string>()
   private chosen?: Axial
   constructor(canvas: HTMLCanvasElement, water: HTMLCanvasElement, overlay: HTMLCanvasElement) {
     this.draw = renderer(canvas)
@@ -166,23 +178,68 @@ export class Escena {
     this.windows()
     this.draw.shadowMap.needsUpdate = this.camera.dirty = true
   }
-  private cambiarZona(zona: Zona) {
-    this.zona = this.agua.zona = zona
-    this.obras.dispose()
-    this.obras.zona = zona
-    this.root.add(this.obras.group)
-    release(this.paisaje)
-    for (const [i, g] of [costa(zona), muelle(zona), zona === 'bariloche' ? civico() : lanin()].entries()) {
-      const m = new Mesh(g, this.material)
-      if (i > 0) m.userData.cell = CENTRO
-      m.receiveShadow = m.castShadow = true
-      this.paisaje.add(m)
+  // El contorno y los muelles siguen la silueta que dibuja el jugador.
+  // Las plazas son fichas opcionales y nunca hay una Celda protegida.
+  private litoral(board: Board, zona: Zona) {
+    const borde =
+      zona +
+      '|' +
+      [...board.cells]
+        .map(([k, p]) => k + (p.def.kind === 'linde' ? 'm' : ''))
+        .sort()
+        .join(';')
+    if (this.borde !== borde) {
+      this.borde = borde
+      if (this.ribera) {
+        this.ribera.removeFromParent()
+        this.ribera.geometry.dispose()
+        this.ribera = undefined
+      }
+      const g = costa(board, zona)
+      if (g) {
+        this.ribera = new Mesh(g, this.material)
+        this.ribera.receiveShadow = true
+        this.ribera.raycast = () => {}
+        this.paisaje.add(this.ribera)
+      }
     }
-    this.root.add(this.paisaje)
+    const barcos = amarres(board)
+    const activos = new Map<string, Mesh>()
+    for (const [k, p] of board.cells) {
+      const tipo = p.def.kind
+      const n = variante(p.def)
+      if (tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
+      const lado = barcos.get(k) ?? -1
+      const clave = [k, tipo, n, lado, zona].join('/')
+      let mesh = this.mallas.get(clave)
+      if (!mesh) {
+        const g = tipo === 'linde' ? muelle(zona, lado) : n === 1 ? civico() : lanin()
+        mesh = new Mesh(g, this.material)
+        mesh.position.copy(world(p.cell))
+        mesh.userData.cell = p.cell
+        mesh.receiveShadow = mesh.castShadow = true
+        this.paisaje.add(mesh)
+      }
+      activos.set(clave, mesh)
+    }
+    for (const [k, mesh] of this.mallas)
+      if (!activos.has(k)) {
+        mesh.removeFromParent()
+        mesh.geometry.dispose()
+      }
+    this.mallas = activos
   }
-  sync(board: Board, zona: Zona, open: Axial[] = [], chosen?: Axial, sector?: number, guias: Axial[] = []) {
-    if (this.zona !== zona) this.cambiarZona(zona)
-    this.guias = new Set(guias.map(id))
+  sync(board: Board, zona: Zona, open: Axial[] = [], chosen?: Axial, sector?: number) {
+    this.zona = this.agua.zona = zona
+    this.celdas = [...board.cells.values()].map((p) => p.cell)
+    this.ubicaciones = new Set(board.cells.keys())
+    this.camera.setCells(
+      this.celdas,
+      this.celdas.filter((c) => board.villages.has(id(c))),
+    )
+    this.arranque = !this.celdas.length
+    if (this.arranque) this.pulso = undefined
+    this.litoral(board, zona)
     const casas = resolver(board)
     const edited = casas.find((h) => h.cell.q === chosen?.q && h.cell.r === chosen?.r && sector === h.sector)
     this.selected = edited ? [edited, ...casas.filter((h) => h !== edited && h.esquina === edited.esquina)] : []
@@ -193,7 +250,8 @@ export class Escena {
       ground(g, f) {
         art.ground(g, f)
         // El patio del edificio histórico queda a una sola cota.
-        if (f.cx === 0 && f.cz === 0) {
+        const def = board.get(celda(f.cx, f.cz))?.def
+        if (def && (def.kind === 'linde' || (def.kind === 'soto' && variante(def) > 0))) {
           const pos = g.getAttribute('position')
           for (let i = 0; i < pos.count; i++) {
             const radial = Math.max(Math.abs(pos.getX(i)), Math.abs(pos.getX(i)) * 0.5 + Math.abs(pos.getZ(i)) * 0.8660254)
@@ -204,7 +262,7 @@ export class Escena {
         }
       },
       flora(p, f, vecinas, g, town) {
-        if (id(p.cell) === id(CENTRO)) return null
+        if (p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
         if (p.def.kind === 'soto') return patio(f, vecinas)
         const arboles = art.flora(p, f, vecinas, g, town)
         if (!arboles) return null
@@ -225,21 +283,29 @@ export class Escena {
     this.obras.sync(casas, chosen)
     this.root.updateMatrixWorld(true)
     this.open = open
-    this.alturas.clear()
-    for (const cell of open) {
-      const p = world(cell)
-      this.alturas.set(id(cell), Math.max(0.07, this.camera.surface?.(p.x, p.z) ?? 0))
-    }
+    this.visibles = []
     this.chosen = edited ? undefined : chosen
     this.fires = [...this.obras.chimneys]
-    const centro = this.paisaje.children[2] as Mesh
-    for (const v of centro.geometry.userData.chimneys ?? []) this.fires.push(new Vector3().fromArray(v))
+    for (const mesh of this.mallas.values()) {
+      for (const v of mesh.geometry.userData.chimneys ?? []) this.fires.push(new Vector3().fromArray(v).add(mesh.position))
+    }
     let size = 14
     for (const { cell } of board.cells.values()) {
       const g = this.land.at(cell)!
       g.userData.cell = cell
-      // La costa continúa bajo la grilla. Ocultar el zócalo de cada hexágono.
-      g.children[1].visible = false
+      const geo = (g.children[1] as Mesh).geometry
+      if (!geo.userData.ribera) {
+        geo.userData.ribera = true
+        const pos = geo.getAttribute('position'),
+          col = geo.getAttribute('color')
+        for (let i = 0; i < pos.count; i++) {
+          const y = pos.getY(i),
+            d = clamp(-y / 0.38, 0, 1)
+          if (y < MAR) pos.setY(i, MAR)
+          col.setXYZ(i, col.getX(i) * (0.87 - 0.34 * d), col.getY(i) * 0.95 + 0.028 * d, col.getZ(i) + 0.056 * d)
+        }
+        geo.computeBoundingSphere()
+      }
       size = Math.max(size, Math.hypot(g.position.x, g.position.z) + 3)
       for (const v of g.userData.chimneys ?? []) this.fires.push(new Vector3().fromArray(v))
     }
@@ -268,7 +334,7 @@ export class Escena {
     this.obras.tick(t)
     this.obras.tick(t + 1000)
     this.camera.dirty = this.draw.shadowMap.needsUpdate = true
-    return imprimir(this.scene, this.root, this.sun, this.zona!, this.light, nombre, lago)
+    return imprimir(this.scene, this.root, this.sun, this.zona!, this.light, nombre, lago, this.celdas)
   }
   zoomCasa() {
     const h = this.selected[0]
@@ -309,17 +375,40 @@ export class Escena {
       }
     cam.detail(x, z, h.pisos, yaw, tilt)
   }
+  onda(c: Axial) {
+    if (!this.still) this.pulso = { p: world(c, MAR), t: performance.now() }
+  }
   private marca(cell: Axial) {
-    const pos = world(cell, 0.06)
-    pos.y = this.alturas.get(id(cell)) ?? 0.07
-    return this.camera.project(pos)
+    return this.camera.project(world(cell, MAR))
+  }
+  // La proyección de una Celda de agua puede caer justo en un techo.
+  // Filtrar las guías una vez por encuadre, sin leer píxeles de WebGL ni
+  // recorrer los triángulos de todas las casas por cada signo.
+  private guias() {
+    const c = this.camera
+    if (!this.open.length || this.arranque || c.tilt > 1.03) return this.open
+    const siluetas = this.celdas.map((cell) => {
+      const base = world(cell, MAR)
+      const pie = c.project(base)
+      const alto = c.project(world(cell, 3.15))
+      const radio = (2.1 * c.focal) / Math.max(0.2, c.cam.position.distanceTo(base))
+      return { pie, alto, radio }
+    })
+    return this.open.filter((cell) => {
+      const p = this.marca(cell)
+      if (!p.visible || p.x < 0 || p.y < 0 || p.x > this.w || p.y > this.h) return false
+      return !siluetas.some(
+        ({ pie, alto, radio }) =>
+          Math.abs(p.x - pie.x) < radio + 6 &&
+          p.y > alto.y - radio * Math.sin(c.tilt) - 6 &&
+          p.y < pie.y + radio * Math.sin(c.tilt) + 6,
+      )
+    })
   }
   pick(point: Point): { cell: Axial; casa?: Edificio } | undefined {
-    // El radio de toque es mayor que la marca. Las fachadas se seleccionan
-    // individualmente cuando no hay una pieza de terreno en la mano.
     let cerca: Axial | undefined,
-      d = 23
-    for (const c of this.open) {
+      d = this.arranque ? 22 : 18
+    for (const c of this.visibles) {
       const p = this.marca(c)
       const dist = Math.hypot(point.x - p.x, point.y - p.y)
       if (p.visible && dist < d) {
@@ -327,14 +416,19 @@ export class Escena {
         d = dist
       }
     }
-    if (cerca) return { cell: cerca }
     const hit = this.camera
       .cast(point)
       .intersectObject(this.root, true)
       .find((h) => h.object.visible)
-    if (!hit) return
-    const cell = hit.object.userData.cell ?? hit.object.parent?.userData.cell
-    return cell ? { cell, casa: hit.object.userData.casa } : undefined
+    if (hit) {
+      const cell = hit.object.userData.cell ?? hit.object.parent?.userData.cell
+      if (cell) return { cell, casa: hit.object.userData.casa }
+    }
+    if (cerca) return { cell: cerca }
+    const agua = this.camera.plane(point, MAR)
+    if (!agua) return
+    const cell = celda(agua.x, agua.z)
+    if (!this.ubicaciones.has(id(cell))) return { cell }
   }
   frame(time: number) {
     const c = this.camera
@@ -348,6 +442,7 @@ export class Escena {
     const busy = c.busy || anim
     const redraw = c.dirty || busy !== this.lastBusy
     if (redraw) {
+      this.visibles = this.guias()
       this.lastBusy = busy
       const r = this.draw
       const cpu = r instanceof Software
@@ -397,33 +492,68 @@ export class Escena {
       }
     }
     g.globalAlpha = 1
-    if (this.open.length) {
-      for (const cell of this.open) {
-        const p = this.marca(cell)
-        if (!p.visible) continue
-        const guide = this.guias.has(id(cell))
-        const radius = guide ? 14 : 10
-        if (guide) {
+    if (this.pulso) {
+      const dt = (t * 1000 - this.pulso.t) / 740
+      if (dt >= 1) this.pulso = undefined
+      else if (dt > 0) {
+        const { p } = this.pulso
+        const pt = c.project(p),
+          radius = ((1.9 + dt * 1.32) * c.focal) / c.distance
+        if (pt.visible) {
+          g.globalAlpha = (1 - dt) * 0.64
           g.beginPath()
-          g.arc(p.x, p.y, 17 + 1.2 * Math.sin(t * 3), 0, Math.PI * 2)
-          g.fillStyle = '#ffe99557'
+          g.ellipse(pt.x, pt.y, radius, radius * Math.sin(c.tilt), 0, 0, 2 * Math.PI)
+          g.strokeStyle = '#dafef4'
+          g.lineWidth = 1.7
+          g.stroke()
+          g.globalAlpha = 1
+        }
+      }
+    }
+    if (this.visibles.length) {
+      const cerca = c.focal / c.distance
+      const escala = clamp(cerca / 37, 0.4, 1)
+      for (const cell of this.visibles) {
+        const p = this.marca(cell)
+        if (!p.visible || p.x < 0 || p.x > this.w || p.y < 0 || p.y > this.h) continue
+        const central = this.arranque && cell.q === 0 && cell.r === 0
+        if (this.arranque || c.tilt > 0.57) {
+          const center = world(cell, MAR)
+          g.beginPath()
+          for (let i = 0; i < 6; i++) {
+            const [x, z] = cornerOf(i, 1.9)
+            const v = c.project(new Vector3(x, 0, z).add(center))
+            g.lineTo(v.x, v.y)
+          }
+          g.closePath()
+          g.lineWidth = central ? 2 : 1
+          g.fillStyle = central ? '#f4f4da2d' : '#ecffff09'
+          g.fill()
+          g.strokeStyle = central ? '#fffadac4' : '#daf5ff54'
+          g.stroke()
+        }
+        const r = central ? 18 : Math.max(6, 12 * escala)
+        if (central) {
+          g.beginPath()
+          g.arc(p.x, p.y, r + 5 + 1.3 * Math.sin(t * 3), 0, Math.PI * 2)
+          g.fillStyle = '#fffad737'
           g.fill()
         }
         g.beginPath()
-        g.arc(p.x, p.y, radius, 0, Math.PI * 2)
-        g.fillStyle = guide ? '#ffda78' : '#153e46cf'
+        g.arc(p.x, p.y, r, 0, Math.PI * 2)
+        g.fillStyle = central ? '#ffe39c' : '#144b54aa'
         g.fill()
-        g.strokeStyle = guide ? '#ffffd3' : '#fffde9ba'
-        g.lineWidth = 1.4
+        g.strokeStyle = central ? '#fff4cf' : '#dcfcffba'
+        g.lineWidth = 1.25
         g.stroke()
         g.beginPath()
-        g.moveTo(p.x - 5, p.y)
-        g.lineTo(p.x + 5, p.y)
-        g.moveTo(p.x, p.y - 5)
-        g.lineTo(p.x, p.y + 5)
-        g.strokeStyle = guide ? '#634225' : '#fff6de'
+        g.moveTo(p.x - r * 0.44, p.y)
+        g.lineTo(p.x + r * 0.44, p.y)
+        g.moveTo(p.x, p.y - r * 0.44)
+        g.lineTo(p.x, p.y + r * 0.44)
+        g.strokeStyle = central ? '#1c504c' : '#effffce8'
         g.lineCap = 'round'
-        g.lineWidth = 2
+        g.lineWidth = central ? 2.6 : 1.8
         g.stroke()
       }
     }

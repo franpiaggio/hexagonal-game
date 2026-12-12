@@ -17,7 +17,7 @@ pnpm build          # dist/ con todas las demos (sitio estático)
 
 | # | Demo | Fecha | Tag | Qué prueba |
 |---|------|-------|-----|------------|
-| 09 | [Dos Lagos](game/demos/09-dos-lagos/README.md) | 2026-12-12 | — | Dos Mapas jugables con tres encargos simultáneos por ciudad, el Centro Cívico de Bariloche y la antigua Intendencia del Parque Nacional Lanín. Construcción por WFC, costas y montañas propias. |
+| 09 | [Dos Lagos](game/demos/09-dos-lagos/README.md) | 2026-12-12 | — | Mapa 3D desde cero. Islas y costas libres, barrios que se adaptan con WFC, muelles orientados al agua y plazas inspiradas en la Patagonia andina. |
 | 08 | [Bahía Austral](game/demos/08-bahia/README.md) | 2026-12-12 | — | Construcción libre en una isla con aldeas generadas por WFC. Cámara orbital en perspectiva, panorámica de 360°, vista del puerto y vista cenital. Iluminación de día, tarde y noche. |
 | 07 | [Patagonia en miniatura](game/demos/07-patagonia/README.md) | 2026-12-12 | — | Maqueta 3D con los tres Mapas y las reglas de la 05. Mano nueva por turno, controles táctiles, guardado por Mapa y modo automático independiente. |
 | 06 | [Valle Austral](game/demos/06-valle/README.md) | 2026-12-12 | — | Valle con encargos por etapas. Conservás las fichas que todavía entran. Tres encuadres ilustrados de la cordillera, destellos en el lago y hojas que caen. |

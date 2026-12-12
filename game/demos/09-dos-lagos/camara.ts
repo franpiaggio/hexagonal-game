@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector2, Vector3, Raycaster } from 'three'
 import type { Point } from '../06-valle/gestos.ts'
 import { Gestos } from '../06-valle/gestos.ts'
-import { axialToWorld, type Axial } from '../../src/shared/hex.ts'
+import { axialToWorld, hexDistance, type Axial } from '../../src/shared/hex.ts'
 
 export const MAR = -0.38
 export const world = (c: Axial, y = 0) => {
@@ -14,7 +14,7 @@ type Pose = { yaw: number; pitch: number; dist: number; x: number; z: number; y:
 type Flight = { start: number; from: Pose; to: Pose }
 
 export class Camara {
-  readonly cam = new PerspectiveCamera(52, 1, 0.095, 400)
+  readonly cam = new PerspectiveCamera(52, 1, 0.095, 700)
   readonly ray = new Raycaster()
   private pose: Pose = { yaw: 0.31, pitch: 0.31, dist: 22, x: 0, y: 0.45, z: 0 }
   private flight: Flight | null = null
@@ -24,6 +24,7 @@ export class Camara {
   private max = 68
   private preset: 'port' | 'map' | 'home' | null = 'home'
   private extent: Axial[] = []
+  private towns: Axial[] = []
   private reframing = false
   private dragging = false
   private moved = false
@@ -53,25 +54,57 @@ export class Camara {
       this.focal * Math.tan(Math.asin(-this.cam.getWorldDirection(new Vector3()).y))
     )
   }
+  // Una modificación de la grilla solo cambia el próximo encuadre pedido.
+  // No interrumpe el desplazamiento ni dispara un viaje durante una obra.
+  setCells(cells: Axial[], towns: Axial[] = []) {
+    this.extent = cells
+    this.towns = towns
+  }
+  private get sideways() {
+    return this.w > this.h && this.h <= 550
+  }
+  // Centrar la silueta en los ejes de la vista. Con la cámara girada el
+  // punto medio de las coordenadas del mundo puede caer lejos del pueblo.
+  private bounds(yaw: number) {
+    const points = this.extent.length ? this.extent.map((c) => world(c)) : [new Vector3()]
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw)
+    const us = points.map((p) => p.x * c - p.z * s),
+      vs = points.map((p) => p.x * s + p.z * c)
+    const u = (Math.max(...us) + Math.min(...us)) / 2,
+      v = (Math.max(...vs) + Math.min(...vs)) / 2
+    return { x: u * c + v * s, z: v * c - u * s, points: us.map((a, i) => ({ u: a - u, v: vs[i] - v })) }
+  }
   private start(): Pose {
     const tall = this.h > this.w
-    return {
-      x: tall ? -0.39 : 0,
-      y: 0.44,
-      z: 0.05,
-      dist: clamp((this.h / this.w) * 8.38, 13.7, 21.8),
-      yaw: 0.19,
-      pitch: (tall ? 15 : 13.5) * deg,
+    const yaw = 0.19,
+      pitch = (tall ? 15 : 13.3) * deg
+    const { x, z, points } = this.bounds(yaw)
+    const y = 0.32,
+      margin = this.extent.length <= 1 ? 4.95 : 2.26
+    const half = Math.max(90, this.w * 0.5 - (this.sideways ? 99 : 21))
+    const low = this.h * (this.sideways ? 0.34 : tall ? 0.19 : 0.16)
+    const sin = Math.sin(pitch),
+      cos = Math.cos(pitch)
+    let dist = 13.6
+    for (const { u, v } of points) {
+      // El borde más cercano parece mayor. Comprobarlo en perspectiva.
+      const depth = v * cos
+      const side = Math.abs(u) + margin
+      const ground = (v + margin) * sin + (y - MAR) * cos
+      dist = Math.max(dist, depth + 0.35 + (this.focal * side) / half, depth + margin * cos + (this.focal * ground) / low)
     }
+    return { x, z, y, dist, yaw, pitch }
   }
   resize(w: number, h: number) {
     this.reframing = true
-    this.w = w
-    this.h = h
+    this.w = w = Math.max(1, w)
+    this.h = h = Math.max(1, h)
     this.cam.aspect = w / h
     this.cam.fov = h > w ? 52 : 46
-    this.cam.setViewOffset(w, h, w > h && h <= 550 ? Math.min(w * 0.075, 46) : 0, -(h > w ? 0.056 : 0.076) * h, w, h)
+    this.cam.setViewOffset(w, h, this.sideways ? 56 : 0, -(h > w ? 0.056 : 0.076) * h, w, h)
     this.cam.updateProjectionMatrix()
+    this.max = Math.max(58, this.pose.dist, Math.min(425, (76 * this.focal) / Math.min(w, h)))
     if (this.preset === 'home') this.home()
     if (this.preset === 'map') this.map(this.extent)
     if (this.preset === 'port') this.port()
@@ -79,6 +112,7 @@ export class Camara {
     this.dirty = true
   }
   private go(to: Pose, preset: typeof this.preset = null) {
+    this.max = Math.max(this.max, to.dist * 1.1)
     this.preset = preset
     const from = this.pose
     to.yaw = from.yaw + Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw))
@@ -93,37 +127,90 @@ export class Camara {
     this.go(this.start(), 'home')
   }
   port() {
-    this.go({ x: -0.22, z: 0.1, y: 0.84, yaw: -0.29, dist: this.w < this.h ? 9.7 : 7.1, pitch: 11 * deg }, 'port')
-  }
-  map(cells: Axial[]) {
-    this.extent = cells
-    const points = cells.map((c) => world(c))
-    const xs = points.map((v) => v.x),
-      zs = points.map((v) => v.z)
-    const left = Math.min(...xs),
-      right = Math.max(...xs),
-      front = Math.max(...zs),
-      back = Math.min(...zs)
-    const sideways = this.w > this.h && this.h <= 550
-    const width = this.w - (sideways ? 240 : 26)
-    const height = this.h - (sideways ? 56 : Math.min(300, this.h * 0.39))
-    const span = Math.max(
-      ((right - left + (sideways ? 4 : 3.7)) * this.focal) / Math.max(width, 190),
-      ((front - back + 3.8) * this.focal) / height,
-    )
-    const dist = Math.max(11, span + (front - back + 4) * (sideways ? 0.12 : 0.065))
-    this.max = Math.max(this.max, dist * 1.1)
+    if (!this.extent.length) return this.home()
+    const candidates = this.towns.length ? this.towns : this.extent
+    const center = this.bounds(0)
+    let best = -Infinity,
+      target = world(candidates[0])
+    for (const c of candidates) {
+      const p = world(c)
+      const near = candidates.reduce((sum, b) => sum + Math.max(0, 3 - hexDistance(c, b)), 0)
+      const score = near - 0.01 * Math.hypot(p.x - center.x, p.z - center.z)
+      if (score > best) {
+        target = p
+        best = score
+      }
+    }
+    // Acercarse desde la orilla más despejada. Si hay otras Celdas
+    // delante, subir la mirada para no quedar detrás de un techo.
+    const vecinos = this.extent.map((c) => world(c).sub(target)).filter((v) => v.lengthSq() > 0.1 && v.lengthSq() < 63)
+    let yaw = -0.29,
+      costo = Infinity
+    for (let i = 0; i < 12; i++) {
+      const a = -0.29 + (i * Math.PI) / 6,
+        si = Math.sin(a),
+        co = Math.cos(a)
+      let obstruccion = 0.04 * (1 - Math.cos(a + 0.29))
+      for (const v of vecinos) {
+        const delante = v.x * si + v.z * co
+        if (delante > 0) obstruccion += Math.max(0, 2.3 - Math.abs(v.x * co - v.z * si)) / delante
+      }
+      if (obstruccion < costo) {
+        costo = obstruccion
+        yaw = a
+      }
+    }
+    const pitch = (20 + Math.min(18, costo * 15)) * deg
     this.go(
-      { x: (left + right) / 2, z: (front + back) / 2 + dist * (sideways ? 0.032 : 0.09), y: 0.24, yaw: 0, pitch: 68 * deg, dist },
-      'map',
+      { x: target.x, z: target.z, y: this.lookHeight(target), yaw, dist: Math.max(7.4, (4.8 * this.focal) / this.w), pitch },
+      'port',
     )
+  }
+  private lookHeight(v: Vector3) {
+    return Math.max(0.65, 0.5 * (this.surface?.(v.x, v.z) ?? 0))
+  }
+  map(cells: Axial[] = this.extent) {
+    this.extent = cells
+    const { x, z, points } = this.bounds(0)
+    const pitch = 69 * deg,
+      si = Math.sin(pitch),
+      co = Math.cos(pitch)
+    // Reservar el espacio de los controles y las seis Celdas donde puede
+    // continuar la construcción. La grilla vacía usa el origen sin NaN.
+    const half = Math.max(95, this.w / 2 - (this.sideways ? 101 : 23))
+    const top = this.sideways ? Math.min(119, this.h * 0.36) : Math.min(159, this.h * 0.23)
+    const bottom = this.h - (this.sideways ? 20 : Math.min(226, this.h * 0.285))
+    const mid = (bottom + top) / 2
+    const base = ((1 + this.cam.projectionMatrix.elements[9]) * this.h) / 2
+    const margin = Math.max(64, (bottom - top) / 2 - 17)
+    const slope = (base - mid) / this.focal
+    // Corrimiento del objetivo sobre el plano horizontal para situar el
+    // Mapa en el centro útil sin modificar la proyección durante el vuelo.
+    const shift = slope / (si - slope * co)
+    const scale = 1 + shift * co
+    const y = 0.25
+    let dist = Math.max(12, (12.85 * this.focal) / this.w)
+    for (const { u, v } of points) {
+      const front = (v + 3.49) * co
+      const side = ((Math.abs(u) + 3.49) * this.focal) / half
+      const vertical = (((Math.abs(v) + 3.49) * Math.abs(si - slope * co) + 0.68 * Math.abs(co + slope * si)) * this.focal) / margin
+      dist = Math.max(dist, (front + 0.17 + Math.max(side, vertical)) / scale)
+    }
+    this.go({ x, z: z + dist * shift, y, yaw: 0, pitch, dist }, 'map')
   }
   detail(x: number, z: number, floors: number, yaw: number, tilt: number) {
     this.go({ x, z, y: 0.28 + floors * 0.21, yaw, pitch: tilt * deg, dist: this.h > this.w ? 7.3 : 6.6 })
   }
   focus(c: Axial) {
     const v = world(c)
-    this.go({ ...this.pose, x: v.x, z: v.z, y: 0.65, dist: this.h > this.w ? 9 : 7.5, pitch: 31 * deg })
+    this.go({
+      ...this.pose,
+      x: v.x,
+      z: v.z,
+      y: this.lookHeight(v),
+      dist: Math.max(7.5, (4.65 * this.focal) / this.w),
+      pitch: 31 * deg,
+    })
   }
   orbit(dx: number, dy: number) {
     this.flight = null
@@ -162,8 +249,8 @@ export class Camara {
     if (start && end) {
       const maxMove = ((Math.hypot(from.x - to.x, from.y - to.y) * d) / this.focal) * 3.5 + Math.abs(d - p.dist) * 2.3
       const shift = start.sub(end).clampLength(0, maxMove)
-      p.x = clamp(p.x + shift.x, -10, 10)
-      p.z = clamp(p.z + shift.z, -12, 5)
+      p.x = clamp(p.x + shift.x, -34, 34)
+      p.z = clamp(p.z + shift.z, -34, 34)
     }
     this.dirty = true
   }
