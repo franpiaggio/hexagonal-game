@@ -65,7 +65,8 @@ function borde(g: ReturnType<typeof agua>, k: number) {
   const pos = g.getAttribute('position'),
     rgb = g.getAttribute('color')
   const plano = new Map<number, number[]>(),
-    brillos = new Set<number>()
+    brillos = new Set<number>(),
+    espuma = new Map<number, number[]>()
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       z = pos.getZ(i),
@@ -76,9 +77,10 @@ function borde(g: ReturnType<typeof agua>, k: number) {
     const cara = i - (i % 3)
     if ([0, 1, 2].every((j) => Math.abs(pos.getY(cara + j) - NIVEL_LAGO) < 1e-5)) plano.set(u, [rgb.getX(i), rgb.getY(i), rgb.getZ(i)])
     if (Math.abs(y - 0.008) < 1e-5) brillos.add(u)
+    if (Math.abs(y - 0.009) < 1e-5) espuma.set(u, [rgb.getX(i), rgb.getY(i), rgb.getZ(i)])
     if (Math.abs(t) < 0.5) assert.ok(y <= 0.01 && y >= -1e-5)
   }
-  return { plano, brillos }
+  return { plano, brillos, espuma }
 }
 test('la lámina y los reflejos coinciden a ambos lados de cada canal en las seis orientaciones', () => {
   for (let k = 0; k < 6; k++)
@@ -183,6 +185,87 @@ test('la boca del arroyo atraviesa la costa húmeda y la seca sin ningún escal�
       }
       assert.ok(orilla)
       g.dispose()
+    }
+  }
+})
+
+const conCaleta = (rumbo: number, estilo = 1, id = 56) => ({ ...orientada('lago', id, estilo, rumbo), patron: 'caleta' as const })
+
+test('la caleta tiene una abertura visible aun en la mano y sólo recibe el brazo correcto de un Bosque o Turbal', () => {
+  for (let k = 0; k < 6; k++) {
+    const c = neighbor(ORIGEN, k)
+    const b = new Partida().board
+    b.put(conCaleta(k), 0, ORIGEN)
+    const sola = resolverLago(b, ORIGEN)
+    assert.equal(sola.estuario, k)
+    assert.equal(sola.bocas.filter(Boolean).length, 0)
+    assert.equal(sola.abertura.filter(Boolean).length, 1)
+    const r = riberas(ORIGEN, sola)[k]!
+    assert.equal(r[cortesPlaya / 2], 0)
+    assert.ok(r[4] > 0.5 && r[12] > 0.34)
+    for (const tipo of ['bosque', 'turbal'] as const) {
+      for (let d = 0; d < 6; d++) {
+        const v = b.clone()
+        const pieza = { ...orientada(tipo, 76, 0, d), patron: 'curva' as const }
+        v.put(pieza, 0, c)
+        const coincide = (k + 3) % 6 === d || (k + 3) % 6 === (d + 2) % 6
+        const plano = resolverLago(v, ORIGEN)
+        assert.equal(plano.bocas[k], coincide)
+        assert.equal(plano.abertura[k], coincide)
+        assert.equal(riberas(ORIGEN, plano)[k]![cortesPlaya / 2] === 0, coincide)
+        const sin = v.clone()
+        const libre = { ...conCaleta(k), patron: 'libre' as const }
+        sin.put(libre, 0, ORIGEN)
+        assert.equal(resolverLago(sin, ORIGEN).bocas[k], false)
+        assert.notEqual(firmaLago(v, ORIGEN), firmaLago(sin, ORIGEN))
+        if (!coincide) continue
+        const [nx, nz] = dirOf(k)
+        for (const g of [agua(v, ORIGEN), costa(v, 'lacar')!]) {
+          const pos = g.getAttribute('position')
+          for (let i = 0; i < pos.count; i++) {
+            if (pos.getY(i) < NIVEL_LAGO + 0.016) continue
+            const l = APOTHEM - pos.getX(i) * nx - pos.getZ(i) * nz
+            if (Math.abs(l) < 0.32) assert.ok(Math.abs(pos.getX(i) * nz - pos.getZ(i) * nx) >= 0.25 - 0.00001)
+          }
+          g.dispose()
+        }
+      }
+    }
+  }
+})
+
+test('dos caletas enfrentadas dibujan una única correntada que mantiene los canales y el Muelle despejados', () => {
+  for (let k = 0; k < 6; k++) {
+    for (let n = 0; n < 4; n++) {
+      const b = new Partida().board
+      const c = neighbor(ORIGEN, k)
+      b.put(conCaleta(k, n, 32), 0, ORIGEN)
+      b.put(conCaleta((k + 4) % 6, 3 - n, 48), 0, c)
+      const antes = firmaLago(b, ORIGEN)
+      assert.equal(resolverLago(b, ORIGEN).pasos[k]?.correntada, false)
+      b.put(conCaleta((k + 3) % 6, 3 - n, 48), 0, c)
+      assert.notEqual(firmaLago(b, ORIGEN), antes)
+      const a = neighbor(ORIGEN, k + 1)
+      b.put(ficha('lago', 45, 3)!, 0, a)
+      if (n % 2) b.put(ficha('linde', 56)!, 0, neighbor(ORIGEN, k - 1))
+      const plano = resolverLago(b, ORIGEN)
+      assert.equal(plano.pasos[k]!.correntada, true)
+      assert.equal(resolverLago(b, c).pasos[(k + 3) % 6]!.correntada, true)
+      if (n % 2) {
+        assert.equal(plano.centro, 'agua')
+        assert.deepEqual(plano.pasos[k]!.extremos, ['libre', 'libre'])
+      }
+      const ga = agua(b, ORIGEN),
+        gb = agua(b, c),
+        gc = agua(b, a)
+      const arista = borde(ga, k)
+      assert.equal(arista.plano.size, 11)
+      assert.equal(arista.espuma.size, 6)
+      assert.deepEqual(arista, borde(gb, (k + 3) % 6))
+      assert.deepEqual(borde(ga, (k + 1) % 6), borde(gc, (k + 4) % 6))
+      ga.dispose()
+      gb.dispose()
+      gc.dispose()
     }
   }
 })

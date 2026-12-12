@@ -1,4 +1,5 @@
-import { contornoRegion } from './regiones.ts'
+import { patronDe, salidasDe, salidas, redDe, type Red } from './conexiones.ts'
+import { contornoJugada } from './regiones.ts'
 import { rumbo, cauces } from './mixtas.ts'
 import { firmaBosque } from './flora.ts'
 import { arteDelMapa, detalle, maqueta, pintarCorte, sinLagos } from './maqueta.ts'
@@ -126,7 +127,19 @@ export class Escena {
   private light: Luz = 'tarde'
   private open: Axial[] = []
   private valores = new Map<string, number>()
-  opciones(celdas: Axial[], valores: Map<string, number>) {
+  propuesta?: Premio
+  private puntas: { cell: Axial; lado: number; agua: boolean }[] = []
+  opciones(celdas: Axial[], valores: Map<string, number>, red?: Red) {
+    this.puntas = []
+    if (red && this.mapa) {
+      for (const p of this.mapa.cells.values()) {
+        if (redDe(tipoDe(p.def)!) !== red) continue
+        for (const lado of salidasDe(p)) {
+          if (valores.has(id(neighbor(p.cell, lado))) && !this.mapa.get(neighbor(p.cell, lado)))
+            this.puntas.push({ cell: p.cell, lado, agua: red === 'agua' })
+        }
+      }
+    }
     this.open = celdas
     this.valores = valores
     this.camera.dirty = true
@@ -174,7 +187,48 @@ export class Escena {
     g.stroke()
     g.restore()
   }
-  private marcarRumbo(cell: Axial, giro: number, tipo: Pieza) {
+  private marcarRumbo(cell: Axial, giro: number, tipo: Pieza, premio?: Premio) {
+    if (premio?.trazado) {
+      const g = this.fx
+      const propios = salidas(premio.patron, giro)
+      g.save()
+      for (let k = 0; k < 6; k++) {
+        const corte = !!(premio.bloqueos & (1 << k)),
+          bien = !!(premio.enlaces & (1 << k))
+        if (!corte && !bien && !propios.includes(k)) continue
+        const a = (k * Math.PI) / 3,
+          pt = this.camera.project(
+            new Vector3(Math.cos(a) * 1.71, 0, -Math.sin(a) * 1.71).add(world(cell, tipo === 'lago' ? -0.12 : 0.16)),
+          )
+        if (!pt.visible) continue
+        g.beginPath()
+        g.arc(pt.x, pt.y, corte || bien ? 8.5 : 5, 0, 2 * Math.PI)
+        g.fillStyle = bien ? '#087555' : corte ? '#ad3a1d' : redDe(tipo) === 'agua' ? '#129cc0' : '#da862a'
+        g.fill()
+        g.lineWidth = 1.6
+        g.strokeStyle = '#fff7d2'
+        g.stroke()
+        if (bien || corte) {
+          g.beginPath()
+          g.lineWidth = 2
+          g.lineCap = 'round'
+          g.lineJoin = 'round'
+          if (bien) {
+            g.moveTo(pt.x - 3.6, pt.y)
+            g.lineTo(pt.x - 1, pt.y + 2.5)
+            g.lineTo(pt.x + 3.8, pt.y - 3)
+          } else {
+            g.moveTo(pt.x - 2.5, pt.y - 2.5)
+            g.lineTo(pt.x + 2.5, pt.y + 2.5)
+            g.moveTo(pt.x + 2.5, pt.y - 2.5)
+            g.lineTo(pt.x - 2.5, pt.y + 2.5)
+          }
+          g.stroke()
+        }
+      }
+      g.restore()
+      return
+    }
     if (giro < 0) return
     const g = this.fx
     const lados = tipo === 'bosque' ? [giro, (giro + 2) % 6] : [giro]
@@ -296,7 +350,7 @@ export class Escena {
       zona +
       '|' +
       [...board.cells]
-        .map(([k, p]) => [k, tipoDe(p.def), rumbo(p), cauces(p, board).join(''), variante(p.def)].join(':'))
+        .map(([k, p]) => [k, tipoDe(p.def), patronDe(p), rumbo(p), cauces(p, board).join(''), variante(p.def)].join(':'))
         .sort()
         .join(';')
     if (this.borde !== borde) {
@@ -324,7 +378,7 @@ export class Escena {
       if (!plano && tipo !== 'lago' && tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
       const lado = barcos.get(k) ?? -1
       const vecindad = tipo === 'lago' ? firmaLago(board, p.cell) : ''
-      const clave = [k, tipo, p.def.id, n, rumbo(p), lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
+      const clave = [k, tipo, p.def.id, n, patronDe(p), rumbo(p), lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
       let mesh = this.mallas.get(clave)
       if (!mesh) {
         const g = detalle(board, p.cell, tipo, zona, n, lado, plano)!
@@ -366,6 +420,8 @@ export class Escena {
     const casas = resolver(board)
     const edited = casas.find((h) => h.cell.q === chosen?.q && h.cell.r === chosen?.r && sector === h.sector)
     this.selected = edited ? [edited, ...casas.filter((h) => h !== edited && h.esquina === edited.esquina)] : []
+    this.propuesta = undefined
+    this.puntas = []
     this.mapa = board
     this.casas = casas
     this.land.art = arteDelMapa(board, zona, casas)
@@ -563,7 +619,7 @@ export class Escena {
       const suelo = this.land.at(cell)
       if (suelo) this.asiento.brisa(suelo, performance.now())
     }
-    const grupo = tablero && (premio?.crece || premio?.fusion || premio?.iguales) ? contornoRegion(tablero, cell) : undefined
+    const grupo = tablero && premio ? contornoJugada(tablero, cell, premio) : undefined
     this.foco = { obj, cell, tipo, premio, nombre, inicio: performance.now(), grupo }
     this.lastFx = -Infinity
   }
@@ -689,10 +745,26 @@ export class Escena {
     const foco = this.foco
     if (this.seleccionRegion.length) this.marcarRegion(this.seleccionRegion, t)
     else if (foco?.grupo?.length) this.marcarRegion(foco.grupo, t)
+    if (this.open.length && this.puntas.length && !this.chosen && !foco?.premio) {
+      g.save()
+      for (const { cell, lado, agua } of this.puntas) {
+        const a = (lado * Math.PI) / 3
+        const pt = this.camera.project(new Vector3(Math.cos(a) * 1.83, 0, -Math.sin(a) * 1.83).add(world(cell, 0.04)))
+        if (!pt.visible) continue
+        g.beginPath()
+        g.arc(pt.x, pt.y, 4.3, 0, Math.PI * 2)
+        g.fillStyle = agua ? '#118ab0' : '#c36a22'
+        g.fill()
+        g.strokeStyle = '#fff5cd'
+        g.lineWidth = 1.7
+        g.stroke()
+      }
+      g.restore()
+    }
     if (this.chosen && this.mapa) {
       const p = this.mapa.get(this.chosen)
-      if (p) this.marcarRumbo(p.cell, rumbo(p), tipoDe(p.def)!)
-    } else if (foco?.premio) this.marcarRumbo(foco.cell, foco.premio.giro, foco.tipo)
+      if (p && (this.propuesta || !patronDe(p))) this.marcarRumbo(p.cell, rumbo(p), tipoDe(p.def)!, this.propuesta)
+    } else if (foco?.premio) this.marcarRumbo(foco.cell, foco.premio.giro, foco.tipo, foco.premio)
     if (this.visibles.length) this.pintarGuias(t)
     if (this.foco) this.etiqueta()
   }
@@ -728,7 +800,16 @@ export class Escena {
     if (!p.visible) return
     const extra = premio?.extra
     const texto = premio
-      ? '+' + premio.puntos + ' pts' + (extra ? '  ·  +' + extra + ' turnos' : '')
+      ? '+' +
+        premio.puntos +
+        ' pts' +
+        (extra
+          ? '  ·  +' + extra + ' turnos'
+          : premio.cortes
+            ? '  ·  ' + premio.cortes + (premio.cortes === 1 ? ' corte' : ' cortes')
+            : premio.encajes
+              ? '  ·  ' + premio.encajes + (premio.encajes === 1 ? ' enlace' : ' enlaces')
+              : '')
       : this.foco!.nombre || labels[tipo]
     g.save()
     g.font = 'bold 14px DM, sans-serif'
@@ -767,7 +848,7 @@ export class Escena {
       g.globalAlpha = opacidad
       for (const { cell, central, puntos, elegida } of this.visibles) {
         if (elegida || id(cell) === ocultar) continue
-        const premio = puntos > BASE,
+        const premio = puntos !== BASE,
           combo = puntos >= BASE + 20
         const center = world(cell, MAR)
         g.beginPath()
@@ -821,7 +902,7 @@ export class Escena {
     for (const p of this.visibles) {
       if (id(p.cell) === ocultar) continue
       const { central, radio: r, puntos, elegida } = p
-      const premio = puntos > BASE,
+      const premio = puntos !== BASE,
         combo = puntos >= BASE + 20
       const velo = elegida && Math.hypot(p.x - p.ancla.x, p.y - p.ancla.y) <= r ? clamp((1.04 - c.tilt) / 0.24, 0, 1) : 1
       if (!velo) continue

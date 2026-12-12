@@ -4,6 +4,7 @@ import { createRng, valueNoise } from '../../src/shared/random.ts'
 import type { Placed, Board } from '../05-juego/rules.ts'
 import { APOTHEM, R, dirOf } from '../05-juego/terrain.ts'
 import { NIVEL_LAGO } from './agua.ts'
+import { patronDe, salidasDe, uneAgua } from './conexiones.ts'
 import { cauces } from './mixtas.ts'
 
 type Eje = { x: number; z: number; dx: number; dz: number; inv: number }
@@ -85,10 +86,14 @@ export function distanciaArroyo(x: number, z: number, lados: number[]) {
   return lados.length ? distancia(x, z, traza(lados)) : Infinity
 }
 
-type Muestra = { x: number; y: number; z: number; d: number }
+type Muestra = { x: number; y: number; z: number; d: number; profundidad: number; turba: number }
+type Pozas = (x: number, z: number) => number
 const vertiente = new Color(0x81e8d1)
 const turquesa = new Color(0x07b7cb)
 const hondo = new Color(0x1068ac)
+const petroleo = new Color(0x123d57)
+const aguaMansa = new Color(0x3c817b)
+const ocre = new Color(0xb97839)
 const orilla = new Color(0xe6c99d)
 const barro = new Color(0x885e50)
 const reflejo = new Color(0xe4fff7)
@@ -105,7 +110,14 @@ function recorte(poligono: Muestra[], limite: number, interior: boolean) {
   for (const b of poligono) {
     if (a.d < limite !== b.d < limite) {
       const t = (limite - a.d) / (b.d - a.d)
-      r.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, d: limite })
+      r.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        z: a.z + (b.z - a.z) * t,
+        d: limite,
+        profundidad: a.profundidad + (b.profundidad - a.profundidad) * t,
+        turba: a.turba + (b.turba - a.turba) * t,
+      })
     }
     if (b.d < limite === interior) r.push(b)
     a = b
@@ -113,15 +125,23 @@ function recorte(poligono: Muestra[], limite: number, interior: boolean) {
   return r
 }
 
-export function arroyo(p: Placed, board: Board, g: BufferGeometry): BufferGeometry | null {
-  if (p.def.kind !== 'bosque') return null
-  const lados = cauces(p, board)
-  if (!lados.length) return null
+export function arroyo(p: Placed, board: Board, g: BufferGeometry, pozas: Pozas): BufferGeometry
+export function arroyo(p: Placed, board: Board, g: BufferGeometry): BufferGeometry | null
+export function arroyo(p: Placed, board: Board, g: BufferGeometry, pozas?: Pozas): BufferGeometry | null {
+  if (!pozas && p.def.kind !== 'bosque') return null
+  const lados = pozas ? salidasDe(p) : cauces(p, board)
+  if (!pozas && !lados.length) return null
+  const fija = patronDe(p) !== undefined
   const [cx, cz] = axialToWorld(p.cell.q, p.cell.r, R)
   const brazos = lados.map((lado) => {
     const vecino = board.get(neighbor(p.cell, lado))
-    const lago = vecino?.def.kind === 'lago'
-    const activo = lago || !!(vecino?.def.kind === 'bosque' && cauces(vecino, board).includes((lado + 3) % 6))
+    // Las salidas fijas se ven hasta la arista en la Mano y en una
+    // frontera libre. Si se tapa una, queda una vertiente dentro de la
+    // ficha. Los Mapas anteriores conservan sus afluentes automáticos.
+    const activo = fija
+      ? !vecino || uneAgua(p, vecino, lado)
+      : vecino?.def.kind === 'lago' || !!(vecino?.def.kind === 'bosque' && cauces(vecino, board).includes((lado + 3) % 6))
+    const lago = activo && vecino?.def.kind === 'lago'
     const [nx, nz] = dirOf(lado)
     return { lado, lago, activo, nx, nz, labio: new Map<number, Muestra>() }
   })
@@ -144,7 +164,13 @@ export function arroyo(p: Placed, board: Board, g: BufferGeometry): BufferGeomet
         .copy(vertiente)
         .lerp(turquesa, unidad(-d * 15))
         .lerp(hondo, unidad((-d - 0.05) * 8))
-    else color.copy(barro).lerp(orilla, 0.32 + ruido * 0.5)
+        .lerp(petroleo, v.profundidad)
+        .lerp(aguaMansa, v.turba * (1 - v.profundidad) * 0.64)
+    else
+      color
+        .copy(barro)
+        .lerp(orilla, 0.32 + ruido * 0.5)
+        .lerp(ocre, v.turba)
     vertice([x, y + altura - borde * (altura + 0.001), z], color, agua ? 0.87 + ruido * 0.34 : 1.04 - borde * 0.42)
     for (const boca of brazos) {
       if (!boca.lago || Math.abs(x * boca.nx + z * boca.nz - APOTHEM) > 0.00001) continue
@@ -198,7 +224,19 @@ export function arroyo(p: Placed, board: Board, g: BufferGeometry): BufferGeomet
       if (activo && u > APOTHEM - 0.13) d = Math.abs(t) - ancho
       if (!activo && u > 0.78) d = Math.min(d, Math.hypot(u - 1.23, t) - 0.25 - (ruido - 0.5) * 0.1)
     }
-    const v = { x, y, z, d }
+    // Los charcos de turba se funden con los brazos en una sola malla.
+    // Una franja seca los mantiene dentro de su Celda incluso si un
+    // meandro se acerca a una arista sin salida.
+    const poza = pozas ? Math.max(pozas(x, z), borde - (APOTHEM - 0.21)) : 0
+    if (pozas) d = Math.min(d, poza)
+    const v = {
+      x,
+      y,
+      z,
+      d,
+      profundidad: unidad(-poza * 5),
+      turba: pozas ? unidad((APOTHEM - borde - 0.04) * 3) * 0.8 : 0,
+    }
     muestras.push(v)
     if (borde < APOTHEM - 0.16 && d > -0.043 && d < 0.072 && rng.chance(0.098)) piedras.push(v)
   }

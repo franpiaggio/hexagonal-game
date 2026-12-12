@@ -1,3 +1,4 @@
+import { giroInicial, orientable, type Patron } from './conexiones.ts'
 import { DirectionalLight, DoubleSide, Group, Mesh, MeshLambertMaterial, OrthographicCamera, Scene } from 'three'
 import { neighbor } from '../../src/shared/hex.ts'
 import { createRng } from '../../src/shared/random.ts'
@@ -39,13 +40,16 @@ function encuadre(obj: Group, angulo: number) {
   return new OrthographicCamera(-radio, radio, mitad + radio, mitad - radio, 0.1, 70)
 }
 
-function miniatura(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona) {
+function miniatura(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona, patron?: Patron, rumbo = giroInicial(patron)) {
   const render = new Software(canvas)
   render.setSize(224, 224)
   // Las Semillas de los lugares especiales dejan los accesos de frente.
   const semilla = kind === 'refugio' ? 67 : kind === 'termas' ? 180 : esSitio(kind) ? 11 : 91
   const board = new Board(createRng(91))
-  board.put(ficha(kind, semilla)!, 0, ORIGEN)
+  const def = ficha(kind, semilla)!
+  if (patron) def.patron = patron
+  if (orientable(patron)) def.rumbo = rumbo
+  board.put(def, 0, ORIGEN)
   if (kind === 'linde') board.put(ficha('lago', 92)!, 0, neighbor(ORIGEN, 4))
   const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
   const obj = maqueta(board, ORIGEN, zona, material)
@@ -56,7 +60,7 @@ function miniatura(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona) {
     })
   const scene = new Scene()
   scene.add(obj, new DirectionalLight())
-  const angulo = kind === 'monte' || kind === 'faro' ? 0.48 : 0.61
+  const angulo = orientable(patron) ? 0.72 : kind === 'monte' || kind === 'faro' ? 0.48 : 0.61
   const cam = encuadre(obj, angulo)
   const distancia = Math.hypot(4.6, 10)
   return {
@@ -74,13 +78,26 @@ function miniatura(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona) {
 }
 
 // El primer cuadro también alimenta los objetivos y la ficha arrastrada.
-export function tarjeta(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona = 'bariloche') {
-  const vista = miniatura(canvas, kind, zona)
+export function tarjeta(
+  canvas: HTMLCanvasElement,
+  kind: Pieza,
+  zona: Zona = 'bariloche',
+  patron?: Patron,
+  rumbo = giroInicial(patron),
+) {
+  const vista = miniatura(canvas, kind, zona, patron, rumbo)
   vista.dibujar()
   vista.liberar()
 }
 
-export function enlazarMiniatura(boton: HTMLButtonElement, canvas: HTMLCanvasElement, kind: Pieza, zona: () => Zona) {
+export function enlazarMiniatura(
+  boton: HTMLButtonElement,
+  canvas: HTMLCanvasElement,
+  kind: Pieza,
+  zona: () => Zona,
+  patron: () => Patron | undefined = () => undefined,
+  rumbo: () => number | undefined = () => undefined,
+) {
   const reducido = matchMedia('(prefers-reduced-motion: reduce)')
   let vista: ReturnType<typeof miniatura> | undefined
   let cuadro = 0,
@@ -111,7 +128,7 @@ export function enlazarMiniatura(boton: HTMLButtonElement, canvas: HTMLCanvasEle
     // Breve espera al pasar por encima de la mano. Sólo construimos el
     // modelo que se inspecciona y el rasterizador queda en reposo al salir.
     if ((!vista && t - inicio < 80) || t - ultimo < 30) return
-    vista ??= miniatura(canvas, kind, zona())
+    vista ??= miniatura(canvas, kind, zona(), patron(), rumbo())
     const dt = Math.min(0.05, (t - ultimo) * 0.001)
     ultimo = t
     if (salida) {
@@ -144,6 +161,7 @@ export function enlazarMiniatura(boton: HTMLButtonElement, canvas: HTMLCanvasEle
     window.addEventListener('blur', detener)
     document.addEventListener('visibilitychange', detener)
   }
+  boton.addEventListener('actualizar', detener)
   boton.addEventListener('pointerenter', seguir)
   boton.addEventListener('pointermove', seguir)
   boton.addEventListener('pointerdown', detener)

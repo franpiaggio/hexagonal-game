@@ -5,6 +5,7 @@ import { axialToWorld, neighbor, type Axial } from '../src/shared/hex.ts'
 import type { Board, Placed } from '../demos/05-juego/rules.ts'
 import { APOTHEM, buildTile, dirOf, fieldOf, R } from '../demos/05-juego/terrain.ts'
 import { arroyo, distanciaArroyo } from '../demos/09-dos-lagos/arroyos.ts'
+import { salidasDe } from '../demos/09-dos-lagos/conexiones.ts'
 import { NIVEL_LAGO } from '../demos/09-dos-lagos/agua.ts'
 import { cauces } from '../demos/09-dos-lagos/mixtas.ts'
 import { ficha, Partida, vecinas } from '../demos/09-dos-lagos/partida.ts'
@@ -17,17 +18,23 @@ function bosque(b: Board, c: Axial, giro: number, n = 0) {
   return b.get(c)!
 }
 
-function malla(b: Board, p: Placed) {
+function malla(b: Board, p: Placed, pozas?: (x: number, z: number) => number) {
   const propio = fieldOf(p)
   const campos = vecinas(p.cell)
     .map((c) => b.get(c))
     .filter((v): v is Placed => !!v && v.def.kind !== 'lago')
     .map(fieldOf)
   const { ground, soil } = buildTile(propio, [propio, ...campos])
-  const a = arroyo(p, b, ground)
+  const a = pozas ? arroyo(p, b, ground, pozas) : arroyo(p, b, ground)
   ground.dispose()
   soil.dispose()
   return a
+}
+
+function fija(b: Board, c: Axial, patron: 'recta' | 'curva' | 'cruce' | 'libre', rumbo: number, turbal = false) {
+  const def = { ...ficha(turbal ? 'turbal' : 'bosque', 258 + b.cells.size)!, patron, rumbo }
+  b.put(def, 0, c)
+  return b.get(c)!
 }
 
 // Comparar la sección transversal en el mismo sistema de referencia
@@ -130,4 +137,84 @@ test('las 64 configuraciones de afluentes reservan el cauce y producen geometrí
   }
   ground.dispose()
   soil.dispose()
+})
+
+test('las fichas nuevas muestran sus bocas libres y al bloquearlas dejan una vertiente sin agregar afluentes', () => {
+  for (const forma of ['recta', 'curva', 'cruce'] as const) {
+    for (let k = 0; k < 6; k++) {
+      const b = new Partida().board
+      const p = fija(b, origen, forma, k)
+      const lados = salidasDe(p)
+      assert.equal(lados.length, forma === 'cruce' ? 3 : 2)
+      const sola = malla(b, p)!
+      for (let i = 0; i < 6; i++) assert.equal(seccion(sola, i).has(0), lados.includes(i))
+      const boca = lados[0]
+      const libre = fija(b, neighbor(origen, boca), 'libre', 0)
+      assert.equal(malla(b, libre), null)
+      assert.deepEqual(cauces(p, b), lados)
+      const tapada = malla(b, p)!
+      for (let i = 0; i < 6; i++) assert.equal(seccion(tapada, i).has(0), i !== boca && lados.includes(i))
+      assert.ok(tapada.getAttribute('position').count > 0)
+      sola.dispose()
+      tapada.dispose()
+    }
+  }
+})
+
+test('el Turbal comparte el cauce del Bosque sólo cuando se enfrentan sus salidas', () => {
+  const pozas = (x: number, z: number) => Math.hypot(x * 0.7, z) - 0.49
+  for (let k = 0; k < 6; k++) {
+    for (const conecta of [true, false]) {
+      const b = new Partida().board
+      const p = fija(b, origen, 'recta', k)
+      const q = fija(b, neighbor(origen, k), 'recta', (k + (conecta ? 3 : 2)) % 6, true)
+      const g = malla(b, p)!,
+        h = malla(b, q, pozas)!
+      const a = seccion(g, k),
+        c = seccion(h, k)
+      assert.equal(a.has(0), conecta)
+      assert.equal(a.size, c.size)
+      if (conecta) {
+        assert.ok(a.has(-180) && a.has(180))
+        for (const [u, valores] of a) {
+          const otros = c.get(u)
+          assert.ok(otros)
+          valores.forEach((v, i) => assert.ok(Math.abs(v - otros[i]) < 0.00002))
+        }
+      }
+      g.dispose()
+      h.dispose()
+    }
+  }
+})
+
+test('un Turbal sin salidas conserva las pozas dentro de la ficha', () => {
+  const b = new Partida().board
+  const p = fija(b, origen, 'libre', 0, true)
+  const g = malla(b, p, (x, z) => Math.hypot(x - 0.83, z) - 1.03)!
+  assert.ok(g.getAttribute('position').count > 0)
+  for (const nombre of ['position', 'normal', 'color']) assert.ok(g.getAttribute(nombre).array.every(Number.isFinite))
+  for (let lado = 0; lado < 6; lado++) assert.equal(seccion(g, lado).size, 0)
+  g.dispose()
+})
+
+test('el salto al Lago sólo aparece cuando el arroyo enfrenta la caleta', () => {
+  for (let k = 0; k < 6; k++) {
+    for (const turbal of [false, true]) {
+      for (const caleta of ['libre', 'girada', 'alineada']) {
+        const b = new Partida().board
+        const p = fija(b, origen, 'curva', k, turbal)
+        const def = {
+          ...ficha('lago', 402)!,
+          patron: caleta === 'libre' ? 'libre' : 'caleta',
+          rumbo: (k + (caleta === 'girada' ? 2 : 3)) % 6,
+        }
+        b.put(def, 0, neighbor(origen, k))
+        const g = malla(b, p, turbal ? (x, z) => Math.hypot(x, z) - 0.54 : undefined)!
+        assert.equal(seccion(g, k).has(0), caleta === 'alineada')
+        assert.equal(seccion(g, k, APOTHEM + 0.32).has(0), caleta === 'alineada')
+        g.dispose()
+      }
+    }
+  }
 })

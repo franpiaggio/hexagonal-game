@@ -1,3 +1,5 @@
+import { comparte } from './medianeras.ts'
+import { conexiones, giroInicial, orientable, repartirTrazas, type Patron } from './conexiones.ts'
 import { girable, orientar } from './mixtas.ts'
 import { evaluarRegiones, inicioRegiones, type Avance } from './regiones.ts'
 import { hexDistance, key, neighbor, type Axial } from '../../src/shared/hex.ts'
@@ -9,7 +11,20 @@ import { alturas } from '../08-bahia/isla.ts'
 
 export type Zona = 'bariloche' | 'lacar'
 export type Pieza =
-  'pueblo' | 'bosque' | 'monte' | 'soto' | 'linde' | 'lago' | 'refugio' | 'mercado' | 'hosteria' | 'termas' | 'chacra' | 'faro'
+  | 'pueblo'
+  | 'bosque'
+  | 'monte'
+  | 'soto'
+  | 'linde'
+  | 'lago'
+  | 'refugio'
+  | 'mercado'
+  | 'hosteria'
+  | 'termas'
+  | 'chacra'
+  | 'faro'
+  | 'pradera'
+  | 'turbal'
 export const ORIGEN = { q: 0, r: 0 }
 export const TURNOS = 24
 export const id = (c: Axial) => key(c.q, c.r)
@@ -35,13 +50,14 @@ export function celda(x: number, z: number): Axial {
   return { q: a || 0, r: b || 0 }
 }
 
-type Ficha = TileDef & { tipo?: Pieza; alturas?: readonly number[]; variante?: number; rumbo?: number }
+type Ficha = TileDef & { tipo?: Pieza; alturas?: readonly number[]; variante?: number; rumbo?: number; patron?: Patron }
 type Accion =
   | [q: number, r: number, kind: Pieza | 'diseno', variante: number]
   | [q: number, r: number, kind: Pieza, variante: number, giro: number]
   | [q: number, r: number, kind: 'pisos', sector: number, pisos: number]
 type Estado = {
   board: Board
+  trazas: Map<Pieza, Patron>
   mano: Pieza[]
   puntos: number
   restantes: number
@@ -64,7 +80,7 @@ export const esSitio = (t?: Pieza): t is 'termas' | 'chacra' | 'faro' => t === '
 export const tipoDe = (def?: Ficha): Pieza | undefined => def?.tipo ?? (def?.kind as Pieza | undefined)
 export const SILUETAS = 6
 export const ALTURAS = 4
-const catalogo: Partial<Record<Pieza, number>> = { monte: SILUETAS * ALTURAS, bosque: 6, lago: 4, soto: 3 }
+const catalogo: Partial<Record<Pieza, number>> = { monte: SILUETAS * ALTURAS, bosque: 6, lago: 4, soto: 3, turbal: 3 }
 export function cantidadDisenos(kind: Pieza) {
   return catalogo[kind] ?? (esBarrio(kind) ? 256 : 1)
 }
@@ -79,7 +95,7 @@ export function otraAltura(design: number) {
   return (design + SILUETAS) % (SILUETAS * ALTURAS)
 }
 export function ficha(kind: Pieza, n: number, design = 0) {
-  const terreno = esBarrio(kind) ? 'pueblo' : esSitio(kind) ? 'pradera' : (kind as TileDef['kind'])
+  const terreno = esBarrio(kind) ? 'pueblo' : esSitio(kind) || kind === 'turbal' ? 'pradera' : (kind as TileDef['kind'])
   const def: Ficha = tileOf(terreno, n)
   if (terreno !== kind) def.tipo = kind
   if (esBarrio(kind) || kind === 'soto' || kind === 'linde') def.edges.fill('pradera')
@@ -183,7 +199,19 @@ function progresion(e: Estado, seed: number, n: number, anterior: Pieza[]) {
   if (!e.nuevas.length) rng.shuffle(mano)
   return mano
 }
-function avanzar(board: Board, seed: number, clasico: boolean, pasado?: Estado, premio?: Premio): Estado {
+// Una oferta de campo cada tres turnos. No desplazamos fichas recién
+// ganadas ni la última opción de terreno que permita hacer un trío.
+function ofrecerCampo(estado: Estado, n: number) {
+  if (n < 3 || n % 3 !== 0) return
+  const { mano, nuevas, ultimas } = estado
+  const disponibles = mano.filter((t) => !nuevas.includes(t))
+  const extras = disponibles.filter((t) => !base.includes(t))
+  const candidatos = extras.length ? extras : disponibles
+  if (mano.filter((t) => base.includes(t)).length === 1 && !extras.length) return
+  const indice = mano.indexOf(candidatos.sort((a, b) => (ultimas.get(b) ?? 0) - (ultimas.get(a) ?? 0))[0])
+  if (indice >= 0) mano[indice] = (ultimas.get('pradera') ?? 0) <= (ultimas.get('turbal') ?? 0) ? 'pradera' : 'turbal'
+}
+function avanzar(board: Board, seed: number, clasico: boolean, trazado: boolean, pasado?: Estado, premio?: Premio): Estado {
   const logros = pasado?.logros.slice() ?? paisajes.map(() => 0)
   for (const i of premio?.esquinas ?? []) logros[i]++
   const puntos = (pasado?.puntos ?? 0) + (premio?.puntos ?? 0)
@@ -211,6 +239,7 @@ function avanzar(board: Board, seed: number, clasico: boolean, pasado?: Estado, 
     regiones: premio?.regiones.length ? premio.regiones : inicioRegiones(),
     board,
     mano: [],
+    trazas: new Map(),
     puntos,
     restantes,
     logros,
@@ -226,6 +255,10 @@ function avanzar(board: Board, seed: number, clasico: boolean, pasado?: Estado, 
   const clasica = clasico || !logros.some(Boolean)
   if (restantes) {
     estado.mano = clasica ? repartir(seed, n, estado, pasado?.mano ?? []) : progresion(estado, seed, n, pasado?.mano ?? [])
+    if (trazado) {
+      ofrecerCampo(estado, n)
+      estado.trazas = repartirTrazas(seed, n, estado.mano)
+    }
     for (const t of estado.mano) ultimas.set(t, n)
   }
   return estado
@@ -233,13 +266,15 @@ function avanzar(board: Board, seed: number, clasico: boolean, pasado?: Estado, 
 export class Partida {
   readonly seed: number
   readonly clasico: boolean
+  readonly trazado: boolean
   private inicial: Estado
   private pasos: Paso[] = []
   private turno = 0
-  constructor(seed = 161, clasico = false) {
+  constructor(seed = 161, clasico = false, anterior = false) {
+    this.trazado = !clasico && !anterior
     this.clasico = clasico
     this.seed = seed >>> 0
-    this.inicial = avanzar(new Board(createRng(this.seed)), this.seed, clasico)
+    this.inicial = avanzar(new Board(createRng(this.seed)), this.seed, clasico, this.trazado)
   }
   private get actual() {
     return this.turno ? this.pasos[this.turno - 1].estado : this.inicial
@@ -265,6 +300,9 @@ export class Partida {
   get mano() {
     return this.actual.mano
   }
+  patron(t: Pieza) {
+    return this.actual.trazas.get(t)
+  }
   get nuevas() {
     return this.actual.nuevas
   }
@@ -275,7 +313,14 @@ export class Partida {
     return this.actual.regiones
   }
   calcular(cell: Axial, kind: Pieza, giro?: number): Premio | null {
-    if (giro !== undefined && (!Number.isInteger(giro) || giro < -1 || giro > 5 || (giro >= 0 && (!girable(kind) || this.clasico))))
+    const patron = this.patron(kind)
+    if (
+      giro !== undefined &&
+      (!Number.isInteger(giro) ||
+        giro < -1 ||
+        giro > 5 ||
+        (this.trazado ? giro >= 0 !== orientable(patron) : giro >= 0 && (!girable(kind) || this.clasico)))
+    )
       return null
     if (!editable(cell) || !this.mano.includes(kind) || this.board.get(cell)) return null
     if (kind === 'linde' && !this.actual.puertos.has(id(cell))) return null
@@ -289,7 +334,10 @@ export class Partida {
       this.logros,
     )
     if (this.clasico) return premio
-    Object.assign(premio, orientar(this.board, cell, kind, giro))
+    if (this.trazado) {
+      Object.assign(premio, conexiones(kind, patron, giro ?? giroInicial(patron), vecinos))
+      premio.trazado = true
+    } else Object.assign(premio, orientar(this.board, cell, kind, giro))
     return evaluarRegiones(this.board, this.regiones, cell, kind, vecinos, premio)
   }
   get canUndo() {
@@ -342,11 +390,12 @@ export class Partida {
         b.cells.set(id(c), { ...p, def })
       }
       fijar(cell, n, pisos)
-      fijar(neighbor(cell, n), (n + 2) % 6, 0)
-      fijar(neighbor(cell, n + 1), (n + 4) % 6, 0)
+      if (comparte(this.board, cell, n, neighbor(cell, n))) fijar(neighbor(cell, n), (n + 2) % 6, 0)
+      if (comparte(this.board, cell, n, neighbor(cell, n + 1))) fijar(neighbor(cell, n + 1), (n + 4) % 6, 0)
       // La altura es estética. No altera las fichas, la mano ni el puntaje.
       return { ...this.actual, board: b }
     }
+    if (this.trazado && a.length !== 5) return null
     if (a.length !== 4 && (a.length !== 5 || !Number.isInteger(pisos) || this.clasico)) return null
     const premio = this.calcular(cell, kind, pisos)
     if (!premio) return null
@@ -362,10 +411,11 @@ export class Partida {
     }
     const def = ficha(kind, (this.seed % 900000) * 300 + 150 + q + 17 * r, n)
     if (!def) return null
+    if (premio.patron) def.patron = premio.patron
     if (premio.giro >= 0) def.rumbo = premio.giro
     b.put(def, 0, cell)
     crecer(b)
-    return avanzar(b, this.seed, this.clasico, this.actual, premio)
+    return avanzar(b, this.seed, this.clasico, this.trazado, this.actual, premio)
   }
   private commit(a: Accion) {
     const estado = this.construir(a)
@@ -377,7 +427,8 @@ export class Partida {
   }
   private jugada(cell: Axial, kind: Pieza, design: number, giro?: number): Accion {
     if (this.clasico && (giro === undefined || giro === -1)) return [cell.q, cell.r, kind, design]
-    return [cell.q, cell.r, kind, design, giro ?? orientar(this.board, cell, kind).giro]
+    const inicial = this.trazado ? giroInicial(this.patron(kind)) : orientar(this.board, cell, kind).giro
+    return [cell.q, cell.r, kind, design, giro ?? inicial]
   }
   preview(cell: Axial, kind: Pieza, design = 0, giro?: number) {
     return this.construir(this.jugada(cell, kind, design, giro))?.board ?? this.board
@@ -399,7 +450,7 @@ export class Partida {
   }
   save() {
     return JSON.stringify({
-      version: this.clasico ? 3 : 5,
+      version: this.clasico ? 3 : this.trazado ? 6 : 5,
       seed: this.seed,
       turno: this.turno,
       acciones: this.pasos.map((p) => p.accion),
@@ -410,7 +461,7 @@ export class Partida {
       const obj = JSON.parse(raw)
       if (
         !obj ||
-        (obj.version !== 3 && obj.version !== 4 && obj.version !== 5) ||
+        (obj.version !== 3 && obj.version !== 4 && obj.version !== 5 && obj.version !== 6) ||
         obj.seed !== obj.seed >>> 0 ||
         !Number.isInteger(obj.turno) ||
         !Array.isArray(obj.acciones) ||
@@ -418,7 +469,7 @@ export class Partida {
         obj.turno > obj.acciones.length
       )
         return null
-      const p = new Partida(obj.seed, obj.version === 3)
+      const p = new Partida(obj.seed, obj.version === 3, obj.version < 6)
       for (const a of obj.acciones) {
         if (!Array.isArray(a) || (obj.version < 5 && a.length === 5 && a[2] !== 'pisos') || !p.commit(a as Accion)) return null
       }

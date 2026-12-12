@@ -4,9 +4,10 @@ import { axialToWorld, neighbor } from '../../src/shared/hex.ts'
 import { variante } from '../../src/shared/variante.ts'
 import { Wave } from '../../src/shared/wfc.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
-import { APOTHEM, R, dirOf, withStreets, type Field } from '../05-juego/terrain.ts'
+import { APOTHEM, R, dirOf, type Curve, type Field } from '../05-juego/terrain.ts'
 import { plaza, type Plantar } from '../08-bahia/plaza.ts'
 import { esBarrio, esSitio, tipoDe, type Pieza } from './partida.ts'
+import { patronDe, redDe, salidasDe, uneCamino } from './conexiones.ts'
 
 const lados = [0, 1, 2, 3, 4, 5]
 const centros = ['jardín', 'ripio', 'adoquines', 'rosetón'] as const
@@ -45,10 +46,26 @@ function boca(a: Placed, b: Placed) {
 // salidas. Nunca debe retroceder sobre una calle de otra Celda.
 export function planCalles(p: Placed, board: Board) {
   const origen = tipoDe(p.def)
+  const fija = origen === 'pueblo' && patronDe(p) !== undefined
+  const caminos = origen && redDe(origen) === 'camino' ? salidasDe(p) : []
+  const salidasLibres = new Set<number>()
+  const sinPaso = new Set<number>()
   const calles = lados.map((i) => {
     const vecino = board.get(neighbor(p.cell, i))
     const tipo = tipoDe(vecino?.def)
+    // Las bocas vienen impresas en la ficha. Una salida libre conserva
+    // el ripio hasta el borde. Una bloqueada se remata con una tranquera.
+    if (caminos.includes(i) && (!vecino || !uneCamino(p, vecino, i))) {
+      if (vecino) sinPaso.add(i)
+      else salidasLibres.add(i)
+      return 0
+    }
     if (!vecino || !tipo || !origen) return null
+    if (fija || (tipo === 'pueblo' && patronDe(vecino) !== undefined)) {
+      if (!uneCamino(p, vecino, i)) return null
+    }
+    // El paso del Cerro y los caminos de la Pradera son siempre de ripio.
+    if ((!urbano(origen) || !urbano(tipo)) && uneCamino(p, vecino, i)) return 0
     // El sendero rural se conoce por los dos tipos. La resolución de
     // los Parajes puede elegir libremente la fachada sin cortar el paso.
     if ((urbano(origen) && esSitio(tipo)) || (esSitio(origen) && urbano(tipo))) return sendero
@@ -59,11 +76,13 @@ export function planCalles(p: Placed, board: Board) {
   const cantidad = calles.filter((v) => v !== null).length
   const ola = new Wave()
   const centro = ola.add(
-    cantidad === 0
-      ? [1, 0, 0, 0]
-      : [0, calles.includes(0) || calles.includes(sendero) ? 7 : 0, calles.includes(1) ? 8 : 1, cantidad >= 3 ? 6 : 0],
+    (origen === 'pradera' || origen === 'monte') && cantidad
+      ? [0, 1, 0, 0]
+      : cantidad === 0
+        ? [1, 0, 0, 0]
+        : [0, calles.includes(0) || calles.includes(sendero) ? 7 : 0, calles.includes(1) ? 8 : 1, cantidad >= 3 ? 6 : 0],
   )
-  const tramos = calles.map((piso) => {
+  const tramos = calles.map((piso, i) => {
     if (piso === null) return null
     const vereda = ola.add(
       [
@@ -73,7 +92,13 @@ export function planCalles(p: Placed, board: Board) {
         [1, 0, 0],
       ][piso],
     )
-    const adorno = ola.add(piso === sendero ? [1, 0, 0] : cantidad > 3 ? [6, 2, 1] : [3, 4, 2])
+    const adorno = ola.add(
+      piso === sendero || sinPaso.has(i) || origen === 'pradera' || origen === 'monte'
+        ? [1, 0, 0]
+        : cantidad > 3
+          ? [6, 2, 1]
+          : [3, 4, 2],
+    )
     ola.link(centro, vereda, (c, v) => piso === sendero || (c === 1 ? v !== 1 || piso === 1 : c !== 3 || v !== 0))
     ola.link(vereda, adorno, (v, d) => (v === 1 ? d !== 2 : d !== 1))
     return { piso, vereda, adorno }
@@ -84,7 +109,7 @@ export function planCalles(p: Placed, board: Board) {
   })
   const sol = ola.solve(semilla(p))
   if (!sol) throw new Error('No se pudo resolver el cruce de calles')
-  const salidas = tramos.map((t) =>
+  const segmentos = tramos.map((t) =>
     !t
       ? null
       : {
@@ -94,7 +119,9 @@ export function planCalles(p: Placed, board: Board) {
           adorno: adornos[sol[t.adorno]],
         },
   )
-  return { centro: centros[sol[centro]], salidas }
+  // Sólo salidas cuenta para el grafo de calles efectivamente unidas.
+  const salidas = segmentos.map((t, i) => (sinPaso.has(i) || salidasLibres.has(i) ? null : t))
+  return { centro: centros[sol[centro]], salidas, segmentos, sinPaso }
 }
 
 type Plano = ReturnType<typeof planCalles>
@@ -226,7 +253,42 @@ function pavimento(cx: number, cz: number) {
       caja(adoquin ? piedra : 0xad8054, 0, 0, -0.015, 0.168, 0.409, 0.048)
       for (let j = -3; j <= 3; j++) caja(tonos[(j + 3) % 4], 0, 0.116 * j, 0.047, 0.137, 0.055, 0.055)
     }
-    return { tramo, acceso, travesia }
+    function tranquera() {
+      const v = APOTHEM - 0.251
+      for (const u of [-0.176, 0.176]) {
+        caja(pino, u, v, -0.058, 0.028, 0.033, 0.23)
+        caja(0xe1b27d, u, v, 0.23, 0.032, 0.037, 0.249)
+      }
+      for (const h of [0.087, 0.162]) caja(0xbc7641, 0, v - 0.025, h, 0.166, 0.014, h + 0.032)
+      cara(
+        0xe4aa70,
+        punto(-0.15, v - 0.04, 0.087),
+        punto(0.15, v - 0.04, 0.162),
+        punto(0.15, v - 0.04, 0.194),
+        punto(-0.15, v - 0.04, 0.119),
+      )
+    }
+    return { tramo, acceso, travesia, tranquera }
+  }
+  // Curva tangente a ambos tramos. Sólo redondeamos el codo del
+  // centro para conservar las fachadas y los árboles entre las salidas.
+  function curva(a: number, b: number) {
+    const [ax, az] = dirOf(a),
+      [bx, bz] = dirOf(b)
+    const largo = 0.444
+    function pt(t: number, u: number, h: number): Punto {
+      const s = 1 - t
+      const vx = t * bx - s * ax,
+        vz = t * bz - s * az
+      const r = u / Math.hypot(vx, vz)
+      return [cx + largo * (s * s * ax + t * t * bx) - vz * r, h, cz + largo * (s * s * az + t * t * bz) + vx * r]
+    }
+    for (let j = 0; j < 10; j++) {
+      const s = j / 10,
+        t = (j + 1) / 10
+      cara(0xb48451, pt(s, -0.135, y), pt(s, 0.135, y), pt(t, 0.135, y), pt(t, -0.135, y))
+      cara(ripio[j % 4], pt(s, -0.109, y + 0.006), pt(s, 0.109, y + 0.006), pt(t, 0.109, y + 0.006), pt(t, -0.109, y + 0.006))
+    }
   }
   function cruce(centro: Plano['centro']) {
     const roseton = centro === 'rosetón'
@@ -287,27 +349,54 @@ function pavimento(cx: number, cz: number) {
     g.computeVertexNormals()
     return g
   }
-  return { eje, cruce, paseo, armar }
+  return { eje, cruce, paseo, curva, armar }
+}
+
+function pavimentar(p: Placed, board: Board, ocupados: readonly number[], cx: number, cz: number) {
+  const plan = planCalles(p, board)
+  const piso = pavimento(cx, cz)
+  const abiertas = lados.filter((i) => plan.segmentos[i])
+  const recta = abiertas.length === 2 && abiertas[1] === abiertas[0] + 3
+  const patron = patronDe(p)
+  const curva = patron === 'curva' && abiertas.length === 2
+  if (recta) piso.eje(abiertas[0]).travesia(plan.centro === 'adoquines')
+  else if (curva) piso.curva(abiertas[0], abiertas[1])
+  else if (abiertas.length || patron === undefined) piso.cruce(plan.centro)
+  for (const lado of lados) {
+    if (ocupados.includes(lado) && patron === undefined)
+      piso.eje(lado + 0.5).acceso(plan.centro !== 'jardín' && plan.centro !== 'ripio', recta)
+    const t = plan.segmentos[lado]
+    if (!t) continue
+    const eje = piso.eje(lado)
+    const cerrada = plan.sinPaso.has(lado)
+    eje.tramo(t, curva ? 0.444 : 0.36, 0, cerrada ? APOTHEM - 0.25 : APOTHEM)
+    if (cerrada) eje.tranquera()
+  }
+  return { abiertas, piso }
+}
+
+// Las Praderas y las Casas comparten material, ancho y cota de calzada.
+export function caminoRural(p: Placed, board: Board) {
+  if (!salidasDe(p).length) return null
+  const [cx, cz] = axialToWorld(p.cell.q, p.cell.r, R)
+  return pavimentar(p, board, [], cx, cz).piso.armar()
 }
 
 export function calle(p: Placed, f: Field, vecinas: Field[], ocupados: readonly number[], plantar: Plantar, board: Board) {
-  const plan = planCalles(p, board)
-  const piso = pavimento(f.cx, f.cz)
-  const nuevos: number[] = []
-  const abiertas = lados.filter((i) => plan.salidas[i])
-  const recta = abiertas.length === 2 && abiertas[1] === abiertas[0] + 3
-  if (recta) piso.eje(abiertas[0]).travesia(plan.centro === 'adoquines')
-  else piso.cruce(plan.centro)
-  for (const lado of lados) {
-    if (ocupados.includes(lado)) piso.eje(lado + 0.5).acceso(plan.centro !== 'jardín' && plan.centro !== 'ripio', recta)
-    const t = plan.salidas[lado]
-    if (!t) continue
-    piso.eje(lado).tramo(t, 0.36)
-    if (board.get(neighbor(p.cell, lado))?.def.center !== 'pueblo') nuevos.push(lado)
-  }
-  // Reservar también los accesos externos antes de situar los árboles,
-  // faroles y canteros. Se conserva el rango de vértices de cada copa.
-  const propio = withStreets(f, nuevos)
+  const { abiertas, piso } = pavimentar(p, board, ocupados, f.cx, f.cz)
+  // Reservar todos los tramos, incluso las puntas aún sin conectar.
+  const [cx, cz] = f.shapes.center
+  const roads: Curve[] = abiertas.map((i) => {
+    const [x, z] = dirOf(i - f.rot)
+    return {
+      pts: [
+        [cx, cz],
+        [cx + x * APOTHEM, cz + z * APOTHEM],
+      ],
+      hw: 0.203,
+    }
+  })
+  const propio = { ...f, shapes: { ...f.shapes, roads } }
   const jardin = plaza(p, propio, [propio, ...vecinas.slice(1)], ocupados, plantar)
   const pav = piso.armar()
   if (!jardin) return pav

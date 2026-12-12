@@ -1,4 +1,4 @@
-import { viajes, porRuta, META } from './regiones.ts'
+import { viajes as actuales, viajesAnteriores, porRuta, META } from './regiones.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { camino, labels, paisajes, PREMIO, rutas, siguiente } from './encargos.ts'
 import type { Partida, Pieza, Zona } from './partida.ts'
@@ -55,6 +55,7 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
     const clasico = pasos.length === 1
     b.setAttribute('aria-expanded', 'true')
     const ids = clasico ? [] : porRuta(r).filter((i) => anterior!.regiones[i].inicio)
+    const viajes = anterior!.trazado ? actuales : viajesAnteriores
     const lista = el('viajesTrio')
     lista.replaceChildren(
       ...ids.map((i) => {
@@ -116,6 +117,7 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
     cerrar()
     barra.hidden = !mostrar
     if (!mostrar || (previo === partida.board && zona === paleta)) return
+    const viajes = partida.trazado ? actuales : viajesAnteriores
     anterior = partida
     previo = partida.board
     paleta = zona

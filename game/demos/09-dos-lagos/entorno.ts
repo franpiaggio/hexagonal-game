@@ -24,6 +24,7 @@ export function describir(p: Placed, board: Board, casas: Edificio[], familia?: 
     const puerto = vecinas(p.cell).some((c) => board.get(c)?.def.kind === 'linde')
     return (puerto ? estilosPuerto : estilosLago)[n]
   }
+  if (tipo === 'turbal') return ['Pozas', 'Hilos', 'Laguna'][n]
   if (tipo === 'soto') return plazas[n]
   return labels[tipo]
 }
@@ -51,7 +52,7 @@ const urbano = (t: Pieza) => esBarrio(t) || esSitio(t) || t === 'soto' || t === 
 // Acotar la previsualización a las uniones y hábitats que se ven afectados.
 // La simulación de la jugada entera se hace al apoyar la ficha.
 export function cambiaVecina(tipo: Pieza, otro: Pieza) {
-  if (otro === 'lago') return true
+  if (otro === 'lago' || otro === 'turbal' || otro === 'pradera' || tipo === 'pradera' || tipo === 'monte') return true
   if (otro === 'bosque' || otro === 'monte') return true
   if (esBarrio(otro)) return true
   return urbano(otro) && (urbano(tipo) || tipo === 'lago')

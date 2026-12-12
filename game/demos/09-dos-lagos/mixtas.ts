@@ -1,3 +1,4 @@
+import { patronDe, salidasDe } from './conexiones.ts'
 import { neighbor, type Axial } from '../../src/shared/hex.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 import type { Pieza } from './partida.ts'
@@ -27,6 +28,7 @@ const sale = (g: number, k: number) => g >= 0 && (g === k || (g + 2) % 6 === k)
 // curso principal. En los extremos secos el agua nace en una vertiente.
 export function cauces(p: Placed, board: Board): number[] {
   if (p.def.kind !== 'bosque') return []
+  if (patronDe(p) !== undefined) return salidasDe(p)
   const g = rumbo(p)
   const lados: number[] = []
   for (let k = 0; k < 6; k++) {

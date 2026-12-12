@@ -1,3 +1,4 @@
+import type { Patron } from './conexiones.ts'
 import type { Avance } from './regiones.ts'
 import type { Pieza } from './partida.ts'
 
@@ -28,6 +29,8 @@ export const metas = [450, 1000, 1750]
 export const estrellas = (puntos: number, clasico = false) => (clasico ? clasicas : metas).filter((meta) => puntos >= meta).length
 export const labels: Record<Pieza, string> = {
   pueblo: 'Casas',
+  pradera: 'Pradera',
+  turbal: 'Turbal',
   lago: 'Lago',
   bosque: 'Bosque',
   monte: 'Cerro',
@@ -72,6 +75,13 @@ export function puntuar(kind: Pieza, lados: (string | undefined)[], hechos: numb
     estrenos,
     giro: -1,
     encajes: 0,
+    cortes: 0,
+    enlaces: 0,
+    bloqueos: 0,
+    caminos: 0,
+    paisaje: 0,
+    patron: undefined as Patron | undefined,
+    trazado: false,
     crece: false,
     fusion: false,
     tamano: 0,

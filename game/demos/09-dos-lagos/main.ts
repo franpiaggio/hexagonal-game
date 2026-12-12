@@ -1,5 +1,17 @@
-import { dosOrillas } from './desafio.ts'
-import { CRECER, ENCAJE, FUSION, META, viajes, porRuta, destacado, contornoRegion } from './regiones.ts'
+import {
+  salidas,
+  redDe,
+  orientable,
+  giroInicial,
+  giros,
+  nombreTraza,
+  VALOR_ENLACE,
+  VALOR_PUENTE,
+  CORTE,
+  type Patron,
+} from './conexiones.ts'
+import { caminos, dosOrillas } from './desafio.ts'
+import { CRECER, ENCAJE, FUSION, META, viajes as actuales, viajesAnteriores, porRuta, destacado, contornoJugada } from './regiones.ts'
 import { girable, rasgo, siguienteRumbo } from './mixtas.ts'
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
@@ -47,7 +59,11 @@ const shapes = {
   inspect: svg('<circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6M7 10h6M10 7v6"/>'),
 }
 // El desafío se reinicia al abrir el enlace y no toca el guardado, los sellos ni los récords.
-const desafio = new URLSearchParams(location.search).get('desafio') === 'dos-orillas'
+const parametros = new URLSearchParams(location.search)
+const retoCaminos = parametros.get('desafio') === 'caminos'
+const desafio = retoCaminos || parametros.get('desafio') === 'dos-orillas'
+const anterior = !desafio && parametros.get('partida') === 'anterior'
+const viajes = anterior || (desafio && !retoCaminos) ? viajesAnteriores : actuales
 const STORE = 'dos-lagos:mano:3:'
 const sonido = new Sonido()
 let writable = true
@@ -72,21 +88,21 @@ const semilla = () => Math.floor(Math.random() * 2 ** 32)
 // Mantener separadas la partida y la marca de cada modo. La clave
 // original sigue abriendo las manos de tres fichas previas a Travesía.
 const partidas = new Map<boolean, Partida>()
-const clave = (cl: boolean) => (cl ? 'partida' : 'travesia')
-const marca = (cl: boolean) => (cl ? 'record' : 'record4')
+const clave = (cl: boolean) => (cl ? 'partida' : anterior ? 'travesia' : 'caminos')
+const marca = (cl: boolean) => (cl ? 'record' : anterior ? 'record4' : 'record6')
 function abrir(cl: boolean) {
   let p = partidas.get(cl)
   if (!p) {
     const cargada = Partida.load(read(clave(cl)))
-    p = cargada?.clasico === cl ? cargada : new Partida(semilla(), cl)
+    p = cargada?.clasico === cl ? cargada : new Partida(semilla(), cl, anterior)
     partidas.set(cl, p)
   }
   return p
 }
-let partida = desafio ? dosOrillas() : abrir(read('modo') === 'clasico')
+let partida = retoCaminos ? caminos() : desafio ? dosOrillas() : abrir(!anterior && read('modo') === 'clasico')
 let record = Number(read(marca(partida.clasico))) || 0
 const objetivos = () => (partida.clasico ? clasicas : progresivas)
-let ruta = desafio ? 2 : 0
+let ruta = retoCaminos ? 1 : desafio ? 2 : 0
 let sellos = (Number(read('sellos')) || 0) & 7
 let invierno = sellos === 7 && read('estacion') === 'invierno'
 
@@ -290,13 +306,25 @@ function objetivosDialog() {
     '<section id="rutas"></section><div id="pasos"></div><div id="regiones"></div><small id="sellos"></small>' +
     (partida.clasico || fin
       ? ''
-      : '<details><summary>Cómo sumar por conexiones</summary><p><b>+' +
-        CRECER +
-        '</b> por agrandar tu mayor bosque, cordillera o lago hasta su meta, o avanzar en una región activa. <b>+' +
-        FUSION +
-        '</b> por unir grupos separados. <b>+' +
-        ENCAJE +
-        '</b> por cada par de arroyos alineados o una caleta frente a cabañas o un arroyo.</p><p>La flecha gira el borde de la ficha antes de confirmar. Tocá una región en la tarjeta del objetivo para verla en el mapa.</p></details>') +
+      : partida.trazado
+        ? '<details><summary>Caminos, arroyos y claros</summary><p>La marca ocre indica camino. La azul indica agua. Girá la ficha para unir dos salidas del mismo color. Las plazas, muelles, mercados, hosterías y refugios reciben caminos.</p><p><b>+' +
+          VALOR_ENLACE +
+          '</b> por enlace y <b>+' +
+          VALOR_PUENTE +
+          '</b> extra por unir dos o más a la vez. Si tapás una salida, restás ' +
+          CORTE +
+          ' por borde. Siempre sumás al menos 5.</p><p>Pradera sin camino junto a dos tipos distintos, +10. Con tres o más, +30. El Turbal gana +10 por estar junto al Lago y +10 por el Bosque. Sin arroyo y junto a ambos, +30 en total.</p><p><b>+' +
+          CRECER +
+          '</b> por extender tu mayor bosque, cordillera o lago hasta su meta o avanzar en una región activa. <b>+' +
+          FUSION +
+          '</b> por unir grupos separados.</p></details>'
+        : '<details><summary>Cómo sumar por conexiones</summary><p><b>+' +
+          CRECER +
+          '</b> por agrandar tu mayor bosque, cordillera o lago hasta su meta, o avanzar en una región activa. <b>+' +
+          FUSION +
+          '</b> por unir grupos separados. <b>+' +
+          ENCAJE +
+          '</b> por cada par de arroyos alineados o una caleta frente a cabañas o un arroyo.</p><p>La flecha gira el borde de la ficha antes de confirmar. Tocá una región en la tarjeta del objetivo para verla en el mapa.</p></details>') +
     '<div class="metas">' +
     objetivos()
       .map((m) => '<span class="' + (puntos >= m ? '' : 'sin') + '">' + icon('star') + m + '</span>')
@@ -330,11 +358,51 @@ function guias() {
     if (p) valores.set(id(c), p.puntos)
     return !!p
   })
-  escena.opciones(celdas, valores)
+  escena.opciones(celdas, valores, orientable(partida.patron(pieza)) ? redDe(pieza) : undefined)
+}
+function dibujo(patron: Patron | undefined, g: number) {
+  const brazos = salidas(patron, g)
+    .map((k) => {
+      const a = (k * Math.PI) / 3,
+        x = 12 + 10 * Math.cos(a),
+        y = 12 - 10 * Math.sin(a)
+      return '<path d="M12 12L' + x + ' ' + y + '"/>'
+    })
+    .join('')
+  return (
+    '<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-linecap="round" stroke-width="3.6">' +
+    brazos +
+    '<circle cx="12" cy="12" r="2.4" stroke="none" fill="currentColor"/></svg>'
+  )
 }
 function mostrarMano() {
   if (!partida.fin && !partida.mano.includes(pieza)) pieza = partida.mano[0]
   const mano = $('pieces')
+  for (const k of partida.mano) {
+    const el = cartas.get(k)!
+    const patron = partida.patron(k)
+    const giro = orientaciones.get(k) ?? giroInicial(patron)
+    const llave = [zona, patron, giro].join('-')
+    const canvas = el.querySelector('canvas')!
+    if (el.dataset.llave !== llave) {
+      el.dispatchEvent(new Event('actualizar'))
+      tarjeta(canvas, k, zona, patron, giro)
+      el.dataset.llave = llave
+      el.dataset.miniatura = canvas.toDataURL()
+      const detalle = nombreTraza(k, patron)
+      el.setAttribute('aria-label', labels[k] + (detalle ? ' · ' + detalle : patron === 'libre' ? ' · Sin salidas' : ''))
+      el.title = el.getAttribute('aria-label')!
+    }
+    const signo = el.querySelector('i')!
+    signo.hidden = !orientable(patron)
+    if (!signo.hidden) {
+      signo.dataset.red = redDe(k)
+      if (signo.dataset.dibujo !== llave) {
+        signo.innerHTML = dibujo(patron, giro)
+        signo.dataset.dibujo = llave
+      }
+    }
+  }
   if (mano.dataset.actual !== partida.mano.join('-')) {
     mano.replaceChildren(...partida.mano.map((k) => cartas.get(k)!))
     mano.dataset.actual = partida.mano.join('-')
@@ -414,6 +482,7 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
   const mapa = premio ? partida.preview(cell, kind, design, orientaciones.get(kind)) : partida.previewDesign(cell, design)
   const ficha = mapa.get(cell)!
   escena.sync(mapa, zona, [], cell)
+  escena.propuesta = premio ?? undefined
   const monte = kind === 'monte'
   const total = monte ? SILUETAS : cantidadDisenos(kind)
   $('perfil').textContent = escena.nombre(cell)
@@ -422,12 +491,14 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
   dado.title = 'Otro diseño de ' + labels[kind] + ' · ' + ((design % total) + 1) + ' de ' + total
   dado.setAttribute('aria-label', dado.title + ' · ' + $('perfil').textContent)
   const giro = btn('giro')
-  giro.hidden = !premio || partida.clasico || !girable(kind)
+  giro.hidden = !premio || partida.clasico || (partida.trazado ? !orientable(premio.patron) : !girable(kind))
   if (premio && !giro.hidden) {
-    const nombre = premio.giro < 0 ? 'Girar' : rasgo[kind]!
+    const nombre = partida.trazado ? 'Girar' : premio.giro < 0 ? 'Girar' : rasgo[kind]!
     $('rasgo').textContent = nombre
     giro.classList.toggle('encaja', !!premio.encajes)
-    giro.title = 'Girar ficha · ' + (premio.giro < 0 ? 'Sin borde mixto' : nombre + ' · ' + (premio.giro + 1) + ' de 6')
+    giro.title = partida.trazado
+      ? 'Girar ficha · ' + nombreTraza(kind, premio.patron) + ' · ' + (premio.giro + 1) + ' de ' + giros(premio.patron)
+      : 'Girar ficha · ' + (premio.giro < 0 ? 'Sin borde mixto' : nombre + ' · ' + (premio.giro + 1) + ' de 6')
     giro.setAttribute('aria-label', giro.title)
   }
   const boton = btn('cota')
@@ -446,27 +517,35 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
     $('delta').innerHTML = '<b>Diseño</b><small>Sin costo</small>'
     return
   }
-  if (premio.crece || premio.fusion || premio.iguales) escena.destacar(contornoRegion(mapa, cell), 0)
+  escena.destacar(contornoJugada(mapa, cell, premio), 0)
   const nombres = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
   const i = premio.cumplidos[0] ?? premio.progreso[0]
   const territorio = i === undefined ? '' : viajes[i].titulo + ' ' + premio.regiones[i].cantidad + '/' + viajes[i].meta
   const detalle = premio.extra
     ? '+' + premio.extra + ' turnos'
-    : premio.cumplidos.length > 1
-      ? premio.cumplidos.length + ' regiones'
-      : premio.cumplidos.length === 1
-        ? viajes[premio.cumplidos[0]].titulo + ' ✓'
-        : premio.fusion
-          ? 'Fusión'
-          : territorio
-            ? territorio
-            : premio.encajes
-              ? 'Encaje'
-              : premio.esquinas.length > 1
-                ? premio.esquinas.length + ' tríos'
-                : nombres ||
-                  union(ficha, mapa) ||
-                  (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
+    : premio.cortes
+      ? premio.cortes === 1
+        ? '1 corte'
+        : premio.cortes + ' cortes'
+      : premio.cumplidos.length > 1
+        ? premio.cumplidos.length + ' regiones'
+        : premio.cumplidos.length === 1
+          ? viajes[premio.cumplidos[0]].titulo + ' ✓'
+          : premio.encajes > 1
+            ? premio.encajes + ' enlaces'
+            : premio.fusion
+              ? 'Fusión'
+              : territorio
+                ? territorio
+                : premio.encajes
+                  ? 'Encaje'
+                  : premio.paisaje
+                    ? 'Paisaje'
+                    : premio.esquinas.length > 1
+                      ? premio.esquinas.length + ' tríos'
+                      : nombres ||
+                        union(ficha, mapa) ||
+                        (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
   $('delta').innerHTML = '<b>+' + premio.puntos + ' pts</b><small>' + detalle + '</small>'
   if (partida.moves) guias()
 }
@@ -651,7 +730,7 @@ function undo() {
 function nueva(seed: number) {
   menu.close()
   metas.close()
-  partida = new Partida(seed, partida.clasico)
+  partida = new Partida(seed, partida.clasico, anterior)
   ruta = 0
   pieza = partida.mano[0]
   cancel()
@@ -698,7 +777,7 @@ function arrastrar(el: HTMLButtonElement, k: Pieza) {
       notify('')
       copia = document.createElement('img')
       copia.className = 'volando'
-      copia.src = dibujitos.get(k)!
+      copia.src = el.dataset.miniatura ?? dibujitos.get(k)!
       copia.alt = ''
       document.body.append(copia)
     }
@@ -731,7 +810,20 @@ for (const k of Object.keys(labels) as Pieza[]) {
   const nombre = document.createElement('span')
   nombre.textContent = labels[k]
   el.append(nombre)
-  enlazarMiniatura(el, canvas, k, () => zona)
+  const signo = document.createElement('i')
+  signo.className = 'traza'
+  signo.setAttribute('aria-hidden', 'true')
+  signo.hidden = true
+  el.append(signo)
+  el.dataset.llave = zona + '-'
+  enlazarMiniatura(
+    el,
+    canvas,
+    k,
+    () => zona,
+    () => partida.patron(k),
+    () => orientaciones.get(k),
+  )
   arrastrar(el, k)
   cartas.set(k, el)
 }
@@ -791,8 +883,16 @@ function cambiarDiseno(altura: boolean, paso = 1) {
 }
 btn('reroll').onclick = (e) => cambiarDiseno(false, e.shiftKey ? -1 : 1)
 function girarFicha(paso = 1) {
-  if (!plan || !('kind' in plan) || !plan.premio || partida.clasico || !girable(plan.kind)) return
-  const giro = siguienteRumbo(plan.premio.giro, paso)
+  if (
+    !plan ||
+    !('kind' in plan) ||
+    !plan.premio ||
+    partida.clasico ||
+    (partida.trazado ? !orientable(plan.premio.patron) : !girable(plan.kind))
+  )
+    return
+  const n = giros(plan.premio.patron)
+  const giro = partida.trazado ? (plan.premio.giro + paso + n) % n : siguienteRumbo(plan.premio.giro, paso)
   orientaciones.set(plan.kind, giro)
   plan.premio = partida.calcular(plan.cell, plan.kind, giro)
   sonido.play('rotate')
@@ -825,12 +925,30 @@ btn('menu').onclick = () => {
   question(false)
   opcionesMenu()
   soundButton()
-  $('saved').textContent = desafio
-    ? 'Partida temporal · Tu mapa sigue guardado'
-    : writable
-      ? 'Guardado en este dispositivo'
-      : 'Guardado local desactivado'
+  $('pistaCaminos').hidden = !partida.trazado
+  $('saved').textContent = anterior
+    ? 'Versión anterior · Guardado por separado'
+    : desafio
+      ? 'Partida temporal · Tu mapa sigue guardado'
+      : writable
+        ? 'Guardado en este dispositivo'
+        : 'Guardado local desactivado'
   menu.showModal()
+}
+btn('jugarCaminos').hidden = desafio || anterior
+btn('jugarCaminos').onclick = () => {
+  const url = new URL(location.href)
+  url.searchParams.set('desafio', 'caminos')
+  location.assign(url.href)
+}
+const volverVersion = btn('version')
+volverVersion.hidden = desafio || (!anterior && !read('travesia'))
+volverVersion.textContent = anterior ? 'Jugar con caminos' : 'Retomar mapa anterior'
+volverVersion.onclick = () => {
+  const url = new URL(location.href)
+  if (anterior) url.searchParams.delete('partida')
+  else url.searchParams.set('partida', 'anterior')
+  location.assign(url.href)
 }
 btn('close').onclick = () => menu.close()
 btn('restart').onclick = () => question(true)
@@ -863,8 +981,8 @@ for (const z of ['bariloche', 'lacar', 'invierno'] as const) {
     invierno = z === 'invierno'
     if (z !== 'invierno') {
       zona = z
-      for (const k of ['bosque', 'monte'] as const) {
-        const canvas = cartas.get(k)!.querySelector('canvas')!
+      for (const k of ['bosque', 'monte', 'turbal', 'pradera'] as const) {
+        const canvas = document.createElement('canvas')
         tarjeta(canvas, k, zona)
         dibujitos.set(k, canvas.toDataURL())
       }
@@ -881,9 +999,10 @@ btn('back').onclick = () => question(false)
 btn('reset').onclick = btn('otra').onclick = () => nueva(semilla())
 btn('repetir').onclick = () => nueva(partida.seed)
 if (desafio) {
-  document.title = 'Dos Lagos · Dos orillas'
+  const titulo = retoCaminos ? 'Camino al pueblo' : 'Dos orillas'
+  document.title = 'Dos Lagos · ' + titulo
   $('modos').hidden = true
-  $('nombreJuego').textContent = 'Dos orillas'
+  $('nombreJuego').textContent = titulo
   $('reiniciarDesafio').hidden = false
   $('reiniciarDesafio').onclick = btn('repetir').onclick = () => location.reload()
   $('reiniciarDesafio').textContent = $('repetir').textContent = 'Reintentar desafío'
@@ -986,7 +1105,7 @@ sync()
 resize()
 main.hidden = false
 save()
-if (desafio) notify('Dos orillas · Uní los dos lagos', 3900)
+if (desafio) notify(retoCaminos ? 'Uní los caminos en el hueco central' : 'Dos orillas · Uní los dos lagos', 3900)
 let shown: string | null | undefined
 let fuera = 0
 const verMapa = btn('map')

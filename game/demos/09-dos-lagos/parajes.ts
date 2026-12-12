@@ -6,6 +6,7 @@ import type { Board } from '../05-juego/rules.ts'
 import { APOTHEM } from '../05-juego/terrain.ts'
 import { esSitio, id, tipoDe, vecinas, type Pieza } from './partida.ts'
 import { senderos, urbano } from './calles.ts'
+import { patronDe } from './conexiones.ts'
 import { faro } from './faro.ts'
 import { termas } from './termas.ts'
 import { chacra } from './chacra.ts'
@@ -56,7 +57,13 @@ export function resolverParajes(board: Board) {
       const semilla = def.id
       seed = Math.imul(seed ^ semilla, 0x9e3779b1)
       const cerca = vecinas(cell)
-      const tipos = cerca.map((c) => tipoDe(board.get(c)?.def))
+      // Una Casa con patrón no abre otra calle de manera automática hacia el
+      // Paraje. En sus lindes conservamos el pequeño jardín del acceso libre.
+      const tipos = cerca.map((c) => {
+        const otra = board.get(c)
+        const tipo = tipoDe(otra?.def)
+        return otra && tipo === 'pueblo' && patronDe(otra) !== undefined ? undefined : tipo
+      })
       const preferidos = afinidades[tipo]
       const elegido = preferidos.find((t) => urbano(t) && tipos.includes(t))
       const conCalle = tipos.some(urbano)

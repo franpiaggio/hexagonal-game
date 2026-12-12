@@ -171,7 +171,7 @@ test('la plaza necesita casas y un muelle necesita un lago real con lugar para e
     [3, 'soto', neighbor(centro, 3), neighbor(este, 0)],
   ] as const) {
     const p = new Partida(semilla)
-    assert.ok(p.place(centro, 'pueblo'))
+    assert.ok(p.place(centro, 'pueblo', 0, 2))
     assert.ok(p.place(este, 'lago'))
     assert.ok(p.mano.includes(tipo))
     assert.ok(p.calcular(cerca, tipo))
@@ -204,7 +204,7 @@ test('la plaza necesita casas y un muelle necesita un lago real con lugar para e
 })
 
 test('WFC reacomoda las casas vecinas y los pisos se editan sin gastar otra ficha ni dar puntos', () => {
-  const p = new Partida(23)
+  const p = new Partida(23, true)
   assert.ok(p.place(centro, 'pueblo'))
   const inicial = resolver(p.board)
   assert.ok(inicial.length && inicial.every((h) => h.ala === null))
@@ -329,7 +329,7 @@ test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vist
   ] as const
   for (const [ruta, [seed, inicio, barrio, c, especial, d]] of rutas.entries()) {
     const p = new Partida(seed)
-    assert.equal(JSON.parse(p.save()).version, 5)
+    assert.equal(JSON.parse(p.save()).version, 6)
     assert.equal(paisajes[ruta].abre, barrio)
     assert.equal(paisajes[ruta + 3].abre, especial)
     assert.equal(paisajes[ruta + 6].abre, null)
@@ -386,7 +386,7 @@ test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vist
 })
 
 test('una sola Celda cierra Centro y Puerto y ofrece ambos barrios en la mano siguiente', () => {
-  const p = new Partida(8)
+  const p = new Partida(8, false, true)
   assert.ok(p.place(norte, 'pueblo'))
   assert.ok(p.place(este, 'soto'))
   assert.ok(p.place(neighbor(centro, 5), 'lago'))
@@ -401,7 +401,7 @@ test('una sola Celda cierra Centro y Puerto y ofrece ambos barrios en la mano si
 })
 
 test('si la Costanera cierra la última orilla, el Faro queda pendiente hasta abrir otra', () => {
-  const p = new Partida(19)
+  const p = new Partida(19, false, true)
   assert.ok(p.place(centro, 'lago'))
   const anillo: Pieza[] = ['monte', 'pueblo', 'monte', 'pueblo', 'linde', 'hosteria']
   for (const [i, tipo] of anillo.entries()) assert.ok(p.place(neighbor(centro, 4 - i), tipo))
@@ -455,7 +455,7 @@ test('la vista previa de una cresta conectada se apoya al ras y conserva la esca
 })
 
 test('es posible completar los nueve tríos en un Mapa y jugar los 42 turnos', () => {
-  const p = new Partida(14)
+  const p = new Partida(14, false, true)
   const recorrido: [number, number, Pieza][] = [
     [0, 0, 'bosque'],
     [1, 0, 'monte'],
@@ -491,7 +491,7 @@ test('es posible completar los nueve tríos en un Mapa y jugar los 42 turnos', (
 
 test('cada mano tiene tres opciones distintas y jugables hasta que se consume el último turno', () => {
   const rng = createRng(5234)
-  const iniciales = new Set<Pieza>(['bosque', 'pueblo', 'monte', 'lago', 'soto', 'linde'])
+  const iniciales = new Set<Pieza>(['bosque', 'pueblo', 'monte', 'lago', 'soto', 'linde', 'pradera', 'turbal'])
   const vistas = new Set<Pieza>()
   for (let seed = 0; seed < 12; seed++) {
     const p = new Partida(seed)

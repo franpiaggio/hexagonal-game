@@ -5,11 +5,15 @@ Armá un Mapa desde cero en la Patagonia andina. Empezás con 24 turnos y una ma
 ## Cómo jugar
 
 1. Elegí una de las tres fichas. Tocá un hueco o arrastrala hasta él. Podés empezar en cualquier Celda del área jugable. Después, cada ficha debe compartir al menos un borde con el Mapa.
-2. Compará otras fichas en el mismo hueco. Los números indican cuánto sumarías y el signo más indica una jugada básica de 10 puntos. Antes de confirmar, usá el dado para probar variantes del barrio, la Plaza, el Bosque, el Lago o el Cerro. Los vecinos se adaptan en la vista previa.
+2. Compará otras fichas en el mismo hueco. Los números indican cuánto sumarías y el signo más indica una jugada básica de 10 puntos. Antes de confirmar, usá el dado para probar variantes del barrio, la Plaza, el Bosque, el Lago, el Turbal o el Cerro. Los vecinos se adaptan en la vista previa.
 3. Confirmá con el tilde o volvé a tocar la ficha en el Mapa. Se descartan las otras dos y recibís tres opciones nuevas, todas con lugar para jugar.
 4. Buscá que las tres fichas de un objetivo se toquen en **una misma esquina**. El orden y la orientación son libres. Pasá el mouse por el objetivo o tocalo para ver las fichas en grande, sus nombres y el premio. En dorado aparecen los tríos que podés completar este turno. Si terminaste la ruta, la tarjeta muestra el progreso de la región pendiente. Cuando terminás todo aparece un tilde. Tocá **Ver ruta** para ver todos sus pasos.
 
-**Para guiar el paisaje**, apoyá una ficha básica en Travesía. La flecha recorre seis orientaciones y una opción sin borde mixto. Los puntos del borde marcan hacia dónde se orientan las cabañas, la ladera, la caleta o los dos brazos del arroyo. El juego sugiere una orientación según los vecinos. El tilde confirma la elección. Podés deshacer la jugada para volver a orientar la ficha.
+**Mirá las salidas antes de elegir.** En Travesía, el símbolo ocre de la mano muestra un camino y el azul muestra agua. Si una ficha viene sin marca, tiene sus bordes libres. El dado cambia el diseño. La flecha gira todas las salidas juntas. Buscá el tilde verde en los bordes que coinciden y la cruz roja donde se corta un recorrido. Los cortes están permitidos.
+
+- Dejá un claro con una Pradera libre o aprovechá la que trae camino para llegar desde las Casas a la Plaza. También podés cruzar la cordillera por un Cerro que tenga paso.
+- Un arroyo puede atravesar Bosques y Turbales y llegar a la caleta de un Lago. Dos Lagos vecinos forman una sola superficie de agua aunque no tengan caletas.
+- Si te toca un Turbal sin arroyo, buscá un lugar entre el Lago y el Bosque. Probá los tres diseños con el dado, Pozas, Hilos y Laguna.
 
 **Para armar una cordillera**, poné un Cerro junto a otro. Se levanta un paso entre los dos. Probá doblar el cordón, unir dos tramos o abrir una bifurcación. Con el dado podés elegir entre seis perfiles, desde un cono volcánico hasta un filo dentado. Las barras alternan entre altura automática, baja, media y alta. La altura que elegiste se mantiene al cambiar de perfil. Cada borde entre Cerros suma los mismos 5 puntos que cualquier unión del mismo tipo.
 
@@ -37,7 +41,7 @@ Las fichas recién desbloqueadas tienen prioridad en la próxima mano. Pueden ap
 
 **Reuní los tres sellos para habilitar Invierno** en el menú. Podés ganarlos en partidas distintas. El navegador los conserva en este dispositivo aunque deshagas una jugada o empieces de nuevo. Cambiar de estación solo modifica el paisaje.
 
-En **Clásico** jugás con las seis fichas originales y tres objetivos, Parque, Centro y Puerto. Los tríos otorgan puntos y turnos sin abrir fichas ni sellos. Podés cambiar de modo en el menú. Cada uno guarda su partida y su récord por separado. Las partidas anteriores de tres fichas siguen en Clásico. Travesía reconstruye las regiones de guardados v4, conserva el puntaje previo y guarda los nuevos giros en v5. Las estrellas se calculan con los umbrales actuales.
+En **Clásico** jugás con las seis fichas originales y tres objetivos, Parque, Centro y Puerto. Los tríos otorgan puntos y turnos sin abrir fichas ni sellos. Podés cambiar de modo en el menú. Cada uno guarda su partida y su récord por separado. Las partidas anteriores de tres fichas siguen en Clásico. Los Mapas de Travesía con caminos se guardan en v6. Si hay uno de la versión anterior (v4 o v5), elegí **Retomar mapa anterior** en el menú. Conserva su reparto, su récord, los giros sugeridos y el objetivo de 8 Casas. Las estrellas se calculan con los umbrales actuales.
 
 ## Regiones de Travesía
 
@@ -47,11 +51,13 @@ Al completar uno de estos tríos, las fichas que ya pusiste cuentan. Abrí la ta
 | --- | --- | --- |
 | Parque | Bosque | Llegá a 5 fichas de Bosque conectadas con el Parque. |
 | Sendero | Cordillera | Extendé la cadena del Sendero hasta 4 Cerros. |
-| Centro | Pueblo | Conectá 8 fichas de Casas con el Centro. Plaza, Muelle, Mercado, Hostería y Refugio conectan calles. Solo cuentan las fichas de Casas. |
+| Centro | Pueblo | Uní 4 fichas de Casas por camino con la Plaza del Centro. Podés pasar por Pradera, Cerro, Muelle, Mercado, Hostería o Refugio. Solo cuentan las fichas de Casas. |
 | Puerto | Gran lago | Extendé el agua del Puerto hasta 6 Lagos. |
 | Costanera | Dos orillas | Poné dos fichas de Casas en la costa del mismo lago de Costanera, a una distancia de al menos 3 pasos entre ellas. |
 
-[Probá Dos orillas](https://dos-lagos-patagonia.fpiaggio.chatgpt.site/?desafio=dos-orillas) para jugar desde el turno 31. En desarrollo, agregá `?desafio=dos-orillas` al enlace de la demo. La partida temporal se reconstruye a partir de 30 jugadas de la Semilla 1. Podés deshacerlas, jugar hasta el final o volver a tu partida desde el menú. Recargar reinicia el desafío. Tu Mapa, los sellos y el récord se conservan por separado.
+[Jugá Camino al pueblo](https://dos-lagos-patagonia.fpiaggio.chatgpt.site/?desafio=caminos) o abrilo desde el menú. En el turno 20 de la Semilla 573 hay una Celda vacía en el centro. Probá las tres orientaciones de la calle recta. Una de ellas une los dos barrios y completa Pueblo. Podés seguir jugando o volver a tu Mapa sin alterar el guardado.
+
+[Probá Dos orillas](https://dos-lagos-patagonia.fpiaggio.chatgpt.site/?desafio=dos-orillas) para jugar con las reglas anteriores desde el turno 31. En desarrollo, agregá `?desafio=dos-orillas` al enlace de la demo. La partida temporal se reconstruye a partir de 30 jugadas de la Semilla 1. Podés deshacerlas, jugar hasta el final o volver a tu partida desde el menú. Recargar reinicia el desafío. Tu Mapa, los sellos y el récord se conservan por separado.
 
 ## Puntos y turnos
 
@@ -63,10 +69,13 @@ En Travesía también sumás por las conexiones.
 
 - **+20** cuando crece tu mayor grupo de Bosques, Cerros o Lagos hasta alcanzar 5, 4 o 6 fichas, respectivamente. También cuando avanzás hacia una región activa sin completarla. Se cobra una vez por jugada.
 - **+25** si unís dos o más grupos antes separados del mismo paisaje o dos redes con Casas. Tocar dos bordes de un mismo grupo cuenta como una sola conexión para este premio.
-- **+5** por cada encaje de arroyos o de una caleta con un arroyo o cabañas. Una ladera orientada al bosque es una elección visual.
+- **+15** por cada encaje de camino o de agua y **+20** adicionales si lográs al menos dos en la misma jugada. Un camino puede terminar en una Plaza, Muelle, Mercado, Hostería o Refugio. Dos de estos destinos juntos no dan puntos de encaje.
+- **−5** por borde cortado. Dos salidas incompatibles que se enfrentan cuentan como un solo corte. Un extremo hacia una Celda vacía queda abierto. Siempre sumás al menos 5 puntos por jugada.
+- **Pradera libre** suma 10 extra si la rodean dos tipos de ficha y 30 si hay tres o más.
+- **Turbal** suma 10 extra por tener un Bosque vecino y 10 por tener un Lago vecino. Si es libre y tiene ambos, el bono total es de 30.
 - **+50** por cada región completada. Los tríos siguen siendo la única fuente de turnos adicionales.
 
-Un primer Parque sin bordes iguales ni encajes vale 10 + 20 + 30 = 60 puntos y da 2 turnos adicionales. La partida termina cuando agotás los turnos. Para llegar al máximo, completá todos los paisajes del modo al menos una vez.
+Un primer Parque sin bordes iguales, cortes ni encajes vale 10 + 20 + 30 = 60 puntos y da 2 turnos adicionales. La partida termina cuando agotás los turnos. Para llegar al máximo, completá todos los paisajes del modo al menos una vez.
 
 | Modo | Paisajes | Turnos | 1 estrella | 2 estrellas | 3 estrellas |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -88,7 +97,7 @@ Un primer Parque sin bordes iguales ni encajes vale 10 + 20 + 30 = 60 puntos y d
 
 ## Cómo se adapta el paisaje
 
-Probá empezar con una **casa aislada** y acercale otra ficha de Casas. Las fachadas se alinean con la calle nueva. Acercá un Bosque a la costa y fijate cómo cambia la vegetación de esa orilla. Si alargás la cordillera hasta el Lago, los pasos cercanos al agua tienden a bajar.
+Probá empezar con **Casas con calle** y unirlas a otra ficha de Casas por un camino. Las fachadas se alinean con la calle nueva. Acercá un Bosque a la costa y fijate cómo cambia la vegetación de esa orilla. Si alargás la cordillera hasta el Lago, los pasos cercanos al agua tienden a bajar.
 
 Cada jugada define el tipo de ficha, su orientación y su ubicación. El dado elige una preferencia visual. A partir de ahí, [Wave](../../src/shared/wfc.ts) elimina opciones incompatibles, propaga las restricciones entre vecinos y usa la Semilla para elegir entre las que quedan. Cada borde se resuelve con el mismo orden de sus extremos, sin importar desde cuál de las dos Celdas se lo consulta. Para probar una jugada se usa una copia del Mapa. Cancelar restaura el anterior.
 
@@ -100,7 +109,7 @@ Cada jugada define el tipo de ficha, su orientación y su ubicación. El dado el
 | [Cerros](alturas.ts) | Seis siluetas, tres alturas y una opción automática | Altura de la cumbre, nieve y lomas entre pasos compartidos. En una bifurcación se conservan valles de salida. |
 | [Lagos](cuenca.ts) | Abierto, glaciar, peñascos o islotes | Ancho de los canales, cabos, vegetación y playas. El centro queda libre cerca de un Muelle. Ahí las últimas dos variantes se distinguen por el color del agua. Los canales siguen abiertos al sumar un tercer Lago. |
 
-[Mixtas](mixtas.ts) sugiere la orientación sin cambiar los lugares válidos. [Arroyos](arroyos.ts) comparte las bocas de las fichas de Bosque y hace bajar el agua hasta el Lago. Un extremo seco termina en una vertiente. Los árboles se apartan del cauce. Entre dos Bosques, las especies y los claros se ajustan al conjunto de la región. En las Casas, el borde elegido reserva un patio que mira hacia el paisaje. Una ladera orientada acentúa el faldeo sin cortar el paso entre dos Cerros.
+[Conexiones](conexiones.ts) reparte los trazados según la Semilla y la cantidad de fichas colocadas. Cada tres turnos a partir del cuarto se alternan Pradera y Turbal, siempre que haya lugar después de los estrenos y de reservar un terreno básico. [Humedales](humedales.ts) ubica pozas y vegetación en función de cada cauce. [Arroyos](arroyos.ts) comparte las bocas entre Bosques, Turbales y caletas. Un extremo seco termina en una vertiente. Los árboles se apartan del cauce. [Pasos](pasos.ts) continúa el ripio por los Cerros y [Medianeras](medianeras.ts) limita las fachadas compartidas a las calles conectadas. [Mixtas](mixtas.ts) conserva los giros de versiones anteriores.
 
 [Barrios](barrios.ts) coordina las medianeras y cubiertas con las reglas de la [demo 08](../08-bahia/MANZANAS.md). [Parajes](parajes.ts) mantiene los pasos y cercos de Termas, Chacras y Faros. [Maqueta](maqueta.ts) integra el relieve, los lotes ocupados y el agua. [Escena](escena.ts) actualiza la vista previa y [Movimiento](movimiento.ts) anima el asentamiento y las copas de los árboles.
 
@@ -116,22 +125,32 @@ Desde `game/` ejecutá `pnpm test:lagos`, `pnpm test:wfc` y `pnpm build`. Para j
 
 ### Jugabilidad
 
-Con `pnpm test:jugabilidad 500` se simularon 3.000 partidas. Se probaron las mismas 500 Semillas para tres perfiles en cada modo. Cada partida se repitió con cambios de diseño y sin ellos. En 101.746 turnos y 31.844 ediciones, ninguna mano quedó bloqueada y las ediciones conservaron los premios, el reparto y la progresión. Se comprobaron también las pistas de los objetivos, deshacer y rehacer.
+Con `pnpm test:jugabilidad 500` se simularon 3.000 partidas. Se probaron las mismas 500 Semillas para tres perfiles en cada modo. Cada partida se repitió con cambios de diseño y sin ellos. En 100.744 turnos y 30.711 ediciones, ninguna mano quedó bloqueada y las ediciones conservaron los premios, el reparto y la progresión. Se comprobaron también las pistas de los objetivos, deshacer y rehacer.
 
 | Perfil en Travesía | Mediana de puntos | Tríos distintos sobre 9 | Completó los 9 | Regiones sobre 5 | Completó las 5 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Casual | 1.170 | 6,03 | 7,4 % | 1,37 | 0 % |
-| Constructor | 1.545 | 6,63 | 25,8 % | 3,33 | 19,8 % |
-| Objetivos | 1.905 | 8,84 | 93,4 % | 3,15 | 5,2 % |
+| Casual | 1.145 | 5,44 | 4,8 % | 1,32 | 0 % |
+| Constructor | 1.665 | 6,29 | 17,6 % | 3,08 | 11,6 % |
+| Objetivos | 2.005 | 8,77 | 93 % | 2,59 | 1,4 % |
 
-El casual elige la jugada que más suma la mitad de las veces. El constructor busca formar al menos una pareja contigua de cada tipo básico. El perfil de objetivos prioriza estrenar tríos y prepara esquinas. Los tres utilizan la orientación sugerida.
+El casual elige la jugada que más suma la mitad de las veces. El constructor busca formar al menos una pareja contigua de cada tipo básico. El perfil de objetivos prioriza estrenar tríos y prepara esquinas. Los tres conservan la orientación de reparto.
 
-Con el perfil de objetivos, el porcentaje de partidas que terminó con al menos tres Cerros conectados pasó de 1,2 % en la versión `36631c3` a 74,2 %. Para Lagos pasó de 2,8 % a 80 % y para Bosques de 2,8 % a 80,4 %. El promedio de tríos distintos pasó de 8,85 a 8,84. Completar los nueve pasó de 95,4 % a 93,4 %. Estos resultados miden estrategias programadas. La dificultad percibida por personas queda por medir.
+Para aislar el efecto de girar, ejecutá `node scripts/lagos-conexiones.ts 500`. Un jugador automático busca conexiones. Otro repite sus fichas y Celdas con el giro de reparto. Un tercero elige libremente las Celdas sin girar. En las 500 Semillas, estos fueron los promedios por partida.
 
-En [las pruebas de regiones](../../scripts/regiones.test.ts) hay dos recorridos reproducibles. Con la Semilla 146 se pueden completar los nueve tríos y las cinco regiones en 31 jugadas. En Dos orillas, el Lago central suma 175 puntos al fusionar dos grupos, recibir el arroyo y completar dos regiones a la vez.
+| Estrategia | Encajes | Cortes |
+| --- | ---: | ---: |
+| Elige el giro | 19,82 | 1,04 |
+| Mismas jugadas sin girar | 9,16 | 12,29 |
+| Elige otras Celdas sin girar | 15,28 | 2,48 |
+
+En el primer grupo, 62,6 % de los Mapas incluyeron una Pradera y 56,2 % un Turbal. Estas pruebas miden estrategias programadas. La dificultad percibida por personas queda por medir.
+
+En [las pruebas de conexiones](../../scripts/conexiones.test.ts) se puede reproducir una partida de 42 turnos con los nueve tríos y las cinco regiones en la Semilla 57.
+
+En [las pruebas de regiones](../../scripts/regiones.test.ts) hay dos recorridos reproducibles con las reglas de v5. Con la Semilla 146 se pueden completar los nueve tríos y las cinco regiones en 31 jugadas. En Dos orillas, el Lago central suma 175 puntos al fusionar dos grupos, recibir el arroyo y completar dos regiones a la vez.
 
 ### Continuidad del paisaje
 
-Para comprobar las capas de WFC, ejecutá `node --experimental-strip-types scripts/lagos-entornos.mjs urbano 125` y repetí con `mixto`, `paisaje` y `montana`. Estas 500 partidas adicionales recorrieron 14.870 turnos. Se evaluaron las calles, los pasos de montaña, los canales y los rodales vecinos después de colocar o editar fichas. Aparecieron los nueve modelos de vivienda y las siete especies de árboles sin contradicciones.
+Para comprobar las capas de WFC, ejecutá `node --experimental-strip-types scripts/lagos-entornos.mjs urbano 125` y repetí con `mixto`, `paisaje` y `montana`. Estas 500 partidas adicionales recorrieron 14.990 turnos. Se evaluaron las calles, los pasos de montaña, los canales y los rodales vecinos después de colocar o editar fichas. Aparecieron los nueve modelos de vivienda y las siete especies de árboles sin contradicciones.
 
 Para revisar también la geometría, usá `node --experimental-strip-types scripts/lagos-entornos.mjs urbano 3 --geometria` con los cuatro perfiles. Se probaron 12 partidas de este modo. Este chequeo compara las mallas finales actualizadas jugada a jugada con las que se generan de cero en la vista previa. Verifica posiciones, normales, colores y los puntos de giro de los árboles. Las pruebas de reglas y de geometría funcionan sin abrir un navegador.

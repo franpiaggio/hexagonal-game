@@ -17,6 +17,8 @@ const cristal = new Color(0x167fd1)
 const celeste = new Color(0x1bc8de)
 const playa = new Color(0x7debd3)
 const glaciar = new Color(0x43cfd7)
+const garganta = new Color(0x078ab0)
+const rapido = new Color(0x3de6cb)
 const puerto = [profundo, glaciar, new Color(0x284e9c), new Color(0x149b89)]
 const sedimento = [0, 0.85, 0.18, 0.33]
 const espuma = 0xd8fff6
@@ -42,14 +44,15 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
     const ribera = perfiles[k]
     const caleta = plano.caleta === k
     const arroyo = plano.bocas[k]
+    const abertura = plano.abertura[k]
     // El arco es radial. Cada lado usa los mismos puntos en sus dos
     // diagonales y reserva el ancho de la boca en todo el descenso.
     const arco = (u: number, d: number, y: number = nivel) => {
-      const margen = arroyo ? Math.sign(u) * 0.25 : 0
+      const margen = abertura ? Math.sign(u) * 0.25 : 0
       const l = u - ((u - margen) * d) / (APOTHEM * (1 - Math.abs(margen)))
       return sitio(l, d, y)
     }
-    return { nx, nz, tipo, tinte, sitio, paso: plano.pasos[k], orilla: plano.orillas[k], k, ribera, caleta, arroyo, arco }
+    return { nx, nz, tipo, tinte, sitio, paso: plano.pasos[k], orilla: plano.orillas[k], k, ribera, caleta, arroyo, abertura, arco }
   })
   const velero = plano.centro === 'vela'
   const isla = plano.centro === 'isla'
@@ -74,8 +77,9 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
       suma = 1
     let somero = 1.5,
       bordeComun = 1.5,
-      limo = 0
-    for (const { nx, nz, paso, tinte, ribera, caleta, arroyo } of lados) {
+      limo = 0,
+      corriente = 0
+    for (const { nx, nz, paso, tinte, ribera, caleta, arroyo, abertura } of lados) {
       const normal = APOTHEM - x * nx - z * nz
       const u = x * nz - z * nx
       const fuera = Math.max(0, Math.abs(u) - 1)
@@ -84,6 +88,13 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
         const radio = caleta ? 0.92 : 0.59
         const r = ((u + (caleta ? 0.225 : 0)) / radio) ** 2 + ((normal - 0.39) / radio) ** 2
         limo = Math.max(limo, unidad(1 - r) ** 2)
+      }
+      // La franja de color sigue el cauce. Cuando ambas caletas miran
+      // al mismo paso, la velocidad y el color coinciden en el corte.
+      if (paso?.correntada || (abertura && plano.estuario >= 0)) {
+        const d = unidad(normal / 0.87)
+        const radio = paso ? 0.43 + 0.06 * d * d : 0.3 + 0.16 * d * d
+        corriente = unidad(1 - (u / radio) ** 2) * (1 - d * d * (3 - 2 * d))
       }
       if (paso) {
         bordeComun = Math.min(bordeComun, borde)
@@ -132,6 +143,7 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
       const f = unidad(1 - Math.hypot(x, z) / 1.54)
       c.lerp(puerto[plano.estilo], f * f * (3 - 2 * f) * 0.85)
     }
+    if (corriente > 0) c.lerp(plano.bocas[plano.estuario] || plano.pasos[plano.estuario] ? rapido : garganta, corriente * 0.84)
     return { p, c }
   }
   function triangulo(a: Vertice, b: Vertice, c: Vertice) {
@@ -139,7 +151,7 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
   }
   const centro = superficie([0, nivel, 0])
   const n = 10
-  for (const { tipo, sitio, paso, k, orilla, caleta, arco, ribera, arroyo } of lados) {
+  for (const { tipo, sitio, paso, k, orilla, caleta, arco, ribera, arroyo, abertura } of lados) {
     let fila = [centro]
     for (let j = 1; j <= n; j++) {
       const f = j / n
@@ -176,6 +188,24 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
           cara(arbol ? 0x84a942 : 0xa19b92, c, d, sitio(u, 0, nivel + alto))
         }
         if (arbol && signo > 0) cipres(sitio(u, 0.169, nivel + alto * 0.77), 0.59)
+      }
+      if (paso.correntada) {
+        // Tres hilos de espuma curvados cruzan los dos medios canales.
+        // En la arista, las dos mallas parten de los mismos seis puntos.
+        for (let j = -1; j <= 1; j++) {
+          const largo = (j ? 0.562 : 0.75) * (plano.puerto ? 0.64 : 1)
+          const trazo = (i: number, mano: number) => {
+            const t = i / 7
+            const u = j * signo * (0.19 + 0.095 * t * t)
+            const desvio = 0.076 * Math.sin(t * 3.03) * (1 - 0.22 * j)
+            const ancho = (j ? 0.027 : 0.037) * (1 - t * t)
+            return sitio(u + desvio + mano * ancho, t * largo, nivel + 0.009 + 0.005 * t)
+          }
+          const tono = j === 1 ? 0xa0efe3 : espuma
+          for (let i = 0; i < 6; i++) cara(tono, trazo(i, -1), trazo(i, 1), trazo(i + 1, 1), trazo(i + 1, -1))
+          cara(tono, trazo(6, -1), trazo(6, 1), trazo(7, 0))
+        }
+        continue
       }
       // Un reflejo continuo atraviesa la junta. El sentido de la otra
       // mitad invierte la tangente y la normal de la arista.
@@ -246,7 +276,7 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
     for (let i = 1; i <= cortesPlaya; i++) {
       const b = seccion(i)
       const u = (2 * i - 1) / cortesPlaya - 1
-      if (!arroyo || Math.abs(u) > 0.25) {
+      if (!abertura || Math.abs(u) > 0.25) {
         // La cara posterior queda a la vista si la caleta está en el
         // perímetro. El zócalo se separa apenas de la pared de tierra.
         const va = a.puntos,
@@ -280,9 +310,9 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
       a = b
     }
 
-    if (arroyo) {
+    if (abertura) {
       for (let j = 0; j < 3; j++) {
-        const d = 0.35 + j * 0.107
+        const d = (arroyo ? 0.35 : 0.174) + j * 0.107
         const r = 0.165 + j * 0.053
         const h = nivel + 0.014
         for (const mano of [-1, 1]) {
@@ -300,8 +330,24 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
     if (plano.puerto) continue
     if (caleta) {
       const d = ribera[3]
-      cipres(arco(-0.625, d * 0.187, -0.023), 0.78)
+      const estuario = plano.estuario === k
+      cipres(arco(-0.625, d * 0.187, -0.023), estuario ? 0.98 : 0.78)
       cipres(arco(-0.5, ribera[4] * 0.255, -0.046), 0.482)
+      if (estuario) {
+        // Dos barrancas distintas ayudan a ubicar el borde en miniatura.
+        // Las matas quedan a un costado, lejos de la caída del arroyo.
+        cipres(arco(0.625, ribera[13] * 0.205, -0.04), 0.68)
+        for (let i = 0; i < 8; i++) {
+          const u = 0.44 + i * 0.038
+          const d = ribera[Math.round(8 * (u + 1))] * 0.61
+          cara(
+            i % 2 ? 0xaab642 : 0x618640,
+            arco(u - 0.054, d, nivel),
+            arco(u + 0.05, d, nivel),
+            arco(u + 0.025 * Math.sin(i * 2), d + 0.056, 0.044 + 0.052 * (i % 3)),
+          )
+        }
+      }
     }
     // Un pedrero nuevo no debe volver a sortear el rumbo del
     // velero, la isla ni la vegetación de las otras orillas.

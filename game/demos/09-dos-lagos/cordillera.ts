@@ -4,6 +4,7 @@ import { createRng, fbm, valueNoise } from '../../src/shared/random.ts'
 import { variante } from '../../src/shared/variante.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 import { relieve } from './alturas.ts'
+import { trazarPaso, cortePaso } from './pasos.ts'
 import { APOTHEM, cornerOf, dirOf, R } from '../05-juego/terrain.ts'
 
 type Pico = readonly [x: number, z: number, alto: number, ancho: number, fondo: number]
@@ -134,8 +135,10 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
   const alturaMeta = [1.68, 2.54, 3.64][nivel - 1] + [0.24, 0.62, 0.77][nivel - 1] * azar()
   const anchura = [1.16, 1.04, 0.98][nivel - 1]
   const libre = (azar() - 0.5) * Math.PI
-  const ladera = faldeo >= 0 ? new Float32Array(pos.count) : undefined
-  const angulo = eje === undefined ? libre - (p.rot * Math.PI) / 3 : eje + libre * (ladera ? 0.075 : 0.15)
+  const traza = trazarPaso(p, board)
+  const camino = traza ? new Uint8Array(pos.count) : undefined
+  const ladera = traza || faldeo >= 0 ? new Float32Array(pos.count) : undefined
+  const angulo = traza?.eje ?? (eje === undefined ? libre - (p.rot * Math.PI) / 3 : eje + libre * (ladera ? 0.075 : 0.15))
   const cos = Math.cos(angulo),
     sin = Math.sin(angulo)
   const pasos = enlaces.map(formaPaso)
@@ -227,7 +230,12 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     // La escala de erosión es común a ambos lados del paso.
     const base = pos.getY(i) * (1 - (0.42 + 0.24 * (ladera?.[i] ?? 0)) * fuerza)
     const roca = (granos[i] * 0.33 + (valueNoise(wx * 6, wz * 6, 663) - 0.5) * 0.14) * suave(altura)
-    const y = Math.max(base, altura + roca * (1 - proporcion ** 4))
+    let y = Math.max(base, altura + roca * (1 - proporcion ** 4))
+    if (traza && camino) {
+      const { peso, piso, reserva } = cortePaso(traza, x, z)
+      y += (piso - y) * peso
+      if (reserva) camino[i] = 1
+    }
     pos.setY(i, Math.min(4.5, y))
   }
 
@@ -253,7 +261,7 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
     const m = 1 / Math.hypot(dx * pendiente, 1, dz * pendiente)
     normal.setXYZ(i, dx * pendiente * m, m, dz * pendiente * m)
   }
-  g.userData.cordillera = { familia, nivel, manto, pasos: pasos.map((paso) => paso.lado), alturas, ladera }
+  g.userData.cordillera = { familia, nivel, manto, pasos: pasos.map((paso) => paso.lado), alturas, ladera, traza, camino }
 
   const c = new Color()
   const linea = [3.3, perfil.nieve + 0.37, perfil.nieve - 0.17][manto]
@@ -290,9 +298,23 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
 // La pared lateral se genera antes de modificar la superficie. Prolongarla
 // hasta el filo evita que quede un hueco bajo la maqueta suspendida.
 export function cerrarPaso(suelo: BufferGeometry, pared: BufferGeometry) {
-  const alturas: number[] | undefined = suelo.userData.cordillera?.alturas
-  if (!alturas) return
+  let alturas: number[] | undefined = suelo.userData.cordillera?.alturas
   const pos = pared.getAttribute('position')
+  if (!alturas && suelo.userData.calle) {
+    // La última pendiente del Cerro también modifica la pared de la
+    // Pradera o la calle de enfrente. El primer vértice es el centro
+    // del abanico. La pared arranca en el vértice a 30 grados.
+    const m = suelo.getAttribute('position')
+    const borde: { angulo: number; y: number }[] = []
+    for (let i = 1; i < m.count; i++) {
+      const x = m.getX(i) - m.getX(0),
+        z = m.getZ(i) - m.getZ(0)
+      if (Math.max(Math.abs(x), 0.5 * Math.abs(x) + 0.5 * Math.sqrt(3) * Math.abs(z)) < APOTHEM - 0.001) continue
+      borde.push({ angulo: (Math.atan2(-z, x) - Math.PI / 6 + vuelta + 0.001) % vuelta, y: m.getY(i) })
+    }
+    alturas = borde.sort((a, b) => a.angulo - b.angulo).map((v) => v.y)
+  }
+  if (!alturas || alturas.length * 6 !== pos.count) return
   for (let i = 0; i < alturas.length; i++) {
     pos.setY(i * 6, alturas[i])
     pos.setY(i * 6 + 3, alturas[i])

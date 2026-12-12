@@ -1,3 +1,4 @@
+import { uneAgua, uneCamino, patronDe, orientable, redDe, VALOR_ENLACE, VALOR_PUENTE, CORTE } from './conexiones.ts'
 import { hexDistance, key, neighbor, type Axial } from '../../src/shared/hex.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 import { paisajes, type Premio } from './encargos.ts'
@@ -9,7 +10,7 @@ export const CRECER = 20,
   META = 50
 // El primer trío de cada clase planta una meta en una región concreta.
 // Los números de Casas cuentan fichas, nunca edificios que cambien al editar.
-export const viajes = [
+export const viajesAnteriores = [
   { trio: 0, tipo: 'bosque', titulo: 'Bosque', meta: 5, texto: 'Extendé el bosque del Parque hasta 5 fichas.' },
   { trio: 3, tipo: 'monte', titulo: 'Cordillera', meta: 4, texto: 'Extendé la cadena del Sendero hasta 4 Cerros.' },
   { trio: 1, tipo: 'pueblo', titulo: 'Pueblo', meta: 8, texto: 'Conectá 8 fichas de Casas por las calles del Centro.' },
@@ -22,6 +23,9 @@ export const viajes = [
     texto: 'Poné Casas en dos orillas del lago de Costanera, a 3 pasos o más entre sí.',
   },
 ] as const
+export const viajes = viajesAnteriores.map((v, i) =>
+  i === 2 ? { ...v, meta: 4, texto: 'Conectá 4 fichas de Casas con la Plaza del Centro por camino.' } : v,
+)
 export const porRuta = (r: number) => viajes.flatMap((v, i) => (v.trio % 3 === r ? [i] : []))
 export type Avance = { inicio: string; cantidad: number }
 export const inicioRegiones = (): Avance[] => viajes.map(() => ({ inicio: '', cantidad: 0 }))
@@ -70,10 +74,65 @@ function red(board: Board) {
   return mapa
 }
 
+// Una ficha de Cerro puede continuar una cordillera Y una calle.
+// Mantener dos índices impide que un lado sin camino conecte los barrios.
+const redesViales = new WeakMap<Board, Map<string, Region>>()
+function viaria(b: Board) {
+  const cache = redesViales.get(b)
+  if (cache) return cache
+  const zonas = new Map<string, Region>()
+  for (const [k, p] of b.cells) {
+    const t = clase(p)
+    if (zonas.has(k) || (familia(t) !== 'pueblo' && !(redDe(t) === 'camino' && orientable(patronDe(p))))) continue
+    const g: Region = { tipo: 'pueblo', orden: zonas.size, celdas: [p.cell], tam: 0, costas: [], orillas: 0 }
+    zonas.set(k, g)
+    for (const c of g.celdas) {
+      const u = b.get(c)!
+      if (clase(u) === 'pueblo') g.tam++
+      for (let k = 0; k < 6; k++) {
+        const v = b.get(neighbor(c, k))
+        if (!v || zonas.has(id(v.cell)) || !uneCamino(u, v, k)) continue
+        zonas.set(id(v.cell), g)
+        g.celdas.push(v.cell)
+      }
+    }
+  }
+  redesViales.set(b, zonas)
+  return zonas
+}
 export function contornoRegion(board: Board, cell: Axial) {
+  const p = board.get(cell)
+  if (p && (familia(clase(p)) === 'pueblo' || (clase(p) === 'pradera' && orientable(patronDe(p)))))
+    return viaria(board).get(id(cell))?.celdas ?? []
   return red(board).grupos.get(id(cell))?.celdas ?? []
 }
+// La misma ficha puede alargar una cordillera y unir una calle.
+// Iluminamos ambas conexiones sin sumar el camino al tamaño de la montaña.
+export function contornoJugada(board: Board, cell: Axial, premio: Premio) {
+  const grupo = new Map<string, Axial>()
+  const sumar = (cs: Axial[]) => {
+    for (const c of cs) grupo.set(id(c), c)
+  }
+  if (premio.crece || premio.fusion || premio.iguales) sumar(contornoRegion(board, cell))
+  if (premio.trazado && premio.encajes) {
+    if (premio.caminos) sumar(viaria(board).get(id(cell))?.celdas ?? [])
+    else {
+      const redAgua = new Map([[id(cell), cell]])
+      for (const c of redAgua.values()) {
+        const a = board.get(c)!
+        for (let k = 0; k < 6; k++) {
+          const b = board.get(neighbor(c, k))
+          if (b && !redAgua.has(id(b.cell)) && uneAgua(a, b, k)) redAgua.set(id(b.cell), b.cell)
+        }
+      }
+      sumar([...redAgua.values()])
+    }
+  }
+  return [...grupo.values()]
+}
 export function destacado(board: Board, inicio: string) {
+  const p = board.cells.get(inicio)
+  if (p && familia(clase(p)) === 'pueblo') return viaria(board).get(inicio)?.celdas ?? []
   return red(board).grupos.get(inicio)?.celdas ?? []
 }
 
@@ -86,6 +145,17 @@ export function evaluarRegiones(
   premio: Premio,
 ) {
   const { grupos, top } = red(board)
+  const metas = premio.trazado ? viajes : viajesAnteriores
+  const calles = premio.trazado ? viaria(board) : undefined
+  const callesVecinas: Region[] = []
+  if (calles && premio.caminos)
+    for (let k = 0; k < 6; k++) {
+      if (!(premio.caminos & (1 << k))) continue
+      const r = calles.get(id(vecinos[k]!.cell))
+      if (r && !callesVecinas.includes(r)) callesVecinas.push(r)
+    }
+  const casas = callesVecinas.reduce((s, r) => s + r.tam, Number(t === 'pueblo'))
+
   const cerca: Region[] = []
   const orilla: Axial[] = []
   const tipo = familia(t)
@@ -105,17 +175,22 @@ export function evaluarRegiones(
   const tope = tipo === 'bosque' ? 5 : tipo === 'monte' ? 4 : tipo === 'lago' ? 6 : 8
   const crece = natural(tipo) && conectadas > 0 && (top[tipo] ?? 0) < tope && tam > (top[tipo] ?? 0)
   premio.fusion = (natural(tipo) || tipo === 'pueblo') && conectadas >= 2
-  premio.tamano = tam
+  if (calles) premio.fusion = (tipo !== 'pueblo' && premio.fusion) || callesVecinas.filter((r) => r.tam > 0).length >= 2
+  premio.tamano = calles && tipo === 'pueblo' ? casas : tam
   premio.crece = crece
   const avance = antes.slice()
   for (let i = 0; i < viajes.length; i++) {
-    const v = viajes[i]
+    const v = metas[i]
     let { inicio, cantidad } = antes[i]
     if (cantidad >= v.meta) continue
     // Si el mismo trío se estrena en dos vértices, seguir el grupo más
     // adelantado. A igualdad de progreso y tamaño, gana el más antiguo.
     // El orden en que se recorren los seis lados no cambia el premio.
     const medir = (clave: string) => {
+      if (calles && v.tipo === 'pueblo') {
+        const tramo = calles.get(clave)
+        return !tramo || callesVecinas.includes(tramo) ? casas : tramo.tam
+      }
       const g = grupos.get(clave)
       const afecta = v.tipo === tipo && (!g || cerca.includes(g))
       const total = afecta ? tam : (g?.tam ?? 0)
@@ -134,7 +209,8 @@ export function evaluarRegiones(
         const a = vecinos[d],
           b = vecinos[(d + 1) % 6]
         if (!a || !b || [t, clase(a), clase(b)].sort().join('/') !== objetivo) continue
-        const candidato = id(t === v.tipo ? cell : clase(a) === v.tipo ? a.cell : b.cell)
+        const ancla = calles && v.tipo === 'pueblo' ? 'soto' : v.tipo
+        const candidato = id(t === ancla ? cell : clase(a) === ancla ? a.cell : b.cell)
         const g = grupos.get(candidato)
         const n = medir(candidato),
           largo = g?.tam ?? tam,
@@ -159,7 +235,10 @@ export function evaluarRegiones(
   // Avanzar sobre la región del objetivo paga también si ya hay otra
   // región más grande. No se acumulan dos premios por el mismo paso.
   if (!crece && premio.progreso.length) premio.crece = true
-  premio.puntos +=
-    (premio.crece ? CRECER : 0) + (premio.fusion ? FUSION : 0) + premio.cumplidos.length * META + premio.encajes * ENCAJE
+  premio.puntos += (premio.crece ? CRECER : 0) + (premio.fusion ? FUSION : 0) + premio.cumplidos.length * META
+  if (premio.trazado) {
+    const extra = premio.paisaje + premio.encajes * VALOR_ENLACE + (premio.encajes >= 2 ? VALOR_PUENTE : 0)
+    premio.puntos = Math.max(5, premio.puntos + extra - premio.cortes * CORTE)
+  } else premio.puntos += premio.encajes * ENCAJE
   return premio
 }

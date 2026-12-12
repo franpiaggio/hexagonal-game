@@ -48,7 +48,9 @@ function estilos(p: Placed) {
   baseCache.set(p, planos)
   return planos
 }
-function solares(board: Board) {
+// Un retiro permite a otra demo dejar un solar separado de la medianera.
+type Retiro = (board: Board, cell: Axial, sector: number) => string
+function solares(board: Board, retiro?: Retiro) {
   const mapa = new Map<string, Vertice>()
   for (const [k, v] of board.villages) {
     const p = board.cells.get(k)!,
@@ -61,7 +63,7 @@ function solares(board: Board) {
     for (const sector of esquinas) {
       const vecinas = [cell, neighbor(cell, sector), neighbor(cell, sector + 1)]
       // Clave entera de la esquina común, independiente del orden de inserción.
-      const id = vecinas.map(coord).sort().join('|')
+      const id = vecinas.map(coord).sort().join('|') + (retiro?.(board, cell, sector) ?? '')
       const a = (sector + 0.5) * direccion,
         dx = Math.cos(a),
         dz = -Math.sin(a)
@@ -167,10 +169,10 @@ function unir(vertices: Vertice[], out: Edificio[]) {
   }
 }
 
-export function resolver(board: Board): Edificio[] {
+export function resolver(board: Board, retiro?: Retiro): Edificio[] {
   const out: Edificio[] = []
   const frentes = new Map<string, Vertice[]>()
-  for (const v of solares(board).values()) {
+  for (const v of solares(board, retiro).values()) {
     if (v.lotes.length === 1) {
       if (v.lotes[0].activo) out.push(individual(v.lotes[0], v.id))
     } else if (v.lotes.length === 3) unir([v], out)

@@ -1,10 +1,14 @@
+import { modeloCasa } from '../demos/09-dos-lagos/obras.ts'
+import { resolver } from '../demos/09-dos-lagos/barrios.ts'
+import { salidasDe } from '../demos/09-dos-lagos/conexiones.ts'
+import { comparte } from '../demos/09-dos-lagos/medianeras.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { BufferGeometry } from 'three'
 import { neighbor } from '../src/shared/hex.ts'
 import { APOTHEM, dirOf, fieldOf, withStreets } from '../demos/05-juego/terrain.ts'
 import type { Board, Placed } from '../demos/05-juego/rules.ts'
-import { accesos, calle, planCalles } from '../demos/09-dos-lagos/calles.ts'
+import { accesos, calle, caminoRural, planCalles } from '../demos/09-dos-lagos/calles.ts'
 import { jardinAndino } from '../demos/09-dos-lagos/arboleda.ts'
 import { construirParaje, resolverParajes } from '../demos/09-dos-lagos/parajes.ts'
 import { Partida, ficha, id, type Pieza } from '../demos/09-dos-lagos/partida.ts'
@@ -224,5 +228,144 @@ test('la calle une plazas y muelles contiguos, incluso entre dos variantes de Pl
         assert.deepEqual(s, seccion(der, q, (i + 3) % 6, false))
         izq.dispose()
         der.dispose()
+      }
+})
+
+test('la mano y el mapa dibujan sólo las bocas del patrón, incluso al jugar Casas o Pradera sin vecinos', () => {
+  for (const tipo of ['pueblo', 'pradera'] as const)
+    for (const patron of ['recta', 'curva', 'cruce', 'libre'] as const)
+      for (const rumbo of lados) {
+        const b = new Partida().board
+        const def = { ...ficha(tipo, 230)!, patron, rumbo }
+        const p = b.put(def, 0, c)
+        const previstas = salidasDe(p)
+        const plan = planCalles(p, b)
+        const g = tipo === 'pradera' ? caminoRural(p, b) : construir(p, b)
+        assert.equal(plan.salidas.filter(Boolean).length, 0)
+        assert.equal(plan.segmentos.filter(Boolean).length, previstas.length)
+        assert.equal(plan.sinPaso.size, 0)
+        for (const k of lados) assert.equal(!!g && seccion(g, p, k, false).size > 0, previstas.includes(k))
+        // La calzada jamás queda cortada por el cantero en la junta central.
+        if (previstas.length && g) {
+          const pos = g.getAttribute('position'),
+            f = fieldOf(p)
+          for (let j = 0; j < pos.count; j++)
+            if (Math.hypot(pos.getX(j) - f.cx, pos.getZ(j) - f.cz) < 0.22) assert.ok(pos.getY(j) < 0.07)
+        }
+        // El cantero central del jardín ocupa sólo un pequeño círculo.
+        if (!previstas.length && g) {
+          const pos = g.getAttribute('position'),
+            f = fieldOf(p)
+          for (let j = 0; j < pos.count; j++) assert.ok(Math.hypot(pos.getX(j) - f.cx, pos.getZ(j) - f.cz) < 0.22)
+        }
+        g?.dispose()
+      }
+})
+
+test('las salidas libres se empalman o terminan en una tranquera según la orientación de la otra ficha', () => {
+  for (const tipo of ['pueblo', 'pradera'] as const)
+    for (const frente of ['recta', 'curva', 'cruce', 'libre'] as const)
+      for (const rumbo of lados) {
+        const b = new Partida().board
+        const p = b.put({ ...ficha('pueblo', 112)!, patron: 'curva' as const, rumbo }, 0, c)
+        const vuelta = (rumbo + 3) % 6
+        const q = b.put({ ...ficha(tipo, 135)!, patron: frente, rumbo: vuelta }, 0, neighbor(c, rumbo))
+        const r = b.put({ ...ficha('pueblo', 175)!, patron: 'recta' as const, rumbo }, 0, neighbor(c, rumbo + 2))
+        const plan = planCalles(p, b)
+        const gr = construir(p, b)
+        const gv = tipo === 'pradera' ? caminoRural(q, b) : construir(q, b)
+        assert.equal(plan.salidas[rumbo] !== null, frente !== 'libre')
+        assert.equal(plan.sinPaso.has(rumbo), frente === 'libre')
+        assert.ok(plan.sinPaso.has((rumbo + 2) % 6))
+        const avanza = seccion(gr, p, rumbo, false)
+        if (frente === 'libre') assert.equal(avanza.size, 0)
+        else {
+          assert.ok(avanza.size > 0)
+          assert.deepEqual(avanza, seccion(gv!, q, vuelta, false))
+        }
+        assert.equal(seccion(gr, p, (rumbo + 2) % 6, false).size, 0)
+        const casas = resolver(b)
+        const en = (cell: Placed) => casas.filter((e) => id(e.cell) === id(cell.cell))
+        assert.ok(en(r).every((e) => !e.ala))
+        assert.equal(
+          en(p).some((e) => !!e.ala),
+          tipo === 'pueblo' && frente !== 'libre',
+        )
+        gr.dispose()
+        gv?.dispose()
+      }
+})
+
+test('una esquina de tres viviendas sólo comparte medianera y altura sobre sus calles reales', () => {
+  for (const lado of lados)
+    for (const a of ['libre', 'recta', 'curva', 'cruce'] as const)
+      for (const m of ['libre', 'recta', 'curva', 'cruce'] as const)
+        for (const z of ['libre', 'recta', 'curva', 'cruce'] as const) {
+          const b = new Partida().board
+          const fichas = [
+            b.put({ ...ficha('pueblo', 90, 2)!, patron: a, rumbo: lado }, 0, c),
+            b.put({ ...ficha('pueblo', 91, 2)!, patron: m, rumbo: (lado + 3) % 6 }, 0, neighbor(c, lado)),
+            b.put({ ...ficha('pueblo', 92, 2)!, patron: z, rumbo: (lado + 4) % 6 }, 0, neighbor(c, lado + 1)),
+          ]
+          const casas = resolver(b)
+          for (const casa of casas) {
+            const p = b.get(casa.cell)!
+            let n = 0
+            for (const q of fichas) {
+              if (q === p) continue
+              const unida = comparte(b, p.cell, casa.sector, q.cell)
+              if (!unida) continue
+              n++
+              const otra = casas.find((e) => id(e.cell) === id(q.cell) && e.esquina === casa.esquina)
+              assert.ok(otra?.ala && casa.ala)
+              assert.ok(comparte(b, q.cell, otra.sector, p.cell))
+              assert.equal(casa.pisos, otra.pisos)
+              const k = lados.find((k) => id(neighbor(p.cell, k)) === id(q.cell))!
+              assert.ok(planCalles(p, b).salidas[k])
+            }
+            assert.equal(n > 0, !!casa.ala)
+          }
+        }
+})
+
+test('las casas sin camino no abren una calle fantasma al acercar un Paraje o una Plaza', () => {
+  for (const tipo of ['soto', 'refugio', 'linde', 'hosteria', 'mercado', 'faro', 'termas', 'chacra'] as const)
+    for (const lado of lados) {
+      const b = new Partida().board
+      const p = b.put({ ...ficha('pueblo', 150)!, patron: 'libre' as const }, 0, c)
+      const v = b.put(ficha(tipo, 180)!, 0, neighbor(c, lado))
+      assert.equal(planCalles(p, b).salidas[lado], null)
+      assert.equal(planCalles(v, b).salidas[(lado + 3) % 6], null)
+      const plano = resolverParajes(b).get(id(v.cell))
+      if (plano) {
+        const g = construirParaje(plano)
+        assert.equal(seccion(g, v, (lado + 3) % 6, true).size, 0)
+        g.dispose()
+      }
+    }
+})
+
+test('los aleros y porches de las Casas dejan libre hasta la calzada más ancha', () => {
+  for (const patron of ['recta', 'curva', 'cruce'] as const)
+    for (const rumbo of lados)
+      for (let i = 0; i < 5; i++) {
+        const b = new Partida().board
+        const p = b.put({ ...ficha('pueblo', 175 + i, i)!, patron, rumbo }, 0, c)
+        b.put({ ...ficha('monte', 91)!, patron: 'recta' as const, rumbo }, 0, neighbor(c, rumbo))
+        const { cx, cz } = fieldOf(p)
+        for (const e of resolver(b)) {
+          const g = modeloCasa(e),
+            pos = g.getAttribute('position')
+          for (const k of salidasDe(p)) {
+            const [dx, dz] = dirOf(k)
+            for (let j = 0; j < pos.count; j++) {
+              const x = pos.getX(j) - cx,
+                z = pos.getZ(j) - cz
+              if (x * dx + z * dz < 0.36) continue
+              assert.ok(Math.abs(x * dz - z * dx) > 0.21)
+            }
+          }
+          g.dispose()
+        }
       }
 })

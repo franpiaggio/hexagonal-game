@@ -261,6 +261,7 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
   // Luz continua sobre la ladera. Un claro puede caer entre tres Celdas,
   // o no tocar ninguna de las que forman el corazón del bosque.
   for (let i = 0; i < pos.count; i++) {
+    if (ground.userData.cordillera?.camino?.[i]) continue
     const x = pos.getX(i),
       y = pos.getY(i),
       z = pos.getZ(i)

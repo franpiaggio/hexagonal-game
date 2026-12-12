@@ -3,7 +3,7 @@ import { axialToWorld, neighbor } from '../../src/shared/hex.ts'
 import { createRng, valueNoise } from '../../src/shared/random.ts'
 import type { Board } from '../05-juego/rules.ts'
 import { APOTHEM, R, fieldOf, sampleAt } from '../05-juego/terrain.ts'
-import { cauces, rumbo } from './mixtas.ts'
+import { desemboca, ladoCaleta } from './cuenca.ts'
 import { amarres, id } from './partida.ts'
 
 type Punto = [x: number, y: number, z: number]
@@ -35,7 +35,6 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
     const { cell, def } = p
     const vecinos = [0, 1, 2, 3, 4, 5].map((k) => board.get(neighbor(cell, k)))
     const campos = [fieldOf(p), ...vecinos.flatMap((v) => (v && v.def.kind !== 'lago' ? [fieldOf(v)] : []))]
-    const salidas = cauces(p, board)
     return vecinos.flatMap((v, k) =>
       v?.def.kind === 'lago'
         ? [
@@ -44,8 +43,8 @@ export function costa(board: Board, zona: 'bariloche' | 'lacar'): BufferGeometry
               k,
               campos,
               monte: def.kind === 'monte',
-              arroyo: salidas.includes(k),
-              caleta: rumbo(v) === (k + 3) % 6,
+              arroyo: desemboca(v, p, (k + 3) % 6, board),
+              caleta: ladoCaleta(v) === (k + 3) % 6,
             },
           ]
         : [],

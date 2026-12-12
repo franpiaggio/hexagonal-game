@@ -680,6 +680,7 @@ dialog p {
 .estaciones,
 .primary,
 #otro,
+#version,
 #reiniciarDesafio,
 #restart,
 #repetir {
@@ -689,6 +690,7 @@ dialog p {
 .estaciones button,
 .primary,
 #otro,
+#version,
 #reiniciarDesafio,
 #restart,
 #repetir {
@@ -1312,4 +1314,35 @@ article small {
   #preview #giro {
     width: 72px;
   }
+}
+
+#pieces .traza {
+  position: absolute;
+  width: clamp(24px, calc(var(--card) * 0.28), 31px);
+  aspect-ratio: 1;
+  right: 1px;
+  top: -4px;
+  display: grid;
+  place-items: center;
+  background: #994517;
+  color: #ffe39a;
+  border: 2px solid #fff6d9;
+  border-radius: 50%;
+  box-shadow: 0 2px 4px #49361654;
+  pointer-events: none;
+}
+#pieces .traza[data-red='agua'] {
+  background: #096488;
+  color: #99f3ff;
+}
+#pieces .traza svg {
+  width: 92%;
+  height: 92%;
+}
+#version {
+  color: var(--pine);
+  background: #dce6d0;
+}
+#pistaCaminos {
+  font-weight: 700;
 }

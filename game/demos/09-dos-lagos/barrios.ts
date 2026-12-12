@@ -9,6 +9,8 @@ import { alturas } from '../08-bahia/isla.ts'
 import { resolver as manzanas, type Edificio as Base } from '../08-bahia/manzana.ts'
 import { lotesActivos, proyectarViviendas, type Vivienda } from './viviendas.ts'
 import { rumbo } from './mixtas.ts'
+import { retiro } from './medianeras.ts'
+import { patronDe, salidasDe } from './conexiones.ts'
 export { nombreVivienda, nombreBarrio } from './viviendas.ts'
 
 export type Barrio = 'refugio' | 'mercado' | 'hosteria'
@@ -19,7 +21,7 @@ type Proyecto = {
   frente: number
   pintura: number
 }
-export type Edificio = Base & { barrio?: Proyecto; vivienda?: Vivienda }
+export type Edificio = Base & { barrio?: Proyecto; vivienda?: Vivienda; retiroVial?: boolean }
 type Ficha = TileDef & { tipo?: string }
 const familias: Barrio[] = ['refugio', 'mercado', 'hosteria']
 const afinidad = {
@@ -125,14 +127,27 @@ export function resolver(board: Board): Edificio[] {
   // Para girar el caserío necesitamos los seis solares posibles de la 08,
   // incluso al colocar la primera casa. Esto no hace crecer la aldea real.
   let plano = board
+  let callesFijas = false
   for (const [k, v] of board.villages) {
     const p = board.cells.get(k)!
-    if (v.level >= 3 || especialidad(p.def) || rumbo(p) < 0) continue
+    const fija = patronDe(p) !== undefined
+    if (fija) callesFijas = true
+    if (v.level >= 3 || especialidad(p.def) || (!fija && rumbo(p) < 0)) continue
     if (plano === board) plano = board.clone()
     plano.villages.get(k)!.level = 3
   }
-  for (const plaza of agrupar(manzanas(plano), (e) => key(e.cell.q, e.cell.r))) {
-    const def = board.get(plaza[0].cell)!.def
+  for (const plaza of agrupar<Edificio>(manzanas(plano, callesFijas ? retiro : undefined), (e) => key(e.cell.q, e.cell.r))) {
+    const p = board.get(plaza[0].cell)!
+    const def = p.def
+    const bocas = salidasDe(p)
+    for (const e of plaza) {
+      // La proyección máxima de los aleros en planta baja conserva
+      // al menos 0,22 unidades al eje incluso en las casas alpinas.
+      if (!e.ala && (bocas.includes(e.sector) || bocas.includes((e.sector + 1) % 6))) {
+        e.retiroVial = true
+        e.clave += '/retiro'
+      }
+    }
     if (especialidad(def)) solares.push(...plaza)
     else {
       const activos = lotesActivos(board, plaza)

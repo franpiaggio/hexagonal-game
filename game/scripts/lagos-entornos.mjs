@@ -1,3 +1,4 @@
+import {uneCamino} from '../demos/09-dos-lagos/conexiones.ts'
 // Node 24 · node scripts/lagos-entornos.mjs urbano 3 --geometria
 // Cada cuarta Semilla ejercita Clásico. Las demás usan Travesía.
 import assert from 'node:assert/strict'
@@ -194,7 +195,7 @@ function audit(b) {
           c = calles.get(l).salidas[d + 3]
         assert.equal(a?.piso, c?.piso)
         assert.equal(a?.ancho, c?.ancho)
-        if (b.villages.has(k) || b.villages.has(l)) {
+        if (uneCamino(p,q,d)) {
           assert.ok(a)
           tests.paresCalle++
         }

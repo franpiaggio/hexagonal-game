@@ -5,6 +5,7 @@ import type { Board } from '../05-juego/rules.ts'
 import { alturas } from '../08-bahia/isla.ts'
 import type { Edificio } from './barrios.ts'
 import { rumbo } from './mixtas.ts'
+import { patronDe, salidasDe } from './conexiones.ts'
 import { tipoDe, type Pieza } from './partida.ts'
 
 // Las primeras cinco siluetas reinterpretan docs/07-casas-exportables.md.
@@ -72,6 +73,18 @@ export function lotesActivos(board: Board, solares: Edificio[]) {
   solares.sort((a, b) => a.sector - b.sector)
   const cantidad = 1 + ((((def.id + variante(def)) % 3) + 3) % 3)
   const unido = solares.some((e) => e.ala)
+  if (patronDe(p) !== undefined) {
+    // La calle atraviesa el centro. Reservar el lote más alejado de
+    // cada calzada deja despejado el encuentro, también en la miniatura.
+    const bocas = salidasDe(p)
+    const distancia = (e: Edificio) => Math.min(3, ...bocas.map((i) => Math.abs(((e.sector - i + 9) % 6) - 2.5)))
+    const preferidos = [...solares].sort((a, b) => distancia(b) - distancia(a))
+    const primero = preferidos[0].sector
+    const opuesto = preferidos.find((e) => e.sector === (primero + 3) % 6)
+    const ocupados = new Set([preferidos[0], ...(cantidad > 1 && opuesto ? [opuesto] : [])])
+    for (const e of preferidos) if (ocupados.size < cantidad) ocupados.add(e)
+    return solares.filter((e) => e.ala || pedidos[e.sector] || ocupados.has(e))
+  }
   const vista = conVista(solares, rumbo(p))
   if (vista) {
     // La plaza planta árboles y lupinos en los solares que quedan libres.
@@ -129,7 +142,8 @@ function destinos(board: Board, solares: Edificio[], giro: number, vista?: Edifi
 export function proyectarViviendas(board: Board, solares: Edificio[], seed: number) {
   const ola = new Wave()
   const pedidos = alturas(board, solares[0].cell)
-  const giro = rumbo(board.get(solares[0].cell)!)
+  const pieza = board.get(solares[0].cell)!
+  const giro = patronDe(pieza) === undefined ? rumbo(pieza) : -1
   const vista = conVista(solares, giro)
   const fijos = destinos(board, solares, giro, vista)
   // La edición de pisos no vuelve a sortear el volumen o los colores.

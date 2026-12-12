@@ -1,3 +1,7 @@
+import { dirOf, APOTHEM, fieldOf } from '../05-juego/terrain.ts'
+import { patronDe, uneCamino, salidasDe } from './conexiones.ts'
+import { humedal } from './humedales.ts'
+import { caminoCerro } from './pasos.ts'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rumbo, cauces } from './mixtas.ts'
 import { arroyo } from './arroyos.ts'
@@ -41,6 +45,7 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
   return {
     ...art,
     key: zona,
+    field: fieldOf,
     // sinLagos conserva la geometría de tierra. La vegetación, las calles
     // y el relieve sí dependen de la costa y de los solares habitados.
     keyAt(p) {
@@ -48,11 +53,12 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
         const q = board.get(v)
         if (!q) return '-'
         const d = q.def
-        return [tipoDe(d), rumbo(q), d.kind === 'lago' ? variante(d) : ''].join(':')
+        return [tipoDe(d), patronDe(q), rumbo(q), variante(d)].join(':')
       })
       return [
         tipoDe(p.def),
         rumbo(p),
+        patronDe(p),
         cauces(p, board).join('.'),
         firmaBosque(p, board),
         lotes.get(id(p.cell))?.join('.'),
@@ -63,6 +69,27 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
       const pieza = board.get(celda(f.cx, f.cz))
       if (pieza?.def.kind === 'monte') return cordillera(g, pieza, board)
       art.ground(g, f)
+      // Bajar el último tramo de los accesos a la misma cota del paso de montaña.
+      if (pieza && (pieza.def.center === 'pueblo' || pieza.def.kind === 'soto' || pieza.def.kind === 'linde')) {
+        const pos = g.getAttribute('position')
+        const accesos = salidasDe(pieza)
+        for (const [k, c] of vecinas(pieza.cell).entries()) {
+          const v = board.get(c)
+          if (!v || v.def.kind !== 'monte' || (!accesos.includes(k) && !uneCamino(pieza, v, k))) continue
+          g.userData.calle = true
+          const [dx, dz] = dirOf(k)
+          for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i) - f.cx,
+              z = pos.getZ(i) - f.cz
+            const u = Math.abs(z * dx - x * dz),
+              a = APOTHEM - x * dx - z * dz
+            const t = clamp((u - 0.278) / 0.55, 0, 1)
+            const peso = (1 - t * t * (3 - 2 * t)) * clamp((0.98 - a) / 0.68, 0, 1)
+            pos.setY(i, pos.getY(i) * (1 - peso))
+          }
+          g.computeVertexNormals()
+        }
+      }
       // El patio del edificio histórico queda a una sola cota.
       const def = pieza?.def
       if (def && (esSitio(tipoDe(def)) || def.kind === 'linde' || (def.kind === 'soto' && variante(def) > 0))) {
@@ -84,12 +111,12 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
       return calle(p, f, vecinas, lotes.get(id(p.cell)) ?? [], jardinAndino(p, f, zona), board)
     },
     flora(p, f, vecinas, g, town) {
+      if (tipoDe(p.def) === 'turbal' || tipoDe(p.def) === 'pradera') return humedal(p, f, board, zona, g)
       if (esSitio(tipoDe(p.def)) || p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
       if (p.def.kind === 'soto') return patio(f, vecinas, jardinAndino(p, f, zona))
       if (p.def.kind === 'monte' || p.def.kind === 'bosque') {
         const bosque = arboleda(p, f, vecinas, g, zona, board)
-        if (p.def.kind !== 'bosque') return bosque
-        const agua = arroyo(p, board, g)
+        const agua = p.def.kind === 'monte' ? caminoCerro(g) : arroyo(p, board, g)
         if (!agua) return bosque
         const mezcla = mergeGeometries([bosque, agua])!
         mezcla.userData = bosque.userData

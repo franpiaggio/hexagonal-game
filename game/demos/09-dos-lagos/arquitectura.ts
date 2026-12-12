@@ -40,8 +40,9 @@ class Taller {
   private z: number
   constructor(e: Edificio) {
     const a = e.ala?.angle ?? e.casa.angle
-    this.cos = Math.cos(a)
-    this.sin = Math.sin(a)
+    const planta = e.retiroVial ? 0.8 : 1
+    this.cos = Math.cos(a) * planta
+    this.sin = Math.sin(a) * planta
     this.x = e.x
     this.z = e.z
   }

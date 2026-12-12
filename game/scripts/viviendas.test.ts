@@ -66,7 +66,7 @@ test('la cabaña cede el lugar a la medianera vecina y mantiene los pisos que el
 
 test('una casa suelta crece al abrir la calle y recupera el diseño y los pisos al deshacer', () => {
   for (const editar of [false, true]) {
-    const p = new Partida(23)
+    const p = new Partida(23, true)
     assert.ok(p.place(ORIGEN, 'pueblo'))
     const [casa] = resolver(p.board)
     assert.equal(resolver(p.board).length, 1)
@@ -91,7 +91,7 @@ test('una casa suelta crece al abrir la calle y recupera el diseño y los pisos 
 })
 
 test('el dado ofrece una, dos o tres casas y preserva cada solar editado', () => {
-  const p = new Partida(23)
+  const p = new Partida(23, true)
   const estado = [p.mano, p.puntos, p.moves]
   for (let i = 0; i < 6; i++) assert.equal(resolver(p.preview(ORIGEN, 'pueblo', i)).length, (i % 3) + 1)
   assert.deepEqual([p.mano, p.puntos, p.moves], estado)

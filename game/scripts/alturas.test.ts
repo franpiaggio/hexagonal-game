@@ -4,6 +4,8 @@ import { Board, type Placed } from '../demos/05-juego/rules.ts'
 import { APOTHEM, buildTile, dirOf, fieldOf } from '../demos/05-juego/terrain.ts'
 import { nivelCerro, relieve } from '../demos/09-dos-lagos/alturas.ts'
 import { cordillera } from '../demos/09-dos-lagos/cordillera.ts'
+import { caminoCerro, trazarPaso } from '../demos/09-dos-lagos/pasos.ts'
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
 import { ficha, SILUETAS } from '../demos/09-dos-lagos/partida.ts'
 import { neighbor } from '../src/shared/hex.ts'
 import { createRng } from '../src/shared/random.ts'
@@ -206,5 +208,93 @@ test('una cadena con laderas opuestas, bosques y lagos mantiene las seis juntas 
       }
       m.dispose()
       n.dispose()
+    }
+})
+
+test('un Cerro libre sigue sin calle y el paso gira con las bocas de ripio sin atravesar la roca', () => {
+  const libre = new Board(createRng(8))
+  libre.put(Object.assign(ficha('monte', 15)!, { patron: 'libre' }), 0, centro)
+  const l = terreno(libre, libre.get(centro)!)
+  assert.equal(caminoCerro(l), null)
+  l.dispose()
+  const vista = new Raycaster()
+  const material = new MeshBasicMaterial({ side: DoubleSide })
+  for (const patron of ['recta', 'curva'])
+    for (const rumbo of lados)
+      for (const bloqueo of [false, true]) {
+        const b = new Board(createRng(17))
+        b.put(Object.assign(ficha('monte', 137, 18 + rumbo)!, { patron, rumbo }), 0, centro)
+        if (bloqueo) b.put(Object.assign(ficha('monte', 130, 22)!, { patron: 'libre' }), 0, neighbor(centro, rumbo))
+        const p = b.get(centro)!,
+          terrenoPaso = terreno(b, p)
+        const camino = caminoCerro(terrenoPaso)!
+        const trazado = trazarPaso(p, b)!
+        assert.deepEqual(
+          trazado.bocas.map((e) => e.corte),
+          [bloqueo, false],
+        )
+        const impresion = new Mesh(terrenoPaso, material)
+        const pt = terrenoPaso.getAttribute('position')
+        let cima = 0
+        for (let i = 0; i < pt.count; i++) cima = Math.max(cima, pt.getY(i))
+        assert.ok(cima > 3.4, 'Cima alta ' + cima)
+        const pos = camino.getAttribute('position')
+        // Las dos bocas abiertas tocan exactamente el ripio de la Pradera y las Casas.
+        for (const k of lados) {
+          const [dx, dz] = dirOf(k)
+          let r = 0,
+            h = 0
+          for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i),
+              z = pos.getZ(i)
+            if (x * dx + z * dz < APOTHEM - 1e-4) continue
+            r = Math.max(r, Math.abs(dx * z - dz * x))
+            h = Math.max(h, pos.getY(i))
+          }
+          if ((k === rumbo && !bloqueo) || k === (rumbo + (patron === 'curva' ? 2 : 3)) % 6) {
+            assert.ok(Math.abs(r - 0.164) < 1e-5)
+            assert.ok(Math.abs(h - 0.045) < 1e-5)
+          } else assert.equal(r, 0)
+        }
+        // Cruzar desde arriba los dos carriles y el eje del camino. Ni el
+        // pico más alto ni un remate cerrado pueden invadir la calzada.
+        for (const [j, q] of trazado.puntos.entries()) {
+          const otro = trazado.puntos[j + 1]
+          if (otro) assert.ok(Math.abs(otro.y - q.y) / (otro.dist - q.dist) < 0.25)
+          for (const w of [-0.127, 0, 0.127]) {
+            vista.set(new Vector3(q.x + w * q.ux, 6, q.z + w * q.uz), new Vector3(0, -1, 0))
+            const hit = vista.intersectObject(impresion)[0]
+            assert.ok(hit)
+            assert.ok(
+              q.y - hit.point.y > 0.005 && q.y - hit.point.y < 0.078,
+              'apoyo de paso ' + [patron, rumbo, bloqueo, j, w, q.y, hit.point.y],
+            )
+          }
+        }
+        camino.dispose()
+        terrenoPaso.dispose()
+      }
+  material.dispose()
+})
+
+test('una ruta entre dos Cerros abre la misma garganta por ambos lados y no altera las demás aristas', () => {
+  for (const lado of lados)
+    for (const conecta of [false, true]) {
+      const b = new Board(createRng(28))
+      const otra = neighbor(centro, lado)
+      b.put(Object.assign(ficha('monte', 183, 20)!, { patron: 'recta', rumbo: lado }), 0, centro)
+      b.put(Object.assign(ficha('monte', 184, 12)!, { patron: 'curva', rumbo: (lado + (conecta ? 3 : 2)) % 6 }), 0, otra)
+      const g = terreno(b, b.get(centro)!)
+      const h = terreno(b, b.get(otra)!)
+      const a = borde(g, lado)
+      const c = borde(h, lado + 3).reverse()
+      assert.equal(a.length, c.length)
+      for (const [i, muestra] of a.entries()) {
+        for (let j = 1; j < muestra.length; j++) assert.ok(Math.abs(muestra[j] - c[i][j]) < 1e-4)
+      }
+      if (conecta) assert.ok(a.filter(([u]) => Math.abs(u) < 0.23).every(([, y]) => Math.abs(y) < 0.001))
+      else assert.ok(a.some(([, y]) => y > 1))
+      g.dispose()
+      h.dispose()
     }
 })

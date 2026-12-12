@@ -203,6 +203,8 @@ export interface Art {
   key: string
   // Contexto que no está en el tablero de Terreno (p. ej. costas o lotes).
   keyAt?(p: Placed): string
+  // Las demos con calzadas propias pueden omitir las calles automáticas de la 06.
+  field?(p: Placed, board: Board): Field
   light: { sunDir: Vector3; sunColor: Color; sunIntensity: number; hemiSky: Color; hemiGround: Color; hemiIntensity: number }
   flora(p: Placed, own: Field, fields: Field[], ground: BufferGeometry, town: BufferGeometry | null): BufferGeometry | null
   town: typeof construcciones
@@ -290,7 +292,8 @@ export class Landscape {
         release(v.mesh)
         this.views.delete(id)
       }
-    const fields = new Map(Array.from(board.cells, ([id, p]) => [id, field(p, board)]))
+    const campo = this.art?.field ?? field
+    const fields = new Map(Array.from(board.cells, ([id, p]) => [id, campo(p, board)]))
     for (const [id, p] of board.cells) {
       const adjacent = directions.map((k) => coord(neighbor(p.cell, k)))
       const level = board.villages.get(id)?.level ?? 1
@@ -318,11 +321,12 @@ export class Landscape {
   }
 
   preview(p: Placed, board: Board) {
+    const campo = this.art?.field ?? field
     const around = directions.flatMap((k) => {
       const n = board.get(neighbor(p.cell, k))
-      return n ? [field(n, board)] : []
+      return n ? [campo(n, board)] : []
     })
-    return build(p, [field(p, board), ...around], 1, this.art)
+    return build(p, [campo(p, board), ...around], 1, this.art)
   }
 
   bounds() {

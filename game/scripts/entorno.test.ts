@@ -63,7 +63,7 @@ test('editar un Parque permite probar, deshacer, guardar y rehacer sin repetir e
 })
 
 test('la calle aparece en la vista previa, se conserva al editar y desaparece al deshacer la unión', () => {
-  const p = new Partida(23)
+  const p = new Partida(32) // Dos manos seguidas con Casas de calle recta.
   assert.ok(p.place(ORIGEN, 'pueblo'))
   assert.equal(union(p.board.get(ORIGEN)!, p.board), '')
   const previa = p.preview(este, 'pueblo')

@@ -4,11 +4,11 @@ import assert from 'node:assert/strict'
 import { neighbor } from '../src/shared/hex.ts'
 import { Partida, ORIGEN, vecinas, ficha, tipoDe, id, type Pieza } from '../demos/09-dos-lagos/partida.ts'
 import { cauces, rumbo, siguienteRumbo } from '../demos/09-dos-lagos/mixtas.ts'
-import { contornoRegion, evaluarRegiones, inicioRegiones, viajes } from '../demos/09-dos-lagos/regiones.ts'
+import { contornoRegion, evaluarRegiones, inicioRegiones, viajesAnteriores as viajes } from '../demos/09-dos-lagos/regiones.ts'
 import { puntuar } from '../demos/09-dos-lagos/encargos.ts'
 
 test('La sugerencia de arroyo conecta las dos bocas. Girar es reversible y el dado no cambia el rumbo', () => {
-  const p = new Partida(14),
+  const p = new Partida(14, false, true),
     alEste = neighbor(ORIGEN, 0)
   assert.ok(p.place(ORIGEN, 'bosque', 0, 0))
   const mejor = p.calcular(alEste, 'bosque')!
@@ -106,7 +106,7 @@ test('Dos Parques simultáneos siguen el mayor bosque, incluso al rotar el table
     [0, 0, 'lago'],
   ] as const
   for (let k = 0; k < 6; k++) {
-    const p = new Partida(2)
+    const p = new Partida(2, false, true)
     for (const [x, y, t] of pasos) {
       let q: number = x,
         r: number = y
@@ -184,7 +184,7 @@ test('Semilla 146, los 9 tríos y las 5 regiones se pueden lograr en 31 turnos s
     [2, 2, 'monte', 14, 4],
     [2, -2, 'pueblo', 4, 1],
   ] as const
-  const p = new Partida(146)
+  const p = new Partida(146, false, true)
   const cobros: number[] = []
   let fusiones = 0,
     encajes = 0
