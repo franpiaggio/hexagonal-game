@@ -1,0 +1,129 @@
+import { Group, Mesh, type Material } from 'three'
+import type { Axial } from '../../src/shared/hex.ts'
+import { variante } from '../../src/shared/variante.ts'
+import type { Board } from '../05-juego/rules.ts'
+import { Landscape, type Art } from '../06-valle/paisaje.ts'
+import { patio, plaza } from '../08-bahia/plaza.ts'
+import { terreno } from '../08-bahia/terreno.ts'
+import { resolver, type Edificio } from './barrios.ts'
+import { arboleda, jardinAndino } from './arboleda.ts'
+import { clamp, world } from './camara.ts'
+import { agua } from './agua.ts'
+import { muelle } from './muelle.ts'
+import { civico } from './civico.ts'
+import { lanin } from './lanin.ts'
+import { modeloCasa } from './obras.ts'
+import { construirParaje, resolverParajes, type Plano } from './parajes.ts'
+import { amarres, celda, esBarrio, esSitio, id, tipoDe, type Pieza, type Zona } from './partida.ts'
+
+export function sinLagos(board: Board) {
+  // La superficie de cada lago tiene su propia malla. Filtrar el agua
+  // evita que se mezcle el Terreno de la 05 a través de la orilla.
+  const tierra = board.clone()
+  for (const [k, p] of board.cells) if (p.def.kind === 'lago') tierra.cells.delete(k)
+  return tierra
+}
+
+export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
+  const art = terreno(board)
+  const lotes = new Map<string, number[]>()
+  for (const { cell, sector } of casas) {
+    const k = id(cell)
+    if (!lotes.has(k)) lotes.set(k, [])
+    lotes.get(k)!.push(sector)
+  }
+  return {
+    ...art,
+    key: zona,
+    ground(g, f) {
+      art.ground(g, f)
+      // El patio del edificio histórico queda a una sola cota.
+      const def = board.get(celda(f.cx, f.cz))?.def
+      if (def && (esSitio(tipoDe(def)) || def.kind === 'linde' || (def.kind === 'soto' && variante(def) > 0))) {
+        const pos = g.getAttribute('position')
+        for (let i = 0; i < pos.count; i++) {
+          const radial = Math.max(
+            Math.abs(pos.getX(i) - f.cx),
+            Math.abs(pos.getX(i) - f.cx) * 0.5 + Math.abs(pos.getZ(i) - f.cz) * 0.8660254,
+          )
+          const t = clamp((radial - 1.5) * 4.31, 0, 1)
+          pos.setY(i, pos.getY(i) * t)
+        }
+        g.computeVertexNormals()
+      }
+    },
+    town(p, f, vecinas, nivel) {
+      if (p.def.center !== 'pueblo') return art.town(p, f, vecinas, nivel)
+      return plaza(p, f, vecinas, lotes.get(id(p.cell)) ?? [], jardinAndino(p, f, zona))
+    },
+    flora(p, f, vecinas, g, town) {
+      if (esSitio(tipoDe(p.def)) || p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
+      if (p.def.kind === 'soto') return patio(f, vecinas, jardinAndino(p, f, zona))
+      if (p.def.kind === 'monte' || p.def.kind === 'bosque') return arboleda(p, f, vecinas, g, zona)
+      return art.flora(p, f, vecinas, g, town)
+    },
+  }
+}
+
+export function pintarCorte(g: Group) {
+  const geo = (g.children[1] as Mesh).geometry
+  if (!geo.userData.ribera) {
+    geo.userData.ribera = true
+    const pos = geo.getAttribute('position'),
+      col = geo.getAttribute('color')
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i),
+        d = clamp(-y / 0.38, 0, 1)
+      if (y < -0.85) pos.setY(i, -0.85)
+      col.setXYZ(i, col.getX(i) * (0.87 - 0.34 * d), col.getY(i) * 0.95 + 0.028 * d, col.getZ(i) + 0.056 * d)
+    }
+    geo.computeBoundingSphere()
+  }
+}
+
+export function detalle(board: Board, cell: Axial, tipo: Pieza, zona: Zona, n: number, lado: number, plano?: Plano) {
+  if (plano) return construirParaje(plano)
+  if (tipo === 'lago') return agua(board, cell)
+  if (tipo === 'linde') return muelle(zona, lado)
+  if (tipo === 'soto' && n > 0) return n === 1 ? civico() : lanin()
+  return null
+}
+
+// Resolver la Celda con sus vecinos y la misma Semilla que la colocación.
+// Esta malla cuelga de la escena sin entrar en el Mapa ni en sus rayos.
+export function maqueta(board: Board, cell: Axial, zona: Zona, material: Material) {
+  const p = board.get(cell)!
+  const tipo = tipoDe(p.def)!
+  const casas = esBarrio(tipo) ? resolver(board) : []
+  const centro = world(cell)
+  const grupo = new Group()
+  grupo.position.copy(centro)
+  if (tipo !== 'lago') {
+    const suelo = new Landscape()
+    suelo.art = arteDelMapa(board, zona, casas)
+    const tierra = suelo.preview(p, sinLagos(board))
+    tierra.position.set(0, 0, 0)
+    pintarCorte(tierra)
+    grupo.add(tierra)
+  }
+  const k = id(cell)
+  const lado = tipo === 'linde' ? (amarres(board).get(k) ?? -1) : -1
+  const plano = esSitio(tipo) ? resolverParajes(board).get(k) : undefined
+  const g = detalle(board, cell, tipo, zona, variante(p.def), lado, plano)
+  if (g) {
+    const m = new Mesh(g, material)
+    m.userData.agua = tipo === 'lago' || tipo === 'termas'
+    grupo.add(m)
+  }
+  for (const casa of casas) {
+    if (id(casa.cell) !== k) continue
+    const mesh = new Mesh(modeloCasa(casa), material)
+    mesh.position.sub(centro)
+    mesh.userData.casa = casa
+    grupo.add(mesh)
+  }
+  grupo.traverse((o) => {
+    if (o instanceof Mesh) o.castShadow = o.receiveShadow = true
+  })
+  return grupo
+}

@@ -1,6 +1,9 @@
 import { Camara, world, MAR } from '../demos/09-dos-lagos/camara.ts'
-import { proyectarGuias, tocarGuia } from '../demos/09-dos-lagos/guias.ts'
-import { Group, Mesh } from 'three'
+import { proyectarGuias, tocarGuia, ubicarEtiqueta } from '../demos/09-dos-lagos/guias.ts'
+import { Group, Mesh, MeshLambertMaterial, Vector3 } from 'three'
+import { release } from '../demos/06-valle/paisaje.ts'
+import { maqueta } from '../demos/09-dos-lagos/maqueta.ts'
+import { Asiento } from '../demos/09-dos-lagos/movimiento.ts'
 import { nevar } from '../demos/09-dos-lagos/invierno.ts'
 import { resolverParajes, construirParaje } from '../demos/09-dos-lagos/parajes.ts'
 import assert from 'node:assert/strict'
@@ -649,6 +652,27 @@ test('cada posición legal tiene el mismo toque y puntaje aunque quede detrás d
   }
 })
 
+test('el puntaje flotante deja visibles las otras jugadas en cada ángulo', () => {
+  const camara = new Camara()
+  camara.setCells([centro, este])
+  camara.resize(1152, 720)
+  const libres = [...vecinas(centro).filter((c) => id(c) !== id(este)), ...vecinas(este).filter((c) => c.q > 0 && c.q + c.r > 0)]
+  const puntos = new Map(libres.map((c) => [id(c), 60]))
+  for (let i = 0; i < 24; i++) {
+    camara.orbit(72, i === 0 ? -1000 : i === 12 ? 1000 : 0)
+    camara.update()
+    const marcas = proyectarGuias(camara, libres, puntos, false)
+    for (const activa of marcas) {
+      const p = ubicarEtiqueta(camara, marcas, activa.cell, 160)
+      assert.ok(p)
+      for (const otra of marcas) {
+        if (otra === activa) continue
+        assert.ok(Math.abs(p.x - otra.x) > 80 + otra.radio || Math.abs(p.y - otra.y) > 15 + otra.radio)
+      }
+    }
+  }
+})
+
 test('los marcadores de una fila muy inclinada se separan sin perder opciones ni invadir los controles', () => {
   const fila = Array.from({ length: 13 }, (_, i) => ({ q: i - 6, r: 0 }))
   const ocupadas = new Set(fila.map(id))
@@ -777,4 +801,121 @@ test('Al ampliar el Mapa se conserva el giro y al acercarse se libera el encuadr
   assert.equal(cam.distance, cerca)
   cam.map()
   comprobarBorde(cam, linea)
+})
+
+test('la arboleda repite la misma Semilla y apoya cada árbol sobre la superficie modelada', () => {
+  const cell = { q: 2, r: -1 }
+  const material = new MeshLambertMaterial()
+  for (const tipo of ['bosque', 'monte'] as const) {
+    const b = new Partida().board
+    b.put(ficha(tipo, 91)!, 0, cell)
+    const generar = () => {
+      const grupo = maqueta(b, cell, 'bariloche', material)
+      const mallas: Mesh[] = []
+      grupo.traverse((o) => {
+        if (o instanceof Mesh) mallas.push(o)
+      })
+      const suelo = mallas.find((m) => m.geometry.index)!.geometry.getAttribute('position')
+      const puntos = Array.from({ length: suelo.count }, (_, i) => new Vector3().fromBufferAttribute(suelo, i))
+      const g = mallas.find((m) => m.geometry.userData.arboles)!.geometry
+      const arboles: { inicio: number; fin: number; x: number; y: number; z: number }[] = g.userData.arboles
+      const vertices = g.getAttribute('position').array
+      assert.ok(arboles.length > 0)
+      let anterior = 0
+      for (const { inicio, fin, x, y, z } of arboles) {
+        assert.equal(inicio, anterior)
+        assert.ok(fin > inicio && fin * 3 <= vertices.length)
+        const pie = new Vector3(x, y, z)
+        assert.ok(puntos.some((p) => p.distanceTo(pie) < 1e-5))
+        anterior = fin
+      }
+      release(grupo)
+      return { arboles, vertices }
+    }
+    const sola = generar()
+    assert.deepEqual(generar(), sola)
+    if (tipo === 'bosque') {
+      b.put(ficha('monte', 92)!, 0, neighbor(cell, 0))
+      const lugares = (a: typeof sola) => a.arboles.map(({ x, z }) => [x, z])
+      assert.deepEqual(lugares(generar()), lugares(sola))
+    }
+  }
+  material.dispose()
+})
+
+test('al finalizar o cancelar el asiento se restauran la ficha y todos los vértices del bosque', () => {
+  const b = new Partida().board
+  b.put(ficha('bosque', 41)!, 0, este)
+  const material = new MeshLambertMaterial()
+  const grupo = maqueta(b, este, 'lacar', material)
+  grupo.position.y = 0.17
+  const posicion = grupo.position.clone()
+  const mallas: Mesh[] = []
+  grupo.traverse((o) => {
+    if (o instanceof Mesh && o.geometry.userData.arboles) mallas.push(o)
+  })
+  assert.equal(mallas.length, 1)
+  const vertices = mallas[0].geometry.getAttribute('position')
+  const originales = vertices.array.slice()
+  const asiento = new Asiento()
+  for (const gesto of ['colocar', 'apoyar', 'confirmar', 'brisa'] as const) {
+    for (const cancelar of [false, true]) {
+      if (gesto === 'brisa') asiento.brisa(grupo, 1000)
+      else asiento.iniciar([grupo], 1000, gesto)
+      assert.ok(asiento.tick(1120))
+      assert.equal(grupo.position.y === posicion.y, gesto === 'brisa')
+      assert.notDeepEqual(vertices.array, originales)
+      if (cancelar) asiento.terminar()
+      else asiento.tick(2000)
+      assert.equal(asiento.tick(2100), false)
+      assert.deepEqual(grupo.position, posicion)
+      assert.deepEqual(vertices.array, originales)
+    }
+  }
+  release(grupo)
+  material.dispose()
+})
+
+test('las doce fichas tienen una maqueta con datos finitos y la vista previa no altera el Mapa', () => {
+  const tipos: Pieza[] = [
+    'pueblo',
+    'bosque',
+    'monte',
+    'soto',
+    'linde',
+    'lago',
+    'refugio',
+    'mercado',
+    'hosteria',
+    'termas',
+    'chacra',
+    'faro',
+  ]
+  const material = new MeshLambertMaterial()
+  for (const tipo of tipos) {
+    const b = new Partida().board
+    b.put(ficha(tipo === 'linde' || tipo === 'faro' ? 'lago' : 'pueblo', 24)!, 0, centro)
+    b.put(ficha(tipo, 25)!, 0, este)
+    const antes = structuredClone([b.cells, b.villages, b.linked])
+    const grupo = maqueta(b, este, 'bariloche', material)
+    assert.deepEqual(grupo.position, world(este))
+    grupo.updateMatrixWorld()
+    let mallas = 0
+    grupo.traverse((o) => {
+      assert.ok(o.matrixWorld.elements.every(Number.isFinite), tipo)
+      if (!(o instanceof Mesh)) return
+      mallas++
+      const n = o.geometry.getAttribute('position').count
+      assert.ok(n > 0, tipo)
+      for (const atributo of ['position', 'normal', 'color']) {
+        const a = o.geometry.getAttribute(atributo)
+        assert.equal(a.count, n, tipo)
+        assert.ok(a.array.every(Number.isFinite), tipo)
+      }
+    })
+    assert.ok(mallas > 0, tipo)
+    release(grupo)
+    assert.deepEqual([b.cells, b.villages, b.linked], antes, tipo)
+  }
+  material.dispose()
 })

@@ -842,3 +842,41 @@ article small {
     font-size: 12px;
   }
 }
+
+/* Al inspeccionar la mano, conservar intacta la zona que recibe el clic.
+   La figura y la sombra se elevan sin mover el botón bajo el puntero. */
+@media (any-hover: hover) and (any-pointer: fine) {
+  #game[data-cursor='colocar']:not(:active),
+  #game[data-cursor='editar']:not(:active) {
+    cursor: pointer;
+  }
+  #game[data-vista] ~ main #intro {
+    opacity: 0;
+  }
+  #pieces button:hover {
+    z-index: 2;
+    background-color: #f6dca6;
+    box-shadow: inset 0 0 0 1.5px #c795598c;
+  }
+  #pieces button[aria-pressed='true']:hover {
+    background: linear-gradient(#336d59, #194f46);
+    box-shadow: inset 0 0 0 1.5px #edcf8f;
+  }
+  #pieces button canvas {
+    transition:
+      transform 0.22s cubic-bezier(0.21, 0.8, 0.2, 1),
+      filter 0.22s;
+    transform-origin: 50% 84%;
+  }
+  #pieces button:hover:not(:active) canvas {
+    transform: translateY(-10%) scale(1.36);
+    filter: drop-shadow(0 10px 6px #472f234d);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pieces button canvas,
+  #pieces button:hover:not(:active) canvas {
+    transition: none;
+    transform: none;
+  }
+}

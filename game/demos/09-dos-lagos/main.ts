@@ -1,7 +1,7 @@
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
-import { id, Partida, TURNOS, esBarrio, type Pieza, type Zona } from './partida.ts'
+import { id, Partida, TURNOS, esBarrio, tipoDe, type Pieza, type Zona } from './partida.ts'
 import {
   labels,
   paisajes,
@@ -19,7 +19,8 @@ import {
   type Premio,
 } from './encargos.ts'
 import type { Edificio } from '../08-bahia/manzana.ts'
-import { Escena, tarjeta } from './escena.ts'
+import { Escena } from './escena.ts'
+import { tarjeta, enlazarMiniatura } from './miniaturas.ts'
 import type { Luz } from './lago.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -149,6 +150,7 @@ function marcador() {
     const progreso = hechos.filter(Boolean).length
     const b = document.createElement('button')
     b.setAttribute('aria-label', nombre + ' · ' + paisajes[indice].titulo + ' · ' + progreso + ' de ' + hechos.length)
+    b.title = paisajes[indice].titulo + ' · ' + paisajes[indice].trio.map((k) => labels[k]).join(' + ')
     b.className = listo ? 'hecho' : ''
     const avance = partida.clasico ? '' : '<em>' + hechos.map((x) => '<i class="' + (x ? 'ganado' : '') + '"></i>').join('') + '</em>'
     b.innerHTML = '<span>' + paisajes[indice].trio.map(imagen).join('') + (listo ? icon('check') : '') + '</span>' + avance
@@ -294,6 +296,71 @@ function mostrarMano() {
     el.classList.toggle('nueva', partida.nuevas.includes(k))
   }
 }
+// La pieza que sigue al mouse es una consulta. Sólo probar() fija una
+// posición y confirmar() consume el turno. Las dos usan la misma Celda.
+const tablero = $<HTMLCanvasElement>('game')
+let puntero: { x: number; y: number; arrastre?: HTMLImageElement } | undefined
+let apuntada: { clave: string; desde: number; cell: Axial; tipo: Pieza; ocupada: boolean; visible: boolean } | undefined
+let revisarPuntero = false
+function salir() {
+  puntero = apuntada = undefined
+  revisarPuntero = false
+  delete tablero.dataset.cursor
+  delete tablero.dataset.vista
+  escena.quitarFoco()
+}
+function apuntar(t: number) {
+  if (!puntero || (!revisarPuntero && apuntada?.visible)) return
+  if (oculto || partida.fin || plan || menu.open || metas.open) return salir()
+  if (camera.busy) return
+  const { arrastre } = puntero
+  if (revisarPuntero) {
+    revisarPuntero = false
+    const hit = escena.pick(puntero)
+    const cell = hit?.cell
+    const tipo = cell && tipoDe(partida.board.get(cell)?.def)
+    const ocupada = !!tipo
+    const disponible = cell && !ocupada && !!partida.calcular(cell, pieza)
+    if (!cell || (!disponible && (!ocupada || arrastre))) {
+      if (arrastre) arrastre.hidden = false
+      salir()
+      return
+    }
+    const clave = id(cell) + '/' + (tipo ?? pieza)
+    tablero.dataset.cursor = disponible ? 'colocar' : hit?.casa ? 'editar' : 'mirar'
+    if (apuntada?.clave === clave) {
+      if (apuntada.visible) return
+    } else {
+      escena.quitarFoco()
+      if (ocupada) delete tablero.dataset.vista
+      if (arrastre) arrastre.hidden = false
+      apuntada = { clave, cell, tipo: tipo ?? pieza, ocupada, desde: t, visible: false }
+    }
+  }
+  if (!apuntada || t - apuntada.desde < (apuntada.ocupada ? 135 : arrastre ? 20 : 48)) return
+  const { cell, tipo, ocupada } = apuntada
+  if (ocupada) escena.mirar(cell, tipo)
+  else {
+    const premio = partida.calcular(cell, tipo)
+    if (!premio) return salir()
+    tablero.dataset.vista = 'true'
+    escena.mirar(cell, tipo, partida.preview(cell, tipo), premio)
+    if (arrastre) arrastre.hidden = true
+  }
+  apuntada.visible = true
+}
+function moverPuntero(e: PointerEvent, arrastre?: HTMLImageElement) {
+  if (e.pointerType !== 'mouse' || (!arrastre && e.buttons)) return salir()
+  puntero = { x: e.clientX, y: e.clientY, arrastre }
+  revisarPuntero = true
+}
+tablero.addEventListener('pointermove', (e) => moverPuntero(e))
+for (const evento of ['pointerleave', 'pointercancel', 'wheel']) tablero.addEventListener(evento, salir)
+window.addEventListener('blur', salir)
+window.addEventListener('keydown', (e) => {
+  if (!/^[123]$/.test(e.key)) salir()
+})
+document.addEventListener('visibilitychange', salir)
 function sync() {
   escena.invierno = invierno
   mostrarMano()
@@ -334,6 +401,7 @@ function sync() {
     escena.sync(partida.board, zona)
     if (!oculto && !partida.fin) guias()
   }
+  salir()
 }
 function cancel() {
   plan = null
@@ -342,6 +410,7 @@ function cancel() {
 }
 function seleccionar(kind: Pieza) {
   if (partida.fin || !partida.mano.includes(kind)) return
+  salir()
   pieza = kind
   sonido.play('tap')
   notify('')
@@ -409,7 +478,7 @@ function confirmar() {
   cancel()
   save()
   camera.ajustar()
-  escena.onda(cell)
+  escena.onda(cell, kind)
   const nueva = estrellas(partida.puntos, partida.clasico) > prev
   sonido.play(partida.fin ? 'finish' : nueva || premio.esquinas.length ? 'reward' : 'place')
   if (partida.fin) {
@@ -501,6 +570,7 @@ function arrastrar(el: HTMLButtonElement, k: Pieza) {
       copia.alt = ''
       document.body.append(copia)
     }
+    if (e.pointerType === 'mouse') moverPuntero(e, copia)
     copia.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%,-106%)'
   }
   el.onpointerup = (e) => terminar(e, false)
@@ -521,7 +591,7 @@ function arrastrar(el: HTMLButtonElement, k: Pieza) {
 }
 for (const k of Object.keys(labels) as Pieza[]) {
   const canvas = document.createElement('canvas')
-  tarjeta(canvas, k)
+  tarjeta(canvas, k, zona)
   dibujitos.set(k, canvas.toDataURL())
   const el = document.createElement('button')
   el.id = k
@@ -529,6 +599,7 @@ for (const k of Object.keys(labels) as Pieza[]) {
   const nombre = document.createElement('span')
   nombre.textContent = labels[k]
   el.append(nombre)
+  enlazarMiniatura(el, canvas, k, () => zona)
   arrastrar(el, k)
   cartas.set(k, el)
 }
@@ -645,6 +716,12 @@ for (const z of ['bariloche', 'lacar', 'invierno'] as const) {
     invierno = z === 'invierno'
     if (z !== 'invierno') {
       zona = z
+      for (const k of ['bosque', 'monte'] as const) {
+        const canvas = cartas.get(k)!.querySelector('canvas')!
+        tarjeta(canvas, k, zona)
+        dibujitos.set(k, canvas.toDataURL())
+      }
+      delete $('recetas').dataset.trios
       write('follaje', z)
     }
     write('estacion', z)
@@ -707,12 +784,22 @@ addEventListener('keydown', (e) => {
   }
   if (!e.metaKey && !e.ctrlKey) {
     const k = partida.mano[Number(e.key) - 1]
-    if (k) seleccionar(k)
+    if (k) {
+      const mouse = puntero
+      seleccionar(k)
+      if (mouse && !mouse.arrastre && !plan) {
+        puntero = mouse
+        revisarPuntero = true
+      }
+    }
     if (e.key.toLowerCase() === 'f') camera.map()
   }
 })
 function resize() {
   escena.resize(innerWidth, innerHeight)
+  // Una ventana que cambia de tamaño puede dejar el mouse quieto sobre
+  // la misma Celda. Recalcular el toque con la nueva proyección.
+  revisarPuntero = !!puntero
 }
 addEventListener('resize', resize)
 sync()
@@ -724,6 +811,7 @@ let fuera = 0
 const verMapa = btn('map')
 const textoMapa = verMapa.title
 function frame(t: number) {
+  apuntar(t)
   escena.frame(t)
   if (fuera !== escena.fueraDeVista) {
     fuera = escena.fueraDeVista

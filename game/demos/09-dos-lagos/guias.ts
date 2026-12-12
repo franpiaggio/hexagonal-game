@@ -100,3 +100,30 @@ export function tocarGuia(guias: readonly Guia[], point: Point) {
   }
   return mejor
 }
+
+// La etiqueta se coloca alrededor de la Celda sin desplazar los botones.
+// En una hilera muy apretada buscamos también el primer espacio exterior.
+export function ubicarEtiqueta(cam: Camara, guias: readonly Guia[], cell: Axial, ancho: number) {
+  const { left, right, top, bottom } = cam.area
+  const centro = cam.project(world(cell, MAR))
+  const dx = clamp((1.95 * cam.focal) / cam.distance, 25, 157) + ancho / 2 + 9
+  const dy = clamp((1.8 * Math.sin(cam.tilt) * cam.focal) / cam.distance + 17, 36, 134)
+  const probar = (cx: number, cy: number) => {
+    const x = clamp(cx, left + ancho / 2 + 4, right - ancho / 2 - 4)
+    const y = clamp(cy, top + 19, bottom - 19)
+    for (const guia of guias) {
+      if (guia.cell.q === cell.q && guia.cell.r === cell.r) continue
+      if (Math.abs(guia.y - y) < guia.radio + 19 && Math.abs(guia.x - x) < guia.radio + ancho / 2 + 4) return
+    }
+    return { x, y }
+  }
+  const { x, y } = centro
+  const cerca = probar(x, y + dy) ?? probar(x + dx, y) ?? probar(x - dx, y) ?? probar(x, y - dy - 22)
+  if (cerca) return cerca
+  for (let offset = 36; offset < bottom - top + 36; offset += 36) {
+    for (const col of [x, x + dx, x - dx, left, right]) {
+      const libre = probar(col, y + offset) ?? probar(col, y - offset)
+      if (libre) return libre
+    }
+  }
+}

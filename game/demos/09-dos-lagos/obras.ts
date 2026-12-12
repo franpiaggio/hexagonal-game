@@ -20,6 +20,13 @@ type Cambio = {
   ajuste: number
 }
 
+export function modeloCasa(e: Edificio) {
+  // Las alas que comparten techo también comparten materiales. Ambos
+  // estilos conviven en el Mapa y no cambian al alternar el follaje.
+  const estilo = e.ala ? e.ala.techo : e.casa.paleta + e.sector
+  return edificar(e, estilo % 2 === 0 ? 'bariloche' : 'lacar')
+}
+
 export class Obras {
   readonly group = new Group()
   private material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
@@ -36,10 +43,7 @@ export class Obras {
   }
 
   private construir(e: Edificio): Casa {
-    // Las alas que comparten techo también comparten materiales. Ambos
-    // estilos conviven en el Mapa y no cambian al alternar el follaje.
-    const estilo = e.ala ? e.ala.techo : e.casa.paleta + e.sector
-    const g = edificar(e, estilo % 2 === 0 ? 'bariloche' : 'lacar')
+    const g = modeloCasa(e)
     g.computeBoundingBox()
     const base = g.boundingBox!.min.y
     const salidas: number[][] = g.userData.chimneys ?? []
@@ -73,7 +77,7 @@ export class Obras {
     casa.mesh.geometry.dispose()
   }
 
-  sync(casas: Edificio[], origen?: Axial): void {
+  sync(casas: Edificio[], origen?: Axial, desdeVista = false): void {
     const nuevos = new Map<string, Casa>()
     const animar = !this.inicial && !this.quieto?.matches
     this.chimeneas = []
@@ -87,7 +91,9 @@ export class Obras {
         this.solares.delete(id)
       } else {
         casa = this.construir(e)
-        if (animar) {
+        // El barrio suspendido ya se veía completo antes del clic.
+        const visible = desdeVista && origen && hexDistance(origen, e.cell) === 0
+        if (animar && !visible) {
           // Si se toca de nuevo durante la obra, partir de la altura visible.
           const techo = anterior ? anterior.mesh.position.y + anterior.altura * anterior.mesh.scale.y : 0.055
           const alto = Math.max(0.04, (techo - casa.mesh.position.y) / casa.altura)

@@ -1,5 +1,8 @@
+import { arteDelMapa, detalle, maqueta, pintarCorte, sinLagos } from './maqueta.ts'
 import { nevar, copos } from './invierno.ts'
 import {
+  BufferGeometry,
+  Float32BufferAttribute,
   Color,
   DirectionalLight,
   Group,
@@ -7,7 +10,7 @@ import {
   Mesh,
   DoubleSide,
   MeshLambertMaterial,
-  OrthographicCamera,
+  MeshBasicMaterial,
   PCFShadowMap,
   Raycaster,
   Scene,
@@ -16,29 +19,21 @@ import {
 } from 'three'
 import { type Axial } from '../../src/shared/hex.ts'
 import { Board } from '../05-juego/rules.ts'
-import { cornerOf } from '../05-juego/terrain.ts'
-import { Landscape, miniature, release } from '../06-valle/paisaje.ts'
-import { Software as Tarjetas } from '../06-valle/software.ts'
+import { APOTHEM, cornerOf } from '../05-juego/terrain.ts'
+import { Landscape, release } from '../06-valle/paisaje.ts'
 import { type Point } from '../06-valle/gestos.ts'
 import { Software } from '../08-bahia/software.ts'
 import { Camara, clamp, MAR, world } from './camara.ts'
 import { Lago, type Luz } from './lago.ts'
-import { amarres, celda, id, vecinas, ficha, esSitio, esBarrio, tipoDe, type Zona, type Pieza } from './partida.ts'
-import { createRng } from '../../src/shared/random.ts'
+import { amarres, celda, id, vecinas, tipoDe, type Zona, type Pieza } from './partida.ts'
 import { variante } from '../../src/shared/variante.ts'
-import { terreno } from '../08-bahia/terreno.ts'
-import { patio } from '../08-bahia/plaza.ts'
 import { resolver, type Edificio } from './barrios.ts'
-import { edificar } from './arquitectura.ts'
-import { construirParaje, resolverParajes } from './parajes.ts'
+import { resolverParajes } from './parajes.ts'
 import { Obras } from './obras.ts'
-import { civico } from './civico.ts'
-import { lanin } from './lanin.ts'
 import { imprimir } from './postal.ts'
-import { muelle } from './muelle.ts'
-import { agua } from './agua.ts'
-import { BASE } from './encargos.ts'
-import { proyectarGuias, tocarGuia, type Guia } from './guias.ts'
+import { BASE, labels, type Premio } from './encargos.ts'
+import { Asiento, levantar } from './movimiento.ts'
+import { proyectarGuias, tocarGuia, ubicarEtiqueta, type Guia } from './guias.ts'
 import { costa } from './costa.ts'
 
 const amber = new Color(0xffbe53)
@@ -46,66 +41,6 @@ const luces = {
   tarde: [0xffe3ba, 3.25, 0xfff4f0, 0xffc8a0, 1.95],
   dia: [0xfff3d9, 3.1, 0xe0f3ff, 0xffdac3, 1.88],
   noche: [0x95c6ff, 1.5, 0x9e9fe3, 0x967ec2, 1.06],
-}
-
-export function tarjeta(canvas: HTMLCanvasElement, kind: Pieza) {
-  const render = new Tarjetas(canvas)
-  render.setSize(192, 192)
-  const def = ficha(kind, kind === 'refugio' ? 67 : 91)!
-  const b = new Board(createRng(91)),
-    cell = { q: 0, r: 0 }
-  b.put(def, 0, cell)
-  const casas = esBarrio(kind) ? resolver(b) : []
-  const art = terreno(b, casas)
-  const obj =
-    kind === 'lago'
-      ? new Group()
-      : miniature(
-          { def, cell, rot: 0 },
-          kind === 'linde'
-            ? { ...art, flora: () => muelle('bariloche', 5) }
-            : kind === 'soto'
-              ? { ...art, flora: (_p, f, around) => patio(f, around) }
-              : esSitio(kind)
-                ? { ...art, flora: () => null }
-                : art,
-        )
-  const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
-  if (kind === 'lago') {
-    obj.add(new Mesh(agua(b, cell), material))
-    obj.position.y = 0.3
-  }
-  if (esSitio(kind)) {
-    obj.add(
-      new Mesh(
-        construirParaje({
-          tipo: kind,
-          modo: kind === 'termas' ? 2 : 0,
-          entrada: 5,
-          color: 0,
-          semilla: def.id,
-          bordes: [3, 0, 2, 0, 3, 1],
-        }),
-        material,
-      ),
-    )
-  }
-  for (const casa of casas) obj.add(new Mesh(edificar(casa, 'lacar'), material))
-  const scene = new Scene(),
-    sun = new DirectionalLight()
-  scene.add(obj, sun)
-  const cam = new OrthographicCamera(-2.22, 2.22, 2.22, -2.22, 0.1, 70)
-  const top = kind === 'monte'
-  if (top) cam.zoom = 0.71
-  if (kind === 'faro') cam.zoom = 0.83
-  if (kind === 'linde') cam.zoom = 0.81
-  if (kind === 'bosque') cam.zoom = 0.91
-  cam.updateProjectionMatrix()
-  cam.position.set(4.6, top ? 7 : 8, 10)
-  cam.lookAt(0, top ? 1.27 : kind === 'faro' ? 0.9 : kind === 'lago' ? 0.08 : 0.32, 0)
-  render.render(scene, cam)
-  release(obj)
-  material.dispose()
 }
 
 function renderer(canvas: HTMLCanvasElement) {
@@ -117,6 +52,43 @@ function renderer(canvas: HTMLCanvasElement) {
   r.shadowMap.autoUpdate = false
   r.setClearColor(0, 0)
   return r
+}
+
+// El filete pertenece a la ficha. Al girar la cámara, los techos, las
+// copas y las laderas pasan por delante de él con la profundidad real.
+const dorado = new MeshBasicMaterial({ color: 0xffec96, side: DoubleSide })
+function contorno(soporte: Group | Mesh) {
+  const borde: Vector3[] = []
+  if (soporte instanceof Group) {
+    const p = (soporte.children[0] as Mesh).geometry.getAttribute('position')
+    for (let i = 0; i < p.count; i++) {
+      const x = Math.abs(p.getX(i)),
+        z = Math.abs(p.getZ(i))
+      if (Math.max(x, x * 0.5 + (z * Math.sqrt(3)) / 2) >= APOTHEM - 0.001)
+        borde.push(new Vector3(p.getX(i), p.getY(i) + 0.025, p.getZ(i)))
+    }
+    borde.sort((a, b) => Math.atan2(a.z, a.x) - Math.atan2(b.z, b.x))
+  } else {
+    for (let i = 0; i < 6; i++) {
+      const [x, z] = cornerOf(i)
+      borde.push(new Vector3(x, -0.038, z))
+    }
+  }
+  const puntos: number[] = [],
+    indices: number[] = []
+  for (const [i, v] of borde.entries()) {
+    puntos.push(v.x * 1.006, v.y, v.z * 1.006, v.x * 0.978, v.y, v.z * 0.978)
+    const a = i * 2,
+      b = ((i + 1) % borde.length) * 2
+    indices.push(a, b, a + 1, b, b + 1, a + 1)
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(puntos, 3))
+  g.setIndex(indices)
+  const aro = new Mesh(g, dorado)
+  aro.raycast = () => {}
+  soporte.add(aro)
+  return aro
 }
 
 export class Escena {
@@ -136,6 +108,7 @@ export class Escena {
   private ambient = new HemisphereLight()
   private draw: ReturnType<typeof renderer>
   private agua: Lago
+  private papel: CanvasRenderingContext2D
   private fx: CanvasRenderingContext2D
   private fires: Vector3[] = []
   private nightWindows = new WeakMap<Mesh, number[]>()
@@ -151,6 +124,7 @@ export class Escena {
   opciones(celdas: Axial[], valores: Map<string, number>) {
     this.open = celdas
     this.valores = valores
+    this.camera.dirty = true
     this.visibles = this.guias()
     this.lastFx = -Infinity
   }
@@ -163,12 +137,16 @@ export class Escena {
   private ribera?: Mesh
   private borde = ''
   private arranque = false
-  private pulso?: { p: Vector3; t: number }
+  private pulso?: { p: Vector3; t: number; tipo: Pieza }
+  private asiento = new Asiento()
+  private foco?: { cell: Axial; tipo: Pieza; obj?: Group; inicio: number; premio?: Premio }
   private ubicaciones = new Set<string>()
   private chosen?: Axial
+  private aro?: Mesh
   constructor(canvas: HTMLCanvasElement, water: HTMLCanvasElement, overlay: HTMLCanvasElement) {
     this.draw = renderer(canvas)
     this.fx = overlay.getContext('2d')!
+    this.papel = water.getContext('2d')!
     this.agua = new Lago(water)
     this.root.add(this.land.group, this.paisaje, this.obras.group)
     this.scene.add(this.root, this.sun, this.sun.target, this.ambient)
@@ -193,9 +171,9 @@ export class Escena {
       this.camera.dirty = this.draw.shadowMap.needsUpdate = true
     })
   }
-  private windows() {
+  private windows(raiz = this.root) {
     // Los cristales ámbar son parte de las mallas de madera ya combinadas.
-    this.root.traverse((obj) => {
+    raiz.traverse((obj) => {
       if (!(obj instanceof Mesh)) return
       const a = obj.geometry.getAttribute('color')
       if (!a) return
@@ -271,15 +249,7 @@ export class Escena {
       const clave = [k, tipo, p.def.id, n, lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
       let mesh = this.mallas.get(clave)
       if (!mesh) {
-        const g = plano
-          ? construirParaje(plano)
-          : tipo === 'lago'
-            ? agua(board, p.cell)
-            : tipo === 'linde'
-              ? muelle(zona, lado)
-              : n === 1
-                ? civico()
-                : lanin()
+        const g = detalle(board, p.cell, tipo, zona, n, lado, plano)!
         mesh = new Mesh(g, this.material)
         mesh.position.copy(world(p.cell))
         mesh.userData.cell = p.cell
@@ -297,6 +267,12 @@ export class Escena {
     this.mallas = activos
   }
   sync(board: Board, zona: Zona, open: Axial[] = [], chosen?: Axial, sector?: number) {
+    const previa = this.foco?.obj && chosen && id(this.foco.cell) === id(chosen) ? this.foco.obj.position.y : undefined
+    this.quitarFoco()
+    this.asiento.terminar()
+    this.aro?.removeFromParent()
+    this.aro?.geometry.dispose()
+    this.aro = undefined
     if (this.cubierto) nevar(this.root, false)
     this.zona = this.agua.zona = zona
     this.celdas = [...board.cells.values()].map((p) => p.cell)
@@ -311,51 +287,10 @@ export class Escena {
     const casas = resolver(board)
     const edited = casas.find((h) => h.cell.q === chosen?.q && h.cell.r === chosen?.r && sector === h.sector)
     this.selected = edited ? [edited, ...casas.filter((h) => h !== edited && h.esquina === edited.esquina)] : []
-    const art = terreno(board, casas)
-    this.land.art = {
-      ...art,
-      key: zona,
-      ground(g, f) {
-        art.ground(g, f)
-        // El patio del edificio histórico queda a una sola cota.
-        const def = board.get(celda(f.cx, f.cz))?.def
-        if (def && (esSitio(tipoDe(def)) || def.kind === 'linde' || (def.kind === 'soto' && variante(def) > 0))) {
-          const pos = g.getAttribute('position')
-          for (let i = 0; i < pos.count; i++) {
-            const radial = Math.max(
-              Math.abs(pos.getX(i) - f.cx),
-              Math.abs(pos.getX(i) - f.cx) * 0.5 + Math.abs(pos.getZ(i) - f.cz) * 0.8660254,
-            )
-            const t = clamp((radial - 1.5) * 4.31, 0, 1)
-            pos.setY(i, pos.getY(i) * t)
-          }
-          g.computeVertexNormals()
-        }
-      },
-      flora(p, f, vecinas, g, town) {
-        if (esSitio(tipoDe(p.def)) || p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
-        if (p.def.kind === 'soto') return patio(f, vecinas)
-        const arboles = art.flora(p, f, vecinas, g, town)
-        if (!arboles) return null
-        const color = arboles.getAttribute('color')
-        // Coihues de verano junto al Nahuel Huapi. Lengas de otoño sobre el Lácar.
-        for (let i = 0; i < color.count; i++) {
-          const r = color.getX(i),
-            v = color.getY(i),
-            b = color.getZ(i)
-          if (zona === 'bariloche' && r > v * 1.65 && v > b * 1.8)
-            color.setXYZ(i, 0.22 * r + 0.09 * v, 0.46 * r + 0.1 * v, 0.11 * r + 0.05 * v)
-          if (zona === 'lacar' && v > r && r > b * 1.7) color.setXYZ(i, v * 1.78, r * 0.82, b * 0.85)
-        }
-        return arboles
-      },
-    }
-    // La superficie de cada lago tiene su propia malla. Filtrar el agua
-    // evita que se mezcle el Terreno de la 05 a través de la orilla.
-    const tierra = board.clone()
-    for (const [k, p] of board.cells) if (p.def.kind === 'lago') tierra.cells.delete(k)
+    this.land.art = arteDelMapa(board, zona, casas)
+    const tierra = sinLagos(board)
     this.land.sync(tierra)
-    this.obras.sync(casas, chosen)
+    this.obras.sync(casas, chosen, previa !== undefined)
     this.root.updateMatrixWorld(true)
     this.open = open
     this.visibles = []
@@ -368,25 +303,18 @@ export class Escena {
     for (const { cell } of tierra.cells.values()) {
       const g = this.land.at(cell)!
       g.userData.cell = cell
-      const geo = (g.children[1] as Mesh).geometry
-      if (!geo.userData.ribera) {
-        geo.userData.ribera = true
-        const pos = geo.getAttribute('position'),
-          col = geo.getAttribute('color')
-        for (let i = 0; i < pos.count; i++) {
-          const y = pos.getY(i),
-            d = clamp(-y / 0.38, 0, 1)
-          if (y < -0.85) pos.setY(i, -0.85)
-          col.setXYZ(i, col.getX(i) * (0.87 - 0.34 * d), col.getY(i) * 0.95 + 0.028 * d, col.getZ(i) + 0.056 * d)
-        }
-        geo.computeBoundingSphere()
-      }
+      pintarCorte(g)
       size = Math.max(size, Math.hypot(g.position.x, g.position.z) + 3)
       for (const v of g.userData.chimneys ?? []) this.fires.push(new Vector3().fromArray(v))
     }
     if (this.light === 'noche') this.windows()
     if (this.invierno) nevar(this.root, true)
     this.cubierto = this.invierno
+    if (chosen && !edited) {
+      const soporte = this.land.at(chosen) ?? this.detalleEn(chosen)
+      if (soporte) this.aro = contorno(soporte)
+      if (!this.still) this.asentar(chosen, false, previa)
+    }
     const sc = this.sun.shadow.camera
     Object.assign(sc, { left: -size, right: size, top: size, bottom: -size, near: 0.15, far: 100 })
     sc.updateProjectionMatrix()
@@ -396,6 +324,8 @@ export class Escena {
     this.w = w
     this.h = h
     this.camera.resize(w, h)
+    this.camera.update()
+    this.visibles = this.guias()
     this.agua.resize(w, h)
     const d = Math.min(2, devicePixelRatio, Math.sqrt(1800000 / (w * h)))
     this.fx.canvas.width = Math.round(w * d)
@@ -407,6 +337,8 @@ export class Escena {
     }
   }
   postal(nombre: string, lago: string) {
+    this.quitarFoco()
+    this.asiento.terminar()
     const t = performance.now()
     this.obras.tick(t)
     this.obras.tick(t + 1000)
@@ -452,8 +384,52 @@ export class Escena {
       }
     cam.detail(x, z, h.pisos, yaw, tilt)
   }
-  onda(c: Axial) {
-    if (!this.still) this.pulso = { p: world(c, MAR), t: performance.now() }
+  private detalleEn(c: Axial) {
+    for (const mesh of this.mallas.values()) if (id(mesh.userData.cell) === id(c)) return mesh
+  }
+  private asentar(c: Axial, confirmar: boolean, previa?: number) {
+    const k = id(c)
+    const partes = this.obras.group.children.filter((o) => id(o.userData.cell) === k)
+    const suelo = this.land.at(c),
+      extra = this.detalleEn(c)
+    if (suelo) partes.push(suelo)
+    if (extra) partes.push(extra)
+    this.asiento.iniciar(partes, performance.now(), confirmar ? 'confirmar' : previa !== undefined ? 'apoyar' : 'colocar', previa)
+  }
+  onda(c: Axial, tipo: Pieza) {
+    if (this.still) return
+    this.asentar(c, true)
+    this.pulso = { p: world(c, tipo === 'lago' ? -0.22 : 0.04), t: performance.now() + 65, tipo }
+  }
+  quitarFoco() {
+    if (!this.foco) return
+    if (this.foco.obj) {
+      release(this.foco.obj)
+      this.camera.dirty = this.draw.shadowMap.needsUpdate = true
+    }
+    this.foco = undefined
+    this.lastFx = -Infinity
+  }
+  mirar(cell: Axial, tipo: Pieza, tablero?: Board, premio?: Premio) {
+    if (this.foco && id(this.foco.cell) === id(cell) && tipo === this.foco.tipo && !!tablero === !!this.foco.obj) return
+    this.quitarFoco()
+    let obj: Group | undefined
+    if (tablero) {
+      obj = maqueta(tablero, cell, this.zona!, this.material)
+      this.scene.add(obj)
+      obj.updateMatrixWorld(true)
+      if (this.light === 'noche') this.windows(obj)
+      if (this.invierno) nevar(obj, true)
+      const soporte = obj.children[0]
+      if (soporte instanceof Group || soporte instanceof Mesh) contorno(soporte)
+      levantar(obj, this.still ? 250 : 0)
+      this.camera.dirty = this.draw.shadowMap.needsUpdate = true
+    } else if (!this.still) {
+      const suelo = this.land.at(cell)
+      if (suelo) this.asiento.brisa(suelo, performance.now())
+    }
+    this.foco = { obj, cell, tipo, premio, inicio: performance.now() }
+    this.lastFx = -Infinity
   }
   private guias() {
     return proyectarGuias(this.camera, this.open, this.valores, this.arranque, this.chosen)
@@ -479,25 +455,31 @@ export class Escena {
   frame(time: number) {
     const c = this.camera
     if (c.busy || c.dirty || this.lastBusy) c.update(time)
-    const anim = this.obras.tick(time)
-    if (anim || this.working) {
-      c.dirty = true
-      if (!(this.draw instanceof Software) || !anim) this.draw.shadowMap.needsUpdate = true
-    }
-    this.working = anim
+    const foco = this.foco
+    const subiendo = !!foco?.obj && !this.still && levantar(foco.obj, time - foco.inicio)
+    const colocacion = this.asiento.tick(time)
+    const obras = this.obras.tick(time)
+    const anim = obras || colocacion || subiendo
     const busy = c.busy || anim
-    const redraw = c.dirty || busy !== this.lastBusy
+    const cpu = this.draw instanceof Software
+    const fondo = c.dirty
+    const redraw = fondo || anim || this.working || busy !== this.lastBusy
+    if ((anim || this.working) && (!cpu || !anim)) this.draw.shadowMap.needsUpdate = true
+    this.working = anim
     if (redraw) {
-      this.visibles = this.guias()
-      this.lastBusy = busy
+      if (c.dirty) this.visibles = this.guias()
       const r = this.draw
-      const cpu = r instanceof Software
-      if (cpu) {
-        r.setPixelRatio(Math.min(busy ? 1 : 2, Math.sqrt((busy ? 230000 : 1600000) / (this.w * this.h))))
+      if (cpu && (busy !== this.lastBusy || c.dirty)) {
+        const pixeles = busy ? (c.busy ? 350000 : 820000) : 1900000
+        r.setPixelRatio(Math.min(busy ? 1 : 2, Math.sqrt(pixeles / (this.w * this.h))))
         r.setSize(this.w, this.h)
       }
+      this.lastBusy = busy
       r.render(this.scene, c.cam)
-      this.agua.compose(c, this.light, this.celdas, this.invierno)
+      if (fondo) {
+        this.agua.compose(c, this.light, foco?.obj ? [...this.celdas, foco.cell] : this.celdas, this.invierno)
+        this.grilla()
+      }
       c.dirty = false
     }
     this.agua.draw(time, busy)
@@ -537,10 +519,11 @@ export class Escena {
           g.globalAlpha = (1 - dt) * 0.64
           g.beginPath()
           g.ellipse(pt.x, pt.y, radius, radius * Math.sin(c.tilt), 0, 0, 2 * Math.PI)
-          g.strokeStyle = '#dafef4'
+          g.strokeStyle = this.pulso.tipo === 'lago' ? '#dafef4' : '#fff1b9'
           g.lineWidth = 1.7
           g.stroke()
           g.globalAlpha = 1
+          this.destellos(p, dt, this.pulso.tipo)
         }
       }
     }
@@ -567,41 +550,78 @@ export class Escena {
         g.fill()
       }
     }
-    if (this.chosen) this.contorno(this.chosen)
-    if (this.visibles.length) this.pintarGuias(t, night)
+    if (this.visibles.length) this.pintarGuias(t)
+    if (this.foco) this.etiqueta()
   }
 
-  private contorno(cell: Axial) {
+  private destellos(p: Vector3, t: number, tipo: Pieza) {
     const g = this.fx,
       c = this.camera
-    const center = world(cell, 0.13)
-    g.beginPath()
-    for (let i = 0; i < 6; i++) {
-      const [x, z] = cornerOf(i, 1.985)
-      const pt = c.project(new Vector3(x, 0, z).add(center))
-      if (!pt.visible) return
-      g.lineTo(pt.x, pt.y)
+    const agua = tipo === 'lago' || tipo === 'termas'
+    const hojas = tipo === 'bosque' || tipo === 'monte'
+    const color = agua ? ['#b2ffff', '#fffde8'] : hojas ? ['#adc558', '#f3b644'] : ['#ffdd98', '#fffbea']
+    const radio = clamp((0.045 * c.focal) / c.distance, 1.3, 3)
+    g.save()
+    for (let i = 0; i < 15; i++) {
+      const a = 2.4 * i + p.x
+      const u = clamp((t - (i % 4) * 0.032) * 1.2, 0, 1)
+      const d = 1.58 + u * (0.42 + 0.2 * Math.cos(i * 7))
+      const altura = 4 * u * (1 - u) * (0.28 + (i % 5) * 0.095)
+      const pt = c.project(new Vector3(p.x + Math.sin(a) * d, p.y + altura, p.z + Math.cos(a) * d))
+      if (!pt.visible) continue
+      g.globalAlpha = 0.88 * Math.sin(Math.PI * u)
+      g.fillStyle = color[i % 2]
+      g.beginPath()
+      g.ellipse(pt.x, pt.y, radio * (hojas ? 1.45 : 1), radio * (hojas ? 0.6 : 1), a + u * 4, 0, 2 * Math.PI)
+      g.fill()
     }
-    g.closePath()
-    g.lineJoin = 'round'
-    g.lineWidth = 5
-    g.strokeStyle = '#402c2850'
-    g.stroke()
-    g.lineWidth = 2.5
-    g.strokeStyle = '#fff1a8'
-    g.stroke()
+    g.restore()
   }
-
-  private pintarGuias(t: number, night: boolean) {
+  private etiqueta() {
+    const { cell, tipo, premio } = this.foco!
     const g = this.fx,
       c = this.camera
-    // Primero la grilla completa. Ningún hexágono posterior tapa los puntos.
+    const p = c.project(world(cell, MAR))
+    if (!p.visible) return
+    const extra = premio?.extra
+    const texto = premio ? '+' + premio.puntos + ' pts' + (extra ? '  ·  +' + extra + ' turnos' : '') : labels[tipo]
+    g.save()
+    g.font = 'bold 14px DM, sans-serif'
+    const w = Math.ceil(g.measureText(texto).width) + 24
+    const ubicacion = ubicarEtiqueta(c, this.visibles, cell, w)
+    if (!ubicacion) return g.restore()
+    const { x, y } = ubicacion
+    g.beginPath()
+    g.roundRect(x - w / 2, y - 15, w, 30, 15)
+    g.shadowColor = '#36251850'
+    g.shadowBlur = 8
+    g.shadowOffsetY = 2
+    g.fillStyle = extra ? '#aa4825' : premio ? '#15493e' : '#fffae5'
+    g.fill()
+    g.shadowColor = 'transparent'
+    g.lineWidth = 1.25
+    g.strokeStyle = premio ? '#fff1bc' : '#bf935b'
+    g.stroke()
+    g.fillStyle = premio ? '#fffbe8' : '#21493c'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(texto, x, y + 0.45)
+    g.restore()
+  }
+
+  // El color de los huecos se imprime sobre el papel, detrás de las casas.
+  // Los botones se dibujan en otra capa para poder jugar detrás de un cerro.
+  private grilla() {
+    const g = this.papel,
+      c = this.camera
+    const night = this.light === 'noche'
+    const ocultar = this.foco?.obj ? id(this.foco.cell) : ''
     const opacidad = this.arranque ? 1 : clamp((c.tilt - 0.32) / 0.54, 0, 1)
     g.save()
     if (opacidad) {
       g.globalAlpha = opacidad
       for (const { cell, central, puntos, elegida } of this.visibles) {
-        if (elegida) continue
+        if (elegida || id(cell) === ocultar) continue
         const premio = puntos > BASE,
           combo = puntos >= BASE + 20
         const center = world(cell, MAR)
@@ -626,10 +646,18 @@ export class Escena {
         g.stroke()
         g.setLineDash([])
       }
-      g.globalAlpha = 1
     }
+    g.restore()
+  }
+
+  private pintarGuias(t: number) {
+    const g = this.fx
+    const c = this.camera
+    const ocultar = this.foco?.obj ? id(this.foco.cell) : ''
+    g.save()
     g.lineCap = 'round'
     for (const p of this.visibles) {
+      if (id(p.cell) === ocultar) continue
       if (Math.hypot(p.x - p.ancla.x, p.y - p.ancla.y) <= p.radio + 1) continue
       g.beginPath()
       g.moveTo(p.ancla.x, p.ancla.y)
@@ -646,6 +674,7 @@ export class Escena {
       g.fill()
     }
     for (const p of this.visibles) {
+      if (id(p.cell) === ocultar) continue
       const { central, radio: r, puntos, elegida } = p
       const premio = puntos > BASE,
         combo = puntos >= BASE + 20

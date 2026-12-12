@@ -6,13 +6,23 @@ import type { Placed } from '../05-juego/rules.ts'
 import { APOTHEM, sampleAt, type Field } from '../05-juego/terrain.ts'
 
 type Point = [x: number, y: number, z: number]
+export type Plantar = (
+  at: Point,
+  h: number,
+  leafy: boolean,
+  color: number,
+  angle: number,
+  positions: number[],
+  colors: number[],
+) => { inicio: number; fin: number; x: number; y: number; z: number }
 type Ring = [height: number, radius: number, brightness: number]
 const tau = Math.PI * 2
 const cos30 = Math.sqrt(3) / 2
 const amber = 0xffc458
 const iron = 0x293f40
 
-function jardin() {
+function jardin(plantar?: Plantar) {
+  const arboles: ReturnType<Plantar>[] = []
   const positions: number[] = [],
     colors: number[] = []
   const tint = new Color()
@@ -70,6 +80,10 @@ function jardin() {
   }
 
   function tree(at: Point, h: number, leafy: boolean, color: number, angle: number) {
+    if (plantar) {
+      arboles.push(plantar(at, h, leafy, color, angle, positions, colors))
+      return
+    }
     const [x, y, z] = at
     profile(at, 0x68402c, 5, [
       [-0.06, 0.045, 0.62],
@@ -170,14 +184,15 @@ function jardin() {
     g.setAttribute('position', new Float32BufferAttribute(positions, 3))
     g.setAttribute('color', new Float32BufferAttribute(colors, 3))
     g.computeVertexNormals()
+    if (plantar) g.userData.arboles = arboles
     return g
   }
 
   return { profile, tree, foliage, lantern, lupines, quad, finish, empty: () => !positions.length }
 }
 
-export function plaza(p: Placed, own: Field, fields: Field[], ocupados: readonly number[]): BufferGeometry | null {
-  const { profile, tree, foliage, lantern, lupines, finish, empty } = jardin()
+export function plaza(p: Placed, own: Field, fields: Field[], ocupados: readonly number[], plantar?: Plantar): BufferGeometry | null {
+  const { profile, tree, foliage, lantern, lupines, finish, empty } = jardin(plantar)
   const seed = Math.imul(p.def.id + 1681, 1759)
   // Una casa nueva sólo desplaza los Props de su propio lote.
   const free = createRng(seed)
@@ -239,8 +254,8 @@ export function plaza(p: Placed, own: Field, fields: Field[], ocupados: readonly
 
 // Patio de manzana. La glorieta tiene dos entradas enfrentadas, de modo que
 // el camino sigue bajo el techo y se ve el jardín del otro lado.
-export function patio(own: Field, fields: Field[]): BufferGeometry {
-  const { profile, tree, foliage, lantern, lupines, quad, finish } = jardin()
+export function patio(own: Field, fields: Field[], plantar?: Plantar): BufferGeometry {
+  const { profile, tree, foliage, lantern, lupines, quad, finish } = jardin(plantar)
   const { cx, cz } = own
   const y = sampleAt(fields, cx, cz).h
   const centre: Point = [cx, y, cz]

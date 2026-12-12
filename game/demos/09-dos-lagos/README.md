@@ -50,6 +50,8 @@ Un primer Parque sin bordes iguales vale 10 + 20 + 30 = 60 puntos y da 2 turnos 
 
 ## Controles y guardado
 
+- En la compu, pasá el mouse por las fichas de la mano para verlas girar. Sobre un hueco, ves cómo quedaría la ficha elegida, cuántos puntos sumarías y si ganarías turnos. Sobre una ficha colocada, ves su nombre. Si tiene árboles, una brisa mueve las copas.
+- El primer clic deja la ficha apoyada para compararla con las otras dos. Confirmá con otro clic en el mismo lugar o con el tilde. Esc cancela la prueba. Si activaste la opción de reducir movimiento en tu dispositivo, podés consultar las mismas vistas sin el giro ni el rebote.
 - Tocá un techo para ajustar la altura entre uno y cuatro pisos sin gastar turnos ni alterar el puntaje. Deshacer recupera la mano y el Mapa anteriores. Rehacer está en el menú.
 - Girá con un dedo y mové o acercá con dos. En la compu usá la rueda y Shift con arrastre. Las teclas 1, 2 y 3 eligen una ficha. F vuelve a encuadrar el Mapa. Z deshace y Shift + Z rehace.
 - En las vistas de Mapa y Cordillera, girar e inclinar mantiene a la vista los lugares válidos. Si un cerro o un techo queda delante, tocá directamente el marcador. Cuando se juntan varios, una línea une cada marcador desplazado con su Celda.
@@ -61,6 +63,7 @@ Un primer Parque sin bordes iguales vale 10 + 20 + 30 = 60 puntos y da 2 turnos 
 
 Los edificios se reacomodan cuando cambia el vecindario. El algoritmo *Wave Function Collapse* (WFC) descarta variantes incompatibles hasta que las piezas de una misma esquina encajan entre sí.
 
+- `maqueta.ts` arma la vista previa con el Terreno, la Semilla y los vecinos de la jugada. `miniaturas.ts` permite girar cada ficha de la mano. `arboleda.ts` planta los árboles sobre la superficie del Bosque y del Cerro y en los lotes libres de los barrios y plazas. `movimiento.ts` anima la caída de la ficha y la respuesta de cada árbol desde la raíz.
 - `barrios.ts` amplía las [reglas de WFC de la demo 08](../08-bahia/MANZANAS.md). Coordina las cubiertas que comparten una esquina y combina frentes y pinturas alrededor de cada plaza. Un Mercado orienta sus puestos hacia la Plaza y una Hostería abre galerías al Lago. `arquitectura.ts` y `obras.ts` construyen y animan los edificios.
 - `parajes.ts` resuelve por separado cada grupo contiguo de Termas, Chacras y Faros. Los pasos y cercos coinciden en los bordes compartidos. Un Cerro cercano favorece las Termas con cascada y un Bosque favorece las Chacras con frutales.
 - `agua.ts` une las superficies de los lagos. `costa.ts` genera las riberas y `muelle.ts` orienta cada barco hacia su lago. `lago.ts` compone el papel, las curvas de nivel y el fondo cordillerano.
