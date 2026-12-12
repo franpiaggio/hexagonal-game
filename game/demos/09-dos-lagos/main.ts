@@ -1,7 +1,7 @@
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
-import { id, Partida, TURNOS, esBarrio, tipoDe, type Pieza, type Zona } from './partida.ts'
+import { id, Partida, TURNOS, cantidadDisenos, tipoDe, type Pieza, type Zona } from './partida.ts'
 import {
   labels,
   paisajes,
@@ -19,6 +19,7 @@ import {
   type Premio,
 } from './encargos.ts'
 import type { Edificio } from '../08-bahia/manzana.ts'
+import { crearObjetivos } from './objetivos.ts'
 import { Escena } from './escena.ts'
 import { tarjeta, enlazarMiniatura } from './miniaturas.ts'
 import type { Luz } from './lago.ts'
@@ -129,38 +130,20 @@ const puntaje = (p: number) =>
   objetivos()
     .map((m) => (p >= m ? icon('star') : icon('star').replace('<svg', '<svg class="sin"')))
     .join('')
+const trios = crearObjetivos(imagen, (r) => {
+  ruta = r
+  objetivosDialog()
+})
 function marcador() {
-  const { puntos, restantes, fin, logros } = partida
+  const { puntos, restantes, fin } = partida
   $('intro').hidden = partida.moves !== 0 || !!plan || camera.currentView !== 'map'
-  $('recetas').hidden = !partida.moves || fin
+  trios.actualizar(partida, zona, (!!partida.moves || !!plan) && !fin)
   $('score').innerHTML = '<b>' + puntos + '</b><small>puntos</small>'
   $('stars').innerHTML = puntaje(puntos)
   $('left').innerHTML =
     icon('tiles') + '<span><b>' + restantes + '</b><small>' + (restantes === 1 ? 'turno' : 'turnos') + '</small></span>'
   $('left').classList.toggle('pocos', restantes <= 3)
   btn('tarea').setAttribute('aria-label', puntos + ' puntos · ' + restantes + ' turnos · Cómo sumar puntos')
-  const previo = partida.clasico + '|' + logros.join(',')
-  if ($('recetas').dataset.trios === previo) return
-  $('recetas').dataset.trios = previo
-
-  const botones = rutas.map((nombre, r) => {
-    const indice = partida.clasico ? r : siguiente(logros, r)
-    const hechos = partida.clasico ? [logros[r]] : camino(r).map((i) => logros[i])
-    const listo = hechos.every(Boolean)
-    const progreso = hechos.filter(Boolean).length
-    const b = document.createElement('button')
-    b.setAttribute('aria-label', nombre + ' · ' + paisajes[indice].titulo + ' · ' + progreso + ' de ' + hechos.length)
-    b.title = paisajes[indice].titulo + ' · ' + paisajes[indice].trio.map((k) => labels[k]).join(' + ')
-    b.className = listo ? 'hecho' : ''
-    const avance = partida.clasico ? '' : '<em>' + hechos.map((x) => '<i class="' + (x ? 'ganado' : '') + '"></i>').join('') + '</em>'
-    b.innerHTML = '<span>' + paisajes[indice].trio.map(imagen).join('') + (listo ? icon('check') : '') + '</span>' + avance
-    b.onclick = () => {
-      ruta = r
-      objetivosDialog()
-    }
-    return b
-  })
-  $('recetas').replaceChildren(...botones)
 }
 function mostrarRuta() {
   const { logros, clasico } = partida
@@ -212,6 +195,7 @@ function mostrarRuta() {
       : 'Sellos ' + rutas.filter((_, i) => sellos & (1 << i)).length + '/3 · Reunilos para desbloquear Invierno'
 }
 function objetivosDialog() {
+  trios.cerrar()
   menu.close()
   const { fin, puntos, logros } = partida
   metas.classList.remove('postal')
@@ -312,7 +296,7 @@ function salir() {
 function apuntar(t: number) {
   if (!puntero || (!revisarPuntero && apuntada?.visible)) return
   if (oculto || partida.fin || plan || menu.open || metas.open) return salir()
-  if (camera.busy) return
+  if (trios.abierto || camera.busy) return
   const { arrastre } = puntero
   if (revisarPuntero) {
     revisarPuntero = false
@@ -387,7 +371,10 @@ function sync() {
     escena.sync(partida.previewFloor(cell, sector, pisos), zona, [], cell, sector)
   } else if (plan && 'kind' in plan) {
     const { cell, kind, design, premio } = plan
-    $('reroll').hidden = kind !== 'soto' && !esBarrio(kind)
+    $('reroll').hidden = cantidadDisenos(kind) === 1
+    const nombre = kind === 'monte' ? 'Cambiar silueta del Cerro · ' + (design + 1) + ' de ' + cantidadDisenos(kind) : 'Otro diseño'
+    btn('reroll').title = nombre
+    btn('reroll').setAttribute('aria-label', nombre)
     const nombres = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
     const detalle = premio.extra
       ? '+' + premio.extra + ' turnos'
@@ -652,7 +639,7 @@ btn('higher').onclick = () => subir(1)
 btn('inspect').onclick = () => escena.zoomCasa()
 btn('reroll').onclick = () => {
   if (plan && 'kind' in plan) {
-    plan.design = (plan.design + 1) % (plan.kind === 'soto' ? 3 : 256)
+    plan.design = (plan.design + 1) % cantidadDisenos(plan.kind)
     sonido.play('rotate')
     sync()
   }
@@ -721,7 +708,6 @@ for (const z of ['bariloche', 'lacar', 'invierno'] as const) {
         tarjeta(canvas, k, zona)
         dibujitos.set(k, canvas.toDataURL())
       }
-      delete $('recetas').dataset.trios
       write('follaje', z)
     }
     write('estacion', z)
@@ -767,12 +753,18 @@ camera.bind($('game'), (point) => {
 })
 addEventListener('keydown', (e) => {
   if (menu.open || metas.open) return
+  if (trios.abierto && e.key === 'Escape') {
+    trios.cerrar(true)
+    return
+  }
   if (e.key === 'Escape') {
     if (oculto) hide(false)
     else if (plan) cancel()
     return
   }
   if (oculto) return
+  if (trios.abierto && (e.key === 'Enter' || e.key === ' ')) return
+  if (trios.abierto && /^[123zf]$/i.test(e.key)) trios.cerrar()
   if (e.key === 'Enter' && plan && (e.target === document.body || $('pieces').contains(e.target as Node))) {
     e.preventDefault()
     btn('accept').click()

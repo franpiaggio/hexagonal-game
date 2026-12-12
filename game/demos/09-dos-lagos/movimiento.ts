@@ -10,9 +10,14 @@ const curva = (x: number) => x * x * (3 - 2 * x)
 
 // Levantar el bloque completo con un pequeño giro. El pivote está en
 // el centro del hexágono, independientemente de la posición del cursor.
-export function levantar(obj: Group, ms: number) {
+export function levantar(obj: Group, ms: number, conecta = false) {
   const t = unidad(ms / 235)
   const resto = (1 - t) ** 3
+  // Al prolongar una cordillera, apoyar el paso al ras del vecino.
+  if (conecta) {
+    obj.position.y = 0.52 * resto
+    return t < 1
+  }
   obj.position.y = 0.54 - 0.35 * resto + 0.065 * Math.sin(t * Math.PI)
   obj.rotation.z = 0.052 * resto
   obj.rotation.x = -0.065 * resto

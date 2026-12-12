@@ -209,43 +209,214 @@ nav .circle,
   stroke-width: 1.5;
   opacity: 0.66;
 }
-#recetas {
-  display: flex;
+#objetivos {
+  --mini: clamp(29px, 9.4vw, 50px);
   position: absolute;
   top: calc(var(--top) + 65px);
-  left: 50%;
-  transform: translateX(-50%);
-  gap: 7px;
+  left: var(--left);
+  right: var(--right);
+  height: calc(var(--mini) + 36px);
+  z-index: 2;
+}
+#recetas {
+  display: flex;
+  justify-content: center;
+  gap: clamp(5px, 1.3vw, 12px);
+  height: 100%;
+}
+#recetas button {
+  position: relative;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 5px 0;
+  min-width: 0;
+  flex: 0 1 calc(3 * var(--mini) + 18px);
+  border-radius: clamp(15px, 4vw, 21px);
+  background: var(--cream);
+  box-shadow: var(--depth);
+}
+#recetas b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--ink);
+  font-size: clamp(13px, 3.6vw, 16px);
+  line-height: 19px;
 }
 #recetas span {
   display: flex;
-  position: relative;
+  width: calc(100% - 6px);
   align-items: center;
-  padding: 3px 8px 3px 3px;
-  border-radius: 23px;
-  background: #fff3d8cc;
-  box-shadow:
-    inset 0 0 0 1px #fff9e7b5,
-    0 2px 5px #3721101c;
-}
-#recetas .hecho span {
-  background: #245445;
+  justify-content: center;
+  height: var(--mini);
 }
 #recetas img {
-  width: clamp(23px, 6.2vw, 31px);
-  height: auto;
-  margin-right: -5px;
+  width: min(34%, var(--mini));
+  margin-inline: -1px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #452f1640);
 }
-#recetas svg {
-  color: #204335;
-  background: #ffcf6d;
-  width: 15px;
-  height: 15px;
-  padding: 1px;
-  position: absolute;
-  bottom: -3px;
-  right: -3px;
+#recetas button svg {
+  width: 16px;
+  height: 16px;
+}
+#recetas button.posible {
+  background: linear-gradient(#ffe9ae, #ffd784);
+  box-shadow:
+    inset 0 0 0 2px #fff8d6,
+    0 2px 0 #bd6c28,
+    0 3px 13px #92502447;
+}
+#recetas .posible svg path {
+  fill: #bc541b;
+  stroke: #96491f;
+}
+#recetas button.hecho {
+  background: linear-gradient(#316255, #164038);
+}
+#recetas button.hecho b {
+  color: #fff4d1;
+}
+#recetas .hecho svg {
+  color: #164237;
   border-radius: 50%;
+  background: #ffd87d;
+  padding: 1px;
+}
+#recetas button[aria-expanded='true'] {
+  outline: 2px solid #245749;
+  outline-offset: 2px;
+}
+#recetas em {
+  display: flex;
+  width: 56%;
+  gap: 4px;
+  position: absolute;
+  bottom: 6px;
+}
+#recetas i {
+  flex: 1;
+  height: 4px;
+  border-radius: 5px;
+  background-color: #7550203a;
+}
+#recetas i.ganado {
+  background-color: #ad4a1c;
+}
+#recetas .hecho i.ganado {
+  background-color: #ffd778;
+}
+#ampliado {
+  position: absolute;
+  pointer-events: auto;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(382px, 100%);
+  background: var(--cream);
+  box-shadow:
+    var(--depth),
+    0 12px 46px #45351d35;
+  border-radius: 23px;
+  padding: 10px 15px 8px;
+  touch-action: manipulation;
+}
+#ampliado::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #ampliado {
+    animation: ampliarTrio 0.16s ease-out;
+    transform-origin: top;
+  }
+  @keyframes ampliarTrio {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -5px) scale(0.96);
+    }
+  }
+}
+.cabeceraTrio,
+.cabeceraTrio div,
+#fichasTrio,
+.pieTrio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cabeceraTrio div {
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+#nombreTrio {
+  font:
+    600 28px/1 Caslon,
+    Georgia,
+    serif;
+}
+#progresoTrio {
+  font-size: 13px;
+  color: #5d5b40;
+}
+#cerrarTrio {
+  width: 44px;
+  height: 44px;
+  margin: -3px -7px -3px 0;
+  border-radius: 50%;
+}
+#cerrarTrio svg {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  background: #8e62221a;
+  border-radius: 50%;
+}
+#fichasTrio div {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 14px;
+}
+#fichasTrio img {
+  display: block;
+  width: min(94px, 100%, 13svh);
+  margin: 0 auto 1px;
+  filter: drop-shadow(0 3px 3px #4c2d1e38);
+}
+#fichasTrio svg {
+  width: 16px;
+  color: #935330;
+  margin-top: -18px;
+}
+#pistaTrio {
+  margin: 11px 0;
+  font-size: 14px;
+  text-align: center;
+}
+#pistaTrio.posible {
+  color: #923c1c;
+  font-weight: 750;
+}
+.pieTrio {
+  border-top: 1px solid #9f824047;
+  padding-top: 5px;
+  gap: 5px;
+}
+#premioTrio {
+  font-size: 13px;
+}
+#verRuta {
+  border-radius: 24px;
+  background: var(--pine);
+  color: #fff9e5;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0 15px;
 }
 #dock {
   position: absolute;
@@ -566,7 +737,8 @@ article small {
     gap: 6px;
     min-height: 47px;
   }
-  #recetas {
+  #objetivos {
+    --mini: clamp(27px, 9vw, 37px);
     top: calc(var(--top) + 54px);
   }
   #intro {
@@ -619,9 +791,49 @@ article small {
     padding: 10px 4px;
   }
   #left svg,
-  #intro svg,
-  #recetas {
+  #intro svg {
     display: none;
+  }
+  #objetivos {
+    --mini: clamp(24px, 8svh, 32px);
+    top: var(--top);
+    left: calc(var(--left) + 72px);
+    right: calc(var(--right) + var(--card) + 104px);
+    height: calc(var(--mini) + 29px);
+  }
+  #recetas button {
+    padding-top: 2px;
+  }
+  #recetas b {
+    font-size: 12px;
+    line-height: 17px;
+  }
+  #recetas svg {
+    max-width: 13px;
+    max-height: 13px;
+  }
+  #recetas em {
+    bottom: 4px;
+  }
+  #ampliado {
+    width: min(360px, 100vw - var(--card) - 205px);
+    padding: 5px 12px;
+  }
+  #ampliado #pistaTrio {
+    margin: 5px 0;
+  }
+  #nombreTrio {
+    font-size: 22px;
+  }
+  #progresoTrio {
+    font-size: 12px;
+  }
+  #fichasTrio img {
+    width: min(60px, 100%, 16svh);
+  }
+  #fichasTrio div,
+  #premioTrio {
+    font-size: 12px;
   }
   #intro {
     width: auto;
@@ -709,30 +921,6 @@ article small {
   filter: drop-shadow(0 6px 5px #563b2466);
 }
 
-#recetas button {
-  flex-direction: column;
-  gap: 4px;
-  min-height: 42px;
-}
-#recetas em {
-  display: flex;
-  gap: 4px;
-}
-#recetas i {
-  height: 5px;
-  width: 13px;
-  border-radius: 9px;
-  background: #96764541;
-  box-shadow:
-    inset 0 1px 1px #604d2342,
-    0 1px 0 #fff8e46e;
-}
-#recetas i.ganado {
-  background: #bd5a22;
-}
-[data-light='noche'] #recetas i.ganado {
-  background: #ffcc6d;
-}
 #pieces button.nueva:after {
   content: 'Nueva';
   position: absolute;

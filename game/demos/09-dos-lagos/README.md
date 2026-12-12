@@ -5,9 +5,11 @@ Armá un Mapa desde cero en la Patagonia andina. Empezás con 24 turnos y una ma
 ## Cómo jugar
 
 1. Elegí una de las tres fichas. Tocá un hueco o arrastrala hasta él. Podés empezar en cualquier Celda del área jugable. Después, cada ficha debe compartir al menos un borde con el Mapa.
-2. Compará otras fichas en el mismo hueco. Los números indican cuánto sumarías y el signo más indica una jugada básica de 10 puntos. El dado cambia el diseño de la Plaza o del barrio.
+2. Compará otras fichas en el mismo hueco. Los números indican cuánto sumarías y el signo más indica una jugada básica de 10 puntos. Antes de confirmar, el dado te deja cambiar el diseño de la Plaza, del barrio o del Cerro sin gastar turnos.
 3. Confirmá con el tilde o volvé a tocar la ficha en el Mapa. Se descartan las otras dos y recibís tres opciones nuevas, todas con lugar para jugar.
-4. Buscá que las tres fichas de un objetivo se toquen en **una misma esquina**. El orden y la orientación son libres. Tocá las miniaturas o el puntaje para consultar los objetivos, el progreso y las reglas.
+4. Buscá que las tres fichas de un objetivo se toquen en **una misma esquina**. El orden y la orientación son libres. Pasá el mouse por el objetivo o tocalo para ver las fichas en grande, sus nombres y el premio. En dorado aparecen los tríos que podés completar este turno. El tilde en verde indica que terminaste la ruta. Tocá **Ver ruta** para ver todos sus pasos.
+
+**Para armar una cordillera**, poné un Cerro junto a otro. Se levanta un paso entre los dos. Probá doblar el cordón, unir dos tramos o abrir una bifurcación. Con el dado podés elegir entre seis perfiles, desde un cono volcánico hasta un filo dentado. Cada borde entre Cerros suma los mismos 5 puntos que cualquier unión del mismo tipo.
 
 La Plaza necesita un barrio vecino (Casas, Refugio, Mercado u Hostería). El Muelle requiere un Lago al lado con lugar para su barco. El Faro también necesita un Lago vecino, aunque ya tenga barco.
 
@@ -64,6 +66,7 @@ Un primer Parque sin bordes iguales vale 10 + 20 + 30 = 60 puntos y da 2 turnos 
 Los edificios se reacomodan cuando cambia el vecindario. El algoritmo *Wave Function Collapse* (WFC) descarta variantes incompatibles hasta que las piezas de una misma esquina encajan entre sí.
 
 - `maqueta.ts` arma la vista previa con el Terreno, la Semilla y los vecinos de la jugada. `miniaturas.ts` permite girar cada ficha de la mano. `arboleda.ts` planta los árboles sobre la superficie del Bosque y del Cerro y en los lotes libres de los barrios y plazas. `movimiento.ts` anima la caída de la ficha y la respuesta de cada árbol desde la raíz.
+- `cordillera.ts` combina los seis perfiles con la orientación y escala de cada Cerro. Los dos lados de un paso comparten altura, color y normales. Cuando confluyen tres Cerros, comparten también la altura del valle. La vista previa recalcula las laderas vecinas y al retirarla se recupera el relieve anterior.
 - `barrios.ts` amplía las [reglas de WFC de la demo 08](../08-bahia/MANZANAS.md). Coordina las cubiertas que comparten una esquina y combina frentes y pinturas alrededor de cada plaza. Un Mercado orienta sus puestos hacia la Plaza y una Hostería abre galerías al Lago. `arquitectura.ts` y `obras.ts` construyen y animan los edificios.
 - `parajes.ts` resuelve por separado cada grupo contiguo de Termas, Chacras y Faros. Los pasos y cercos coinciden en los bordes compartidos. Un Cerro cercano favorece las Termas con cascada y un Bosque favorece las Chacras con frutales.
 - `agua.ts` une las superficies de los lagos. `costa.ts` genera las riberas y `muelle.ts` orienta cada barco hacia su lago. `lago.ts` compone el papel, las curvas de nivel y el fondo cordillerano.

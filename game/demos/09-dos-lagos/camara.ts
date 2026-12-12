@@ -82,7 +82,7 @@ export class Camara {
     const compacto = w <= 355 || h <= 680
     const gap = compacto ? 9 : clamp(0.026 * Math.min(w, h), 12, 24)
     const espacio = clamp(0.0155 * h, 9, 16)
-    const medir = (selector: string, lado: 'left' | 'top' | 'right' | 'bottom', base: number) => {
+    const medir = (selector: string, lado: 'left' | 'top' | 'right' | 'bottom' | 'height', base: number) => {
       const el = typeof document === 'undefined' ? null : document.querySelector(selector)
       return (el && parseFloat(getComputedStyle(el)[lado])) || base
     }
@@ -91,13 +91,14 @@ export class Camara {
       const carta = clamp(0.24 * h, 61, 95)
       const left = medir('header', 'left', gap) + 72
       const right = w - medir('#dock', 'right', gap) - (carta + 12 + espacio + 80)
-      return { left, top: 0, right, bottom: h }
+      const top = medir('#objetivos', 'top', gap) + medir('#objetivos', 'height', clamp(0.08 * h, 24, 32) + 29) + 4
+      return { left, top, right, bottom: h }
     }
     const carta = clamp(Math.min(0.263 * w, 0.12 * h), 79, 116)
-    const fila = Math.max(42, clamp(0.062 * w, 23, 31) + 15)
+    const fila = medir('#objetivos', 'height', (compacto ? clamp(0.09 * w, 27, 37) : clamp(0.094 * w, 29, 50)) + 36)
     const controles = clamp(0.06 * Math.min(w, h), 44, 57) + 10
     const inset = medir('header', 'top', gap)
-    const top = inset + (compacto ? 54 : 65) + fila
+    const top = medir('#objetivos', 'top', inset + (compacto ? 54 : 65)) + fila + 5
     // En pantallas anchas una Celda puede girar debajo del título.
     // Reservar su altura solo en el encuadre inicial, sin mover el pivote.
     this.intro = compacto

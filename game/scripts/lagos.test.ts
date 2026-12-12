@@ -1,9 +1,11 @@
 import { Camara, world, MAR } from '../demos/09-dos-lagos/camara.ts'
 import { proyectarGuias, tocarGuia, ubicarEtiqueta } from '../demos/09-dos-lagos/guias.ts'
 import { Group, Mesh, MeshLambertMaterial, Vector3 } from 'three'
-import { release } from '../demos/06-valle/paisaje.ts'
-import { maqueta } from '../demos/09-dos-lagos/maqueta.ts'
-import { Asiento } from '../demos/09-dos-lagos/movimiento.ts'
+import { APOTHEM, dirOf } from '../demos/05-juego/terrain.ts'
+import { Landscape, release } from '../demos/06-valle/paisaje.ts'
+import { arteDelMapa, maqueta, pintarCorte, sinLagos } from '../demos/09-dos-lagos/maqueta.ts'
+import { Asiento, levantar } from '../demos/09-dos-lagos/movimiento.ts'
+import { objetivosActuales } from '../demos/09-dos-lagos/objetivos.ts'
 import { nevar } from '../demos/09-dos-lagos/invierno.ts'
 import { resolverParajes, construirParaje } from '../demos/09-dos-lagos/parajes.ts'
 import assert from 'node:assert/strict'
@@ -412,6 +414,46 @@ test('si la Costanera cierra la última orilla, el Faro queda pendiente hasta ab
   assert.ok(retomada.place({ q: 3, r: 0 }, 'faro'))
 })
 
+test('la pista de cada trío usa la mano y la esquina disponibles, y se revierte al deshacer', () => {
+  const p = new Partida(14)
+  p.place(centro, 'bosque')
+  assert.deepEqual(objetivosActuales(p)[0].posibles, [])
+  p.place(este, 'monte')
+  const antes = p.save()
+  const parque = objetivosActuales(p)[0]
+  assert.deepEqual(parque.posibles, ['lago'])
+  assert.equal(p.save(), antes)
+  p.place({ q: 0, r: 1 }, 'lago')
+  const sendero = objetivosActuales(p)[0]
+  assert.equal(sendero.titulo, 'Sendero')
+  assert.equal(sendero.progreso, 1)
+  assert.deepEqual(sendero.posibles, ['refugio'])
+  p.undo()
+  assert.deepEqual(objetivosActuales(p)[0], parque)
+})
+
+test('Centro pide dos Casas distintas y en Clásico se marca como completado', () => {
+  const p = new Partida(23, true)
+  p.place(centro, 'pueblo')
+  assert.deepEqual(objetivosActuales(p)[1].posibles, [])
+  p.place(este, 'pueblo')
+  assert.deepEqual(objetivosActuales(p)[1].posibles, ['soto'])
+  p.place({ q: 0, r: 1 }, 'soto')
+  const centroHecho = objetivosActuales(p)[1]
+  assert.equal(centroHecho.titulo, 'Centro')
+  assert.ok(centroHecho.completo)
+  assert.deepEqual(centroHecho.posibles, [])
+})
+
+test('la vista previa de una cresta conectada se apoya al ras y conserva la escala del Mapa', () => {
+  const cerro = new Group()
+  assert.ok(levantar(cerro, 0, true))
+  assert.ok(cerro.position.y > 0)
+  assert.equal(levantar(cerro, 250, true), false)
+  assert.equal(cerro.position.y, 0)
+  assert.deepEqual(cerro.scale.toArray(), [1, 1, 1])
+})
+
 test('es posible completar los nueve tríos en un Mapa y jugar los 42 turnos', () => {
   const p = new Partida(14)
   const recorrido: [number, number, Pieza][] = [
@@ -432,6 +474,7 @@ test('es posible completar los nueve tríos en un Mapa y jugar los 42 turnos', (
   ]
   for (const [q, r, tipo] of recorrido) assert.ok(p.place({ q, r }, tipo))
   assert.deepEqual(p.logros, Array(9).fill(1))
+  assert.ok(objetivosActuales(p).every((o) => o.completo && !o.posibles.length))
   const limite = TURNOS + PREMIO * paisajes.length
   assert.equal(p.restantes, limite - recorrido.length)
   for (let turno = recorrido.length; turno < limite; turno++) {
@@ -905,10 +948,11 @@ test('las doce fichas tienen una maqueta con datos finitos y la vista previa no 
       assert.ok(o.matrixWorld.elements.every(Number.isFinite), tipo)
       if (!(o instanceof Mesh)) return
       mallas++
-      const n = o.geometry.getAttribute('position').count
+      const geo: Mesh['geometry'] = o.geometry
+      const n = geo.getAttribute('position').count
       assert.ok(n > 0, tipo)
       for (const atributo of ['position', 'normal', 'color']) {
-        const a = o.geometry.getAttribute(atributo)
+        const a = geo.getAttribute(atributo)
         assert.equal(a.count, n, tipo)
         assert.ok(a.array.every(Number.isFinite), tipo)
       }
@@ -917,5 +961,175 @@ test('las doce fichas tienen una maqueta con datos finitos y la vista previa no 
     release(grupo)
     assert.deepEqual([b.cells, b.villages, b.linked], antes, tipo)
   }
+  material.dispose()
+})
+
+const superficie = (g: Group) => (g.children[0] as Mesh).geometry
+function actualizarRelieve(mapa: Landscape, b: Partida['board']) {
+  mapa.art = arteDelMapa(b, 'bariloche', [])
+  const tierra = sinLagos(b)
+  mapa.sync(tierra)
+  for (const { cell } of tierra.cells.values()) pintarCorte(mapa.at(cell)!)
+}
+
+// Los vértices del borde sobresalen unos milímetros para cubrir la junta.
+// Ordenarlos con la tangente permite comparar las dos caras punto a punto.
+function perfil(g: Group, lado: number) {
+  const [nx, nz] = dirOf(lado)
+  const geo = superficie(g)
+  const pos = geo.getAttribute('position')
+  const borde = []
+  for (let i = 0; i < pos.count; i++) {
+    const p = new Vector3().fromBufferAttribute(pos, i)
+    if (p.x * nx + p.z * nz < APOTHEM - 0.001) continue
+    const normal = new Vector3().fromBufferAttribute(geo.getAttribute('normal'), i)
+    const color = new Vector3().fromBufferAttribute(geo.getAttribute('color'), i)
+    borde.push({ i, p, normal, color, t: p.x * nz - p.z * nx })
+  }
+  return borde.sort((a, b) => a.t - b.t)
+}
+
+// Para formar un cordón debe existir un recorrido por la propia malla
+// desde la cumbre hasta cada paso sin volver a la altura del valle.
+function cresta(g: Group) {
+  const geo = superficie(g)
+  const pos = geo.getAttribute('position')
+  const indices = geo.index!.array
+  const vecinos = Array.from({ length: pos.count }, () => new Set<number>())
+  for (let i = 0; i < indices.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = indices[i + k],
+        b = indices[i + ((k + 1) % 3)]
+      vecinos[a].add(b)
+      vecinos[b].add(a)
+    }
+  }
+  let cima = 0
+  for (let i = 1; i < pos.count; i++) if (pos.getY(i) > pos.getY(cima)) cima = i
+  const alcanzables = new Set([cima])
+  for (const i of alcanzables) for (const j of vecinos[i]) if (pos.getY(j) > 0.6) alcanzables.add(j)
+  return alcanzables
+}
+
+test('el Cerro aislado cambia de silueta con la Semilla y mantiene los bordes bajos', () => {
+  const mapa = new Landscape()
+  const generar = (semilla: number) => {
+    const b = new Partida().board
+    b.put(ficha('monte', semilla * 300 + 150)!, 0, centro)
+    actualizarRelieve(mapa, b)
+    const grupo = mapa.at(centro)!
+    const p = superficie(grupo).getAttribute('position')
+    for (let lado = 0; lado < 6; lado++) assert.ok(perfil(grupo, lado).every(({ p }) => p.y < 0.6))
+    return Array.from({ length: p.count }, (_, i) => p.getY(i))
+  }
+  const primero = generar(1)
+  const alturas = Array.from({ length: 12 }, (_, i) => Math.max(...generar(i + 1)))
+  assert.ok(alturas.every((h) => h > 1.5 && h <= 4.5))
+  assert.ok(Math.max(...alturas) - Math.min(...alturas) > 0.5)
+  assert.deepEqual(generar(1), primero)
+  release(mapa.group)
+})
+
+test('el dado ofrece seis Cerros sin alterar el paso, el puntaje ni el desbloqueo de Parque', () => {
+  const p = new Partida(11)
+  assert.ok(p.place(neighbor(centro, 3), 'bosque'))
+  assert.ok(p.place(neighbor(centro, 4), 'lago'))
+  assert.ok(p.place(neighbor(centro, 5), 'monte'))
+  const mapa = new Landscape()
+  const siluetas: number[][] = []
+  let paso: ReturnType<typeof perfil> | undefined
+  let resultado: ReturnType<typeof estado> | undefined
+  for (const n of [-1, 0.5, 6]) assert.ok(!p.place(centro, 'monte', n))
+  for (let n = 0; n < 6; n++) {
+    assert.ok(p.place(centro, 'monte', n))
+    assert.equal(p.logros[0], 1)
+    assert.ok(p.mano.includes('refugio'))
+    resultado ??= estado(p)
+    assert.deepEqual(estado(p), resultado)
+    const recuperada = Partida.load(p.save())!
+    assert.deepEqual(recuperada.board.get(centro), p.board.get(centro))
+    actualizarRelieve(mapa, recuperada.board)
+    const grupo = mapa.at(centro)!
+    const pos = superficie(grupo).getAttribute('position')
+    const alturas = Array.from({ length: pos.count }, (_, i) => pos.getY(i))
+    for (const otra of siluetas) assert.ok(otra.some((h, i) => Math.abs(h - alturas[i]) > 0.25))
+    siluetas.push(alturas)
+    paso ??= perfil(grupo, 5)
+    assert.deepEqual(perfil(grupo, 5), paso)
+    assert.ok(p.undo())
+  }
+  release(mapa.group)
+})
+
+test('las crestas cruzan tramos rectos, curvas y bifurcaciones sin cortes de altura, luz ni color', () => {
+  const medio = { q: 2, r: -4 }
+  for (const lados of [
+    [0, 3],
+    [0, 2],
+    [1, 3, 5],
+    [0, 1, 2, 3, 4, 5],
+  ]) {
+    const b = new Partida().board
+    b.put(ficha('monte', 243)!, 0, medio)
+    for (const lado of lados) b.put(ficha('monte', 391 + lado)!, 0, neighbor(medio, lado))
+    const mapa = new Landscape()
+    actualizarRelieve(mapa, b)
+    const grupo = mapa.at(medio)!
+    const cumbre = cresta(grupo)
+    const pared = (grupo.children[1] as Mesh).geometry.getAttribute('position')
+    const labio = Array.from({ length: pared.count / 6 }, (_, i) => new Vector3().fromBufferAttribute(pared, i * 6))
+    for (const lado of lados) {
+      const vecino = mapa.at(neighbor(medio, lado))!
+      const otraCumbre = cresta(vecino)
+      const a = perfil(grupo, lado)
+      const b = perfil(vecino, lado + 3).reverse()
+      assert.equal(a.length, b.length)
+      assert.ok(
+        a.some(({ i, p }, j) => p.y > 1 && cumbre.has(i) && otraCumbre.has(b[j].i)),
+        'paso elevado en el lado ' + lado,
+      )
+      for (const [j, { p, normal, color }] of a.entries()) {
+        assert.ok(Math.abs(p.y - b[j].p.y) < 1e-4)
+        assert.ok(normal.distanceTo(b[j].normal) < 1e-4)
+        assert.ok(Math.abs(normal.length() - 1) < 1e-4)
+        assert.ok(color.distanceTo(b[j].color) < 1e-4)
+        assert.ok(
+          labio.some((q) => p.distanceTo(q) < 0.006),
+          'la pared sigue la cresta al levantar la ficha',
+        )
+      }
+    }
+    release(mapa.group)
+  }
+})
+
+test('la vista previa del Cerro coincide con la jugada y deshacer devuelve el perfil anterior', () => {
+  const p = new Partida(1)
+  const oeste = neighbor(centro, 3)
+  assert.ok(p.place(oeste, 'bosque') && p.place(centro, 'monte'))
+  const mapa = new Landscape()
+  actualizarRelieve(mapa, p.board)
+  const anterior = superficie(mapa.at(centro)!).getAttribute('position').array.slice()
+  const bosque = perfil(mapa.at(oeste)!, 0)
+  const material = new MeshLambertMaterial()
+  const previa = maqueta(p.preview(este, 'monte'), este, 'bariloche', material)
+  assert.ok(p.place(este, 'monte'))
+  actualizarRelieve(mapa, p.board)
+  const conectado = superficie(mapa.at(centro)!).getAttribute('position').array.slice()
+  assert.notDeepEqual(conectado, anterior)
+  assert.deepEqual(perfil(mapa.at(oeste)!, 0), bosque)
+  for (const nombre of ['position', 'normal', 'color'])
+    assert.deepEqual(
+      superficie(mapa.at(este)!).getAttribute(nombre).array,
+      superficie(previa.children[0] as Group).getAttribute(nombre).array,
+    )
+  assert.ok(p.undo())
+  actualizarRelieve(mapa, p.board)
+  assert.deepEqual(superficie(mapa.at(centro)!).getAttribute('position').array, anterior)
+  assert.ok(p.redo())
+  actualizarRelieve(mapa, p.board)
+  assert.deepEqual(superficie(mapa.at(centro)!).getAttribute('position').array, conectado)
+  release(previa)
+  release(mapa.group)
   material.dispose()
 })

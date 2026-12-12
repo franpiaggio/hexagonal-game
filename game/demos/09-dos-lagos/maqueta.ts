@@ -7,6 +7,7 @@ import { patio, plaza } from '../08-bahia/plaza.ts'
 import { terreno } from '../08-bahia/terreno.ts'
 import { resolver, type Edificio } from './barrios.ts'
 import { arboleda, jardinAndino } from './arboleda.ts'
+import { cerrarPaso, cordillera } from './cordillera.ts'
 import { clamp, world } from './camara.ts'
 import { agua } from './agua.ts'
 import { muelle } from './muelle.ts'
@@ -36,9 +37,11 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
     ...art,
     key: zona,
     ground(g, f) {
+      const pieza = board.get(celda(f.cx, f.cz))
+      if (pieza?.def.kind === 'monte') return cordillera(g, pieza, board)
       art.ground(g, f)
       // El patio del edificio histórico queda a una sola cota.
-      const def = board.get(celda(f.cx, f.cz))?.def
+      const def = pieza?.def
       if (def && (esSitio(tipoDe(def)) || def.kind === 'linde' || (def.kind === 'soto' && variante(def) > 0))) {
         const pos = g.getAttribute('position')
         for (let i = 0; i < pos.count; i++) {
@@ -69,6 +72,7 @@ export function pintarCorte(g: Group) {
   const geo = (g.children[1] as Mesh).geometry
   if (!geo.userData.ribera) {
     geo.userData.ribera = true
+    cerrarPaso((g.children[0] as Mesh).geometry, geo)
     const pos = geo.getAttribute('position'),
       col = geo.getAttribute('color')
     for (let i = 0; i < pos.count; i++) {

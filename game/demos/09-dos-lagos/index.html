@@ -40,7 +40,18 @@
         <h1>Dos Lagos</h1>
         <p>Elegí una ficha y tocá un <b>+</b></p>
       </div>
-      <div id="recetas" role="group" aria-label="Próximos tríos" hidden></div>
+      <section id="objetivos" aria-label="Objetivos" hidden>
+        <div id="recetas" role="group" aria-label="Tríos de la partida"></div>
+        <section id="ampliado" aria-labelledby="nombreTrio" hidden>
+          <div class="cabeceraTrio">
+            <div><b id="nombreTrio"></b><small id="progresoTrio"></small></div>
+            <button id="cerrarTrio" aria-label="Cerrar objetivo"></button>
+          </div>
+          <div id="fichasTrio"></div>
+          <p id="pistaTrio"></p>
+          <div class="pieTrio"><strong id="premioTrio"></strong><button id="verRuta">Ver ruta</button></div>
+        </section>
+      </section>
       <section id="dock">
         <output aria-live="polite" id="toast" hidden></output>
         <nav aria-label="Cámara">

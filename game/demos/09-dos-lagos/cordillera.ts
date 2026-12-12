@@ -1,0 +1,276 @@
+import { Color, type BufferGeometry } from 'three'
+import { axialToWorld, neighbor } from '../../src/shared/hex.ts'
+import { createRng, fbm, valueNoise } from '../../src/shared/random.ts'
+import { variante } from '../../src/shared/variante.ts'
+import type { Board, Placed } from '../05-juego/rules.ts'
+import { APOTHEM, cornerOf, dirOf, R } from '../05-juego/terrain.ts'
+
+type Pico = readonly [x: number, z: number, alto: number, ancho: number, fondo: number]
+type Macizo = { nieve: number; picos: Pico[] }
+type Paso = { lado: number; nx: number; nz: number; alto: number; desvio: number; ancho: number; curva: number; hombro: number }
+
+// Son perfiles locales. La Semilla les da rumbo, asimetría y escala.
+// Todas las variantes conservan los mismos empalmes con las Celdas vecinas.
+const macizos: Macizo[] = [
+  // Cono volcánico, con una lengua de nieve hacia el faldeo.
+  {
+    nieve: 1.46,
+    picos: [
+      [0, 0, 3.77, 1.52, 1.44],
+      [-0.75, 0.21, 1.72, 0.75, 0.67],
+    ],
+  },
+  // Agujas de granito como las del Catedral.
+  {
+    nieve: 1.92,
+    picos: [
+      [-0.62, -0.08, 3.43, 0.59, 0.88],
+      [-0.03, 0.1, 4.39, 0.77, 1.01],
+      [0.61, -0.14, 3.18, 0.58, 0.91],
+      [0.89, 0.31, 2.12, 0.42, 0.59],
+    ],
+  },
+  // Dos cumbres separadas por una horqueta.
+  {
+    nieve: 1.69,
+    picos: [
+      [-0.47, 0.04, 3.74, 1.01, 1.23],
+      [0.52, -0.08, 3.35, 0.95, 1.35],
+      [0.38, 0.68, 1.84, 0.76, 0.65],
+    ],
+  },
+  // Domo glaciario con tres cimas anchas.
+  {
+    nieve: 1.27,
+    picos: [
+      [-0.54, -0.24, 3.14, 1.1, 1.17],
+      [0.08, 0.33, 3.57, 1.19, 1.16],
+      [0.52, -0.32, 3.27, 1.06, 1.2],
+    ],
+  },
+  // Filo bajo, dentado y alargado.
+  {
+    nieve: 1.64,
+    picos: [
+      [-0.92, -0.1, 1.7, 0.69, 0.89],
+      [-0.32, 0, 2.41, 1.02, 1.06],
+      [0.14, 0.05, 2.83, 1.15, 1.02],
+      [0.72, -0.12, 2.15, 0.8, 1],
+    ],
+  },
+  // Pirámide de roca con contrafuertes a distintas alturas.
+  {
+    nieve: 1.86,
+    picos: [
+      [-0.23, -0.17, 4.12, 1.01, 1.32],
+      [0.34, 0.16, 2.91, 1.14, 0.94],
+      [0.83, 0.36, 1.82, 0.79, 0.82],
+      [-0.53, 0.7, 2.17, 0.75, 0.69],
+    ],
+  },
+]
+
+const unidad = (x: number) => Math.min(1, Math.max(0, x))
+const suave = (x: number) => {
+  const t = unidad(x)
+  return t * t * (3 - 2 * t)
+}
+const vuelta = 2 * Math.PI
+const pasto = new Color(0x99b647),
+  bosque = new Color(0x4b773e)
+const basalto = new Color(0x534e65),
+  granito = new Color(0xb59a87),
+  laja = new Color(0x777084)
+const hielo = new Color(0xa4c8e3),
+  nieve = new Color(0xfffbeb)
+
+// El portezuelo pertenece a la pareja, independientemente de qué ficha
+// llegó primero. El desvío tiene signos opuestos en ambos ejes locales.
+function pasosDe(p: Placed, board: Board) {
+  const pasos: Paso[] = []
+  for (let lado = 0; lado < 6; lado++) {
+    const vecino = board.get(neighbor(p.cell, lado))
+    if (vecino?.def.kind !== 'monte') continue
+    const a = Math.min(p.def.id, vecino.def.id),
+      b = Math.max(p.def.id, vecino.def.id)
+    const rng = createRng(Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca6b) ^ (lado % 3))
+    const [nx, nz] = dirOf(lado)
+    pasos.push({
+      lado,
+      nx,
+      nz,
+      alto: 1.32 + rng() ** 1.55 * 1.16,
+      desvio: (rng() - 0.5) * 0.24 * (lado < 3 ? 1 : -1),
+      ancho: 0.79 + 0.075 * rng(),
+      curva: (rng() - 0.5) * 0.47,
+      hombro: rng() * 0.87 - 0.43,
+    })
+  }
+  return pasos
+}
+
+// El collado es casi horizontal en el cruce. Se va curvando y ensanchando
+// tierra adentro hasta unirse al macizo. La envolvente de varios filos
+// da los codos y las bifurcaciones sin sumar alturas en las intersecciones.
+function cresta(p: Paso, x: number, z: number) {
+  const avance = p.nx * x + p.nz * z
+  if (avance <= -0.18) return 0
+  const t = unidad(1 - avance / APOTHEM)
+  const s = 4 * t * (1 - t)
+  const eje = p.desvio * (1 - suave(t)) + s * s * p.curva
+  const d = Math.abs(p.nx * z - p.nz * x - eje) / (p.ancho + 0.54 * t)
+  if (d >= 1) return 0
+  const cota = p.alto + (1.89 - p.alto) * suave(t) + s * s * p.hombro
+  return cota * (1 - d) * (1 - 0.23 * d) * suave((avance + 0.18) / 0.48)
+}
+
+type Orilla = { i: number; angulo: number; compartida: boolean }
+
+// La grilla de Terreno tiene un pequeño solape para disimular juntas.
+// En su perímetro recuperamos las coordenadas sin solape para que ambos
+// lados de una misma arista consulten exactamente las mismas muestras.
+export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
+  const pos = g.getAttribute('position'),
+    rgb = g.getAttribute('color')
+  const [cx, cz] = axialToWorld(p.cell.q, p.cell.r, R)
+  const semilla = Math.imul(p.def.id + 627, 0x9e3779b1)
+  const azar = createRng(semilla)
+  const familia = (azar.int(0, macizos.length - 1) + variante(p.def)) % macizos.length
+  const perfil = macizos[familia]
+  const escala = 0.956 + azar() * 0.095
+  const rumbo = (azar() - 0.5) * Math.PI - (p.rot * Math.PI) / 3
+  const cos = Math.cos(rumbo),
+    sin = Math.sin(rumbo)
+  const pasos = pasosDe(p, board)
+  // Los tres Cerros que rodean un mismo valle comparten su altura.
+  // El radio se mantiene por debajo de la distancia a cualquier otra arista.
+  const valles = pasos
+    .filter((p) => pasos.some((q) => q.lado === (p.lado + 1) % 6))
+    .map(({ lado }) => {
+      const [x, z] = cornerOf(lado)
+      return { x, z, cota: 0.14 + valueNoise(cx + x, cz + z, 921) * 1.52 }
+    })
+  const orilla: Orilla[] = []
+  const puntos = new Float32Array(pos.count * 3)
+  // Una grilla hexagonal de n subdivisiones por arista tiene 6 n²
+  // triángulos. Al redondear en esa base, vecinos lejanos al origen
+  // también recuperan la misma muestra a pesar del redondeo de Float32.
+  const nLado = Math.round(Math.sqrt(g.index!.count / 18))
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i) - cx,
+      z = pos.getZ(i) - cz
+    const margen = APOTHEM - Math.max(Math.abs(x), 0.5 * Math.abs(x) + 0.5 * Math.sqrt(3) * Math.abs(z))
+    const borde = margen < 0.001
+    if (borde) {
+      const factor = APOTHEM / (APOTHEM - margen)
+      x *= factor
+      z *= factor
+      orilla.push({
+        i,
+        angulo: (Math.atan2(-z, x) - Math.PI / 6 + vuelta + 0.001) % vuelta,
+        compartida: pasos.some((paso) => paso.nx * x + paso.nz * z >= APOTHEM - 0.001),
+      })
+    }
+    const wx = borde ? (Math.round(((x + cx) * nLado) / APOTHEM) * APOTHEM) / nLado : x + cx
+    const wz = borde ? Math.round((z + cz) * nLado) / nLado : z + cz
+    if (borde) {
+      x = wx - cx
+      z = wz - cz
+    }
+    const fuerza = suave(margen / 0.53)
+    puntos[3 * i] = wx
+    puntos[3 * i + 1] = fuerza
+    puntos[3 * i + 2] = wz
+
+    const grano = fbm(wx * 3.8, wz * 3.8, 728) - 0.5
+    const u = cos * x + sin * z + grano * 0.14 * fuerza
+    const v = cos * z - sin * x + (valueNoise(wx * 2.2, wz * 2.2, 581) - 0.5) * 0.13 * fuerza
+    let altura = 0
+    for (const [a, b, h, ancho, fondo] of perfil.picos) {
+      const dx = Math.abs((u - a) / ancho),
+        dz = Math.abs((v - b) / fondo)
+      const d = Math.max(dx, dz) * 0.4 + Math.hypot(dx, dz) * 0.4 + (dx + dz) * 0.17
+      altura = Math.max(altura, h * (1 - d))
+    }
+    altura *= escala * fuerza
+    for (const paso of pasos) {
+      const distancia = APOTHEM - x * paso.nx - z * paso.nz
+      if (borde && distancia > 0.001) continue
+      altura = Math.max(altura, cresta(paso, x, z))
+    }
+    let valle = 0
+    for (const v of valles) {
+      const d2 = (v.x - x) ** 2 + (v.z - z) ** 2
+      valle = Math.max(valle, v.cota * suave(1.33 - d2 * 0.55))
+    }
+    altura += valle * unidad(1 - altura / 2.4)
+    // El perfil original llega intacto al bosque y a la orilla del lago.
+    // La escala de erosión es común a ambos lados del paso.
+    const base = pos.getY(i) * (1 - 0.42 * fuerza)
+    const roca = (grano * 0.33 + (valueNoise(wx * 6, wz * 6, 663) - 0.5) * 0.14) * suave(altura)
+    const y = Math.max(base, altura + roca)
+    pos.setY(i, Math.min(4.5, y))
+  }
+
+  g.computeVertexNormals()
+  const normal = g.getAttribute('normal')
+  orilla.sort((a, b) => a.angulo - b.angulo)
+  const alturas = orilla.map(({ i }) => pos.getY(i))
+  const n = orilla.length
+  // A ambos lados de un paso se comparte la pendiente transversal. En
+  // los vértices, donde pueden confluir tres celdas, se nivela el valle.
+  for (let j = 0; j < n; j++) {
+    const { i, compartida } = orilla[j]
+    if (!compartida) continue
+    if (j % (n / 6) === 0) {
+      normal.setXYZ(i, 0, 1, 0)
+      continue
+    }
+    const a = orilla[(j + n - 1) % n].i,
+      b = orilla[(j + 1) % n].i
+    const dx = puntos[3 * b] - puntos[3 * a],
+      dz = puntos[3 * b + 2] - puntos[3 * a + 2]
+    const pendiente = (pos.getY(a) - pos.getY(b)) / (dx * dx + dz * dz)
+    const m = 1 / Math.hypot(dx * pendiente, 1, dz * pendiente)
+    normal.setXYZ(i, dx * pendiente * m, m, dz * pendiente * m)
+  }
+  g.userData.cordillera = { familia, pasos: pasos.map((paso) => paso.lado), alturas }
+
+  const c = new Color()
+  for (let i = 0; i < pos.count; i++) {
+    const x = puntos[i * 3],
+      y = pos.getY(i),
+      z = puntos[i * 3 + 2],
+      fuerza = puntos[i * 3 + 1]
+    const rugosidad = fbm(x * 1.45, z * 1.45, 431) - 0.5
+    const pendiente = 1 - normal.getY(i)
+    const banda = Math.sin(y * 11 + x * 1.63 + z * 2.45 + rugosidad * 5)
+    const estria = valueNoise(x * 7 + y * 0.55, z * 7, 471) - 0.5
+    const umbral = 1.67 + (perfil.nieve - 1.67) * fuerza + 0.64 * pendiente + 1.04 * rugosidad + 0.53 * estria
+    const nevada = suave((y - umbral + 0.12) / 0.32)
+    c.copy(pasto)
+      .lerp(bosque, unidad(0.15 - rugosidad * 0.84 + y * 0.97))
+      .lerp(basalto, suave((y + 0.24 * pendiente + 0.24 * rugosidad - 0.25) / 0.58))
+      .lerp(granito, suave((y - 0.18) / 0.69) * unidad(0.62 + rugosidad + 0.19 * banda - 0.39 * pendiente))
+      .lerp(laja, suave(y - 0.44) * 0.27)
+      .multiplyScalar(0.98 + 0.16 * rugosidad + 0.16 * estria + 0.09 * banda)
+      .lerp(hielo, nevada)
+      .lerp(nieve, nevada * unidad(1.16 - 0.81 * pendiente + 0.36 * estria))
+    rgb.setXYZ(i, c.r, c.g, c.b)
+  }
+}
+
+// La pared lateral se genera antes de modificar la superficie. Prolongarla
+// hasta el filo evita que quede un hueco bajo la maqueta suspendida.
+export function cerrarPaso(suelo: BufferGeometry, pared: BufferGeometry) {
+  const alturas: number[] | undefined = suelo.userData.cordillera?.alturas
+  if (!alturas) return
+  const pos = pared.getAttribute('position')
+  for (let i = 0; i < alturas.length; i++) {
+    pos.setY(i * 6, alturas[i])
+    pos.setY(i * 6 + 3, alturas[i])
+    pos.setY(i * 6 + 4, alturas[(i + 1) % alturas.length])
+  }
+  pared.computeVertexNormals()
+}

@@ -57,14 +57,17 @@ type Paso = { accion: Accion; estado: Estado }
 export const esBarrio = (t: Pieza) => t === 'pueblo' || t === 'mercado' || t === 'refugio' || t === 'hosteria'
 export const esSitio = (t?: Pieza): t is 'termas' | 'chacra' | 'faro' => t === 'termas' || t === 'chacra' || t === 'faro'
 export const tipoDe = (def?: Ficha): Pieza | undefined => def?.tipo ?? (def?.kind as Pieza | undefined)
+export function cantidadDisenos(kind: Pieza) {
+  return kind === 'monte' ? 6 : kind === 'soto' ? 3 : esBarrio(kind) ? 256 : 1
+}
 export function ficha(kind: Pieza, n: number, design = 0) {
   const terreno = esBarrio(kind) ? 'pueblo' : esSitio(kind) ? 'pradera' : (kind as TileDef['kind'])
   const def: Ficha = tileOf(terreno, n)
   if (terreno !== kind) def.tipo = kind
   if (esBarrio(kind) || kind === 'soto' || kind === 'linde') def.edges.fill('pradera')
-  if (kind === 'soto') {
-    if (design < 0 || design > 2) return null
-    def.variante = design
+  if (kind === 'soto' || kind === 'monte') {
+    if (!Number.isInteger(design) || design < 0 || design >= cantidadDisenos(kind)) return null
+    if (design || kind === 'soto') def.variante = design
   } else if (!elegir(def, design)) return null
   return def
 }

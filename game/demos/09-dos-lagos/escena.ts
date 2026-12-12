@@ -140,6 +140,7 @@ export class Escena {
   private pulso?: { p: Vector3; t: number; tipo: Pieza }
   private asiento = new Asiento()
   private foco?: { cell: Axial; tipo: Pieza; obj?: Group; inicio: number; premio?: Premio }
+  private enlaces = new Map<Group, Group>()
   private ubicaciones = new Set<string>()
   private chosen?: Axial
   private aro?: Mesh
@@ -404,6 +405,11 @@ export class Escena {
   quitarFoco() {
     if (!this.foco) return
     if (this.foco.obj) {
+      for (const [original, previo] of this.enlaces) {
+        original.visible = true
+        release(previo)
+      }
+      this.enlaces.clear()
       release(this.foco.obj)
       this.camera.dirty = this.draw.shadowMap.needsUpdate = true
     }
@@ -420,9 +426,24 @@ export class Escena {
       obj.updateMatrixWorld(true)
       if (this.light === 'noche') this.windows(obj)
       if (this.invierno) nevar(obj, true)
+      // El paso pertenece a ambos Cerros. Reemplazar sólo los vecinos
+      // inmediatos durante la vista previa, sin editar el Mapa.
+      if (tipo === 'monte') {
+        for (const vecina of vecinas(cell)) {
+          if (tablero.get(vecina)?.def.kind !== 'monte') continue
+          const original = this.land.at(vecina)
+          if (!original) continue
+          const previo = maqueta(tablero, vecina, this.zona!, this.material)
+          this.scene.add(previo)
+          previo.updateMatrixWorld(true)
+          if (this.invierno) nevar(previo, true)
+          original.visible = false
+          this.enlaces.set(original, previo)
+        }
+      }
       const soporte = obj.children[0]
       if (soporte instanceof Group || soporte instanceof Mesh) contorno(soporte)
-      levantar(obj, this.still ? 250 : 0)
+      levantar(obj, this.still ? 250 : 0, this.enlaces.size > 0)
       this.camera.dirty = this.draw.shadowMap.needsUpdate = true
     } else if (!this.still) {
       const suelo = this.land.at(cell)
@@ -456,7 +477,7 @@ export class Escena {
     const c = this.camera
     if (c.busy || c.dirty || this.lastBusy) c.update(time)
     const foco = this.foco
-    const subiendo = !!foco?.obj && !this.still && levantar(foco.obj, time - foco.inicio)
+    const subiendo = !!foco?.obj && !this.still && levantar(foco.obj, time - foco.inicio, this.enlaces.size > 0)
     const colocacion = this.asiento.tick(time)
     const obras = this.obras.tick(time)
     const anim = obras || colocacion || subiendo
