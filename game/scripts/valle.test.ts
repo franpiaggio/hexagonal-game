@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { compatible, edgeOf, tileOf } from '../demos/05-juego/rules.ts'
+import { MAX_TURNS, Partida, START_TILES } from '../demos/06-valle/partida.ts'
+import { neighbor } from '../src/shared/hex.ts'
+import { createRng } from '../src/shared/random.ts'
+
+function snapshot(p: Partida) {
+  return {
+    save: p.save(),
+    score: p.score,
+    remaining: p.remaining,
+    queue: p.queue,
+    goals: p.goals,
+    board: [...p.board.cells],
+    villages: [...p.board.villages],
+  }
+}
+
+test('mapa inicial, encargos y rotación de las tres fichas', () => {
+  const p = new Partida(1)
+  for (const { cell, def, rot } of p.board.cells.values()) {
+    for (let k = 0; k < 6; k++) {
+      const n = p.board.get(neighbor(cell, k))
+      if (n) assert.ok(compatible(edgeOf(def, rot, k), edgeOf(n.def, n.rot, k + 3)))
+    }
+  }
+  assert.deepEqual(
+    p.goals.map((g) => [g.id, g.value, g.target]),
+    [
+      ['bosque', 5, 7],
+      ['agua', 0, 1],
+      ['pueblo', 3, 4],
+    ],
+  )
+  assert.deepEqual(
+    p.queue.map((d) => d.kind),
+    ['linde', 'recodo', 'pueblo'],
+  )
+  const initial = snapshot(p)
+  p.cycle(-1)
+  assert.deepEqual(
+    p.queue.map((d) => d.kind),
+    ['pueblo', 'linde', 'recodo'],
+  )
+  p.cycle(4)
+  assert.deepEqual(snapshot(p), initial)
+  assert.equal(p.undo(), false)
+})
+
+test('no se puede pisar otra ficha, cortar el río ni colocar fuera del mapa', () => {
+  const p = new Partida(2)
+  const before = snapshot(p)
+  for (const cell of [
+    { q: 0, r: 0 },
+    { q: 3, r: -3 },
+    { q: 9, r: 10 },
+    { q: 0.5, r: 1 },
+  ]) {
+    assert.equal(p.preview(cell, 0).valid, false)
+    assert.equal(p.place(cell, 0), null)
+  }
+  assert.equal(p.place({ q: -3, r: 1 }, NaN), null)
+  assert.deepEqual(snapshot(p), before)
+})
+
+test('cerrar el último borde de una vecina paga una vez y se puede deshacer', () => {
+  const p = new Partida(3)
+  const cell = { q: -3, r: 1 }
+  const before = snapshot(p)
+  const preview = p.preview(cell, 5)
+  assert.equal(preview.matches, 3)
+  assert.deepEqual(preview.rings, [{ q: -2, r: 1 }])
+  assert.equal(preview.points, 90)
+  assert.equal(preview.tiles, 1)
+  assert.deepEqual(p.place(cell, -1), preview)
+  assert.equal(p.place(cell, 5), null)
+  assert.equal(p.goals[0].value, 6)
+  assert.equal(p.score, 90)
+  assert.equal(p.remaining, START_TILES)
+  assert.ok(p.undo())
+  assert.deepEqual(snapshot(p), before)
+})
+
+test('un encaje perfecto conserva también el premio por crecimiento del bosque', () => {
+  const p = new Partida(4)
+  const cell = { q: 10, r: 10 }
+  for (let k = 0; k < 6; k++) {
+    p.board.put(tileOf(k < 3 ? 'bosque' : 'pradera', 100 + k), 0, neighbor(cell, k))
+  }
+  p.board.settle()
+  const reward = p.place(cell, 0)!
+  assert.ok(reward.perfect)
+  assert.equal(reward.points, 60 + 30 + 20)
+  assert.equal(reward.tiles, 2)
+})
+
+test('continuar el curso y cerrarlo en el lago paga dos etapas distintas', () => {
+  const p = new Partida(5)
+  p.cycle()
+  const before = snapshot(p)
+  const first = p.place({ q: 3, r: -3 }, 0)!
+  assert.deepEqual(
+    first.goals.map((g) => [g.id, g.stage]),
+    [['agua', 1]],
+  )
+  assert.deepEqual(
+    p.queue.map((d) => d.kind),
+    ['pueblo', 'linde', 'lago1'],
+  )
+  p.cycle(2)
+  const next = p.place({ q: 4, r: -3 }, 3)!
+  assert.deepEqual(
+    next.goals.map((g) => [g.id, g.stage]),
+    [['agua', 2]],
+  )
+  assert.equal(next.basins.length, 1)
+  assert.equal(next.tiles, 4)
+  assert.equal(p.goals[1].stage, 3)
+  assert.equal(p.goals[1].value, 1)
+  assert.ok(p.undo())
+  assert.ok(p.undo())
+  assert.deepEqual(snapshot(p), before)
+})
+
+test('mirar otros pueblos no cambia el pedido ni el premio de la jugada', () => {
+  const p = new Partida(6)
+  const control = new Partida(p.seed)
+  p.cycle(2)
+  control.cycle(2)
+  const cell = { q: 3, r: -1 }
+  const preview = p.preview(cell, 0)
+  for (let k = 0; k < 6; k++) p.preview({ q: -2, r: -1 }, k)
+  assert.equal(preview.points, 150)
+  assert.equal(preview.tiles, 3)
+  assert.equal(preview.linked.length, 1)
+  assert.equal(preview.goals[0].id, 'pueblo')
+  assert.deepEqual(p.place(cell, 0), preview)
+  assert.deepEqual(control.place(cell, 0), preview)
+  assert.deepEqual(snapshot(p), snapshot(control))
+})
+
+test('partidas completas sin fichas imposibles y con guardado reproducible', () => {
+  for (const seed of [0, 10, 0xffffffff]) {
+    const p = new Partida(seed)
+    const rng = createRng(seed)
+    while (!p.ended) {
+      assert.equal(p.queue.length, Math.min(3, p.remaining))
+      assert.ok(p.turn + p.remaining <= MAX_TURNS)
+      for (const def of p.queue) assert.ok(p.board.fitsAnywhere(def))
+      p.cycle(rng.int(0, p.queue.length - 1))
+      const def = p.queue[0]
+      const open = rng.shuffle(p.board.open())
+      const rot = [0, 1, 2, 3, 4, 5]
+      const c = open.find((c) => rot.some((r) => p.board.fit(def, r, c).valid))!
+      const r = rot.find((r) => p.board.fit(def, r, c).valid)!
+      const score = p.score
+      const left = p.remaining
+      const preview = p.preview(c, r)
+      assert.deepEqual(p.place(c, r), preview)
+      assert.equal(p.score, score + preview.points)
+      assert.equal(p.remaining, left - 1 + preview.tiles)
+      if (p.turn === 12) {
+        p.cycle()
+        assert.deepEqual(snapshot(Partida.load(p.save())!), snapshot(p))
+      }
+    }
+    assert.equal(p.remaining, 0)
+    assert.ok(p.turn >= START_TILES && p.turn <= MAX_TURNS)
+    assert.equal(p.place(p.board.open()[0], 0), null)
+    const restored = Partida.load(p.save())!
+    assert.deepEqual(snapshot(restored), snapshot(p))
+    assert.ok(restored.undo())
+    assert.ok(p.undo())
+    assert.deepEqual(snapshot(restored), snapshot(p))
+    assert.equal(restored.ended, false)
+  }
+})
+
+test('se pueden completar las nueve etapas y se respeta el límite de premios', () => {
+  const p = new Partida(1)
+  const rng = createRng(p.seed)
+  const stages: string[] = []
+  let bonuses = 0
+  // De las ocho posiciones con más bordes coincidentes, elegir la de mayor puntaje.
+  while (!p.ended) {
+    const candidates = []
+    for (const c of p.board.open()) {
+      for (let r = 0; r < 6; r++) {
+        const fit = p.board.fit(p.queue[0], r, c)
+        if (fit.valid) candidates.push({ c, r, rank: fit.edges.filter((e) => e === 'match').length + rng() })
+      }
+    }
+    const best = candidates
+      .sort((a, b) => b.rank - a.rank)
+      .slice(0, 8)
+      .map(({ c, r }) => ({ c, r, points: p.preview(c, r).points }))
+      .sort((a, b) => b.points - a.points)[0]
+    const out = p.place(best.c, best.r)!
+    stages.push(...out.goals.map((g) => g.id + g.stage))
+    bonuses += out.tiles
+    assert.ok(p.turn <= MAX_TURNS)
+  }
+  assert.equal(stages.length, 9)
+  assert.equal(new Set(stages).size, 9)
+  assert.ok(p.goals.every((g) => g.done))
+  assert.equal(bonuses, MAX_TURNS - START_TILES)
+  assert.equal(p.turn, MAX_TURNS)
+})
+
+test('se rechazan datos dañados y jugadas imposibles del guardado', () => {
+  const valid = JSON.parse(new Partida(7).save())
+  for (const moves of [[[0, 0, 0, 0]], [[3, -3, 1, 5]], [[0, -3, 1, 9]], ['x'], Array(MAX_TURNS + 1).fill([])]) {
+    assert.equal(Partida.load(JSON.stringify({ ...valid, moves })), null)
+  }
+  for (const raw of ['', '{', 'null', '{}', JSON.stringify({ ...valid, shift: 3 })]) assert.equal(Partida.load(raw), null)
+})

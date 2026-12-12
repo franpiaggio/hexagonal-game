@@ -15,6 +15,7 @@
       .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
       .card { display: flex; flex-direction: column; gap: 6px; padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
       .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+      .card.featured { grid-column: 1 / -1; border-color: var(--accent); }
       .card .step { color: var(--accent); font-size: 13px; font-weight: 600; }
       .card .name { font-size: 18px; font-weight: 600; }
       .card .desc { color: var(--muted); font-size: 14px; }
@@ -35,11 +36,16 @@
   <body>
     <main>
       <h1>Hexagonal · Patagonia en miniatura</h1>
-      <p class="lead">Piezas del kit, el generador original y el prototipo de juego.</p>
+      <p class="lead">Elegí una partida o explorá las piezas del paisaje.</p>
 
       <div class="cards">
+        <a class="card featured" href="./demos/06-valle/">
+          <span class="step">06 · Celular y escritorio</span>
+          <span class="name">Valle Austral</span>
+          <span class="desc">Extendé los bosques, llevá los ríos a un lago y uní los pueblos del valle. Probá cada jugada antes de colocar la ficha y retomá la partida cuando quieras.</span>
+        </a>
         <a class="card" href="./demos/05-juego/">
-          <span class="step">Juego</span>
+          <span class="step">05 · Tres mapas</span>
           <span class="name">Juego de fichas</span>
           <span class="desc">Elegís una ficha de tres y armás el paisaje: ríos de la naciente al lago, pueblos que crecen, bosques que se unen. Tres mapas con objetivos.</span>
         </a>

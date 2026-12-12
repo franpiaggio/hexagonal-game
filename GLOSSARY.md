@@ -5,11 +5,11 @@ Una posición de la grilla hexagonal del mundo, identificada por sus coordenadas
 _Avoid_: tile (cuando se habla de lógica), casilla, hex suelto
 
 **Mapa**
-El conjunto rectangular de celdas que forma un mundo generado a partir de una semilla.
+El conjunto de Celdas de un mundo. Puede ser rectangular en los generadores o crecer de a una ficha en las demos jugables.
 _Avoid_: nivel (choca con Nivel de altura), escenario
 
 **Semilla**
-El valor que determina por completo el resultado de la generación de un Mapa.
+El valor que permite repetir la generación de un Mapa. En Valle Austral determina el reparto y los pedidos de los pueblos para una misma secuencia de jugadas.
 _Avoid_: seed (en prosa en español)
 
 **Nivel de altura**
@@ -25,5 +25,26 @@ Un objeto visual ubicado sobre el Terreno (árbol, roca, casa) y asociado a una 
 _Avoid_: decoración, asset (en sentido de objeto del mundo)
 
 **Overlay de grilla**
-Los contornos de Celdas dibujados encima del Terreno, solo al hacer hover, al seleccionar o en modo debug.
+Los contornos de Celdas que aparecen al señalar o seleccionar una posición, en modo de depuración o para mostrar dónde puede entrar una ficha.
 _Avoid_: wireframe, grid helper
+
+**Ficha**
+Una pieza de paisaje con seis bordes que se puede girar y colocar en una Celda.
+
+**Pila**
+La reserva de fichas disponibles para jugar. En Valle Austral, el contador incluye las fichas que se ven en la mano.
+
+**Mano**
+Las fichas que se pueden elegir en el turno actual. En la demo 05 se renuevan las tres. En la 06 se conservan las que todavía entran en el Mapa.
+
+**Encargo**
+Un objetivo de Bosque, Agua o Pueblos que avanza en tres etapas. Cada etapa paga una recompensa una sola vez.
+
+**Cuenca cerrada**
+Un curso de agua que conecta una naciente con un lago y tiene todos sus brazos de río conectados.
+
+**Encaje perfecto**
+En las demos 05 y 06, una jugada en la que la ficha nueva toca al menos cuatro vecinas y coinciden todos los bordes en contacto.
+
+**Anillo cerrado**
+En Valle Austral, el resultado de completar los seis bordes de una ficha que ya estaba en el Mapa con seis coincidencias.

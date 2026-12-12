@@ -1,0 +1,96 @@
+# 06 · Valle Austral
+
+Partís de un lago entre cumbres nevadas, dos bosques y tres pueblos conectados. Tenés **30 fichas** para ampliar el valle. Con buenos encajes y encargos cumplidos podés llegar a **60 turnos**.
+
+## Probar la demo
+
+Desde la raíz del repo, con Node 22 y pnpm 10, ejecutá estos comandos.
+
+```bash
+cd game
+pnpm install --frozen-lockfile
+pnpm dev --host
+```
+
+Abrí `/demos/06-valle/` en el servidor de Vite o elegí **Valle Austral** en el [índice](../../index.html). Para probarla en un celular conectado a la misma red, usá la dirección de red que muestra Vite con esa misma ruta.
+
+**Primera jugada.** Elegí **Recodo**, tocá el único `+` junto a la salida del río y confirmá con **Colocar**. Después elegí **Bahía** y probala en el extremo nuevo. Al cerrar el curso hasta el lago completás la segunda etapa de Agua.
+
+## Controles
+
+En vertical, la mano queda abajo y los encargos arriba. Al girar el celular en horizontal, la mano pasa al costado derecho. Tocá un encargo y elegí **Ver en el mapa** para ver el contorno de la zona. Si tocás un pueblo, aparece su pedido. Al tocar un bosque o un río, se marca su extensión. Desde el menú podés consultar **Cómo jugar**, silenciar los efectos o empezar otra partida.
+
+| Acción | Celular | Escritorio |
+| --- | --- | --- |
+| Elegir ficha | Tocá una miniatura | Clic o `1`, `2`, `3` |
+| Probar una posición | Tocá una Celda con `+` | Clic en el `+` |
+| Girar la ficha 60° | Tocá la vista previa, la miniatura activa o el botón de giro | `Q` y `E` para ambos sentidos, o clic derecho |
+| Confirmar | **Colocar** | **Colocar** o `Enter` |
+| Cancelar la vista previa | Botón de la cruz | `Esc` |
+| Deshacer la última jugada | Flecha de deshacer | `Z` |
+| Mover y acercar el mapa | Arrastrá con un dedo y separá o juntá dos dedos | Arrastrá y usá la rueda |
+| Girar la cámara 60° | Botón **Girar el mapa** | Mismo botón |
+| Volver a ver todo el mapa | Botón **Ver todo el mapa** | Mismo botón o `F` |
+
+## Cómo se juega
+
+Cada `+` indica que la ficha elegida entra en esa Celda con al menos un giro. Al tocarlo, el juego propone la orientación con más coincidencias y muestra los puntos y fichas que ganarías. Podés cambiar de posición, de giro o de ficha sin gastar un turno.
+
+- **Verde** suma 10 puntos por borde coincidente. Un río también puede desembocar en un lago.
+- **Naranja** permite apoyar la ficha sin sumar por ese borde. Pradera, bosque y montaña pueden tocarse.
+- **Rojo** impide colocar la ficha. Agua y camino tienen que continuar por bordes compatibles.
+
+El agua se extiende desde otro borde de agua y los caminos desde otro camino. Una naciente puede empezar un río. Un pueblo o un mirador pueden abrir un camino. Para colocar un puente alcanza con conectar el camino o el río, siempre que todos los bordes en contacto sean compatibles.
+
+Al confirmar gastás una ficha de la pila. La mano conserva las otras dos si todavía entran en algún lugar del mapa y se repone hasta tener tres, o menos si quedan pocas. El contador incluye las fichas de la mano.
+
+### Encargos
+
+Cada etapa cumplida suma **100 puntos y hasta 2 fichas**. Una misma jugada puede completar varias etapas.
+
+| Encargo | Etapa 1 | Etapa 2 | Etapa 3 |
+| --- | --- | --- | --- |
+| Bosque | Unir 7 fichas por bordes de bosque | Llegar a 10 en un solo bosque | Llegar a 14 |
+| Agua | Agregar una ficha de río o lago | Cerrar una cuenca | Cerrar dos cuencas en total |
+| Pueblos | Tener 4 pueblos conectados | Llegar a 6 | Llegar a 8 |
+
+Una cuenca se cierra cuando la naciente llega al lago y ningún brazo del río queda abierto. Un pueblo cuenta si está unido por camino a otro pueblo o a un mirador. Dos pueblos vecinos que comparten tierra o camino forman un barrio y cuentan como conectados.
+
+### Otros premios
+
+| Jugada | Puntos extra | Fichas extra |
+| --- | ---: | ---: |
+| Encaje perfecto de la ficha nueva con cuatro o más vecinas | 30 | 1 |
+| Cerrar un anillo de seis coincidencias alrededor de una ficha anterior | 60 | 1 |
+| Cada grupo de cuatro fichas que suma un bosque | 20 | 1 |
+| Conectar por primera vez un pueblo o mirador con otro destino | 20 | 1 por destino nuevo |
+| Hacer crecer un pueblo al cumplir su pedido de agua, leña, pasto o camino | 40 | 2 por crecimiento |
+| Cerrar una cuenca | 40 | 2 |
+
+Los premios se suman. Podés ganar hasta 30 fichas extra en toda la partida. Cuando alcanzás ese límite seguís sumando puntos. La partida continúa después de la novena etapa y termina al agotarse la pila. Elegí **Recorrer el valle** para ver cómo quedó el mapa.
+
+## Guardado
+
+El navegador guarda la partida al cambiar de ficha, colocar, deshacer o reiniciar. Al volver, recuperás la mano y el historial de jugadas. La posición de la cámara y las vistas previas sin confirmar son temporales. **Nueva partida** reemplaza la partida guardada y conserva el récord.
+
+Se usa `localStorage` del mismo navegador y origen. Si está bloqueado, podés jugar durante la sesión. La partida se reconstruye con la Semilla, las jugadas válidas y el orden de la mano.
+
+## Implementación y pruebas
+
+La demo reutiliza el [tablero y las reglas de la 05](../05-juego/rules.ts) y la [generación de Terreno](../05-juego/terrain.ts). Los cambios de esta versión viven en `game/demos/06-valle/`.
+
+| Archivo | Responsabilidad |
+| --- | --- |
+| [mapa.ts](mapa.ts) y [partida.ts](partida.ts) | Mapa inicial, reparto, encargos, puntaje, vista previa y guardado. La lógica de la partida funciona sin Three.js. |
+| [main.ts](main.ts) y [style.css](style.css) | Gestos, teclado, mano, encargos y distribución de controles según la orientación. |
+| [vista.ts](vista.ts) y [software.ts](software.ts) | Cámara ortográfica, selección y miniaturas. Si el navegador no ofrece WebGL 2, la CPU dibuja las mismas mallas en Canvas 2D y la imagen queda estática entre interacciones. |
+| [paisaje.ts](paisaje.ts), [vegetacion.ts](vegetacion.ts) y [pueblos.ts](pueblos.ts) | Relieve, nieve, costas, vegetación, casas, muelles, puentes y miradores. En WebGL 2 el agua tiene reflejos animados. |
+| [sonido.ts](sonido.ts) | Efectos de madera y cuerdas generados con Web Audio a partir de la primera interacción. |
+
+Desde `game/`, ejecutá las [pruebas de Valle Austral](../../scripts/valle.test.ts), las reglas compartidas y la compilación de todas las demos.
+
+```bash
+pnpm test:valle
+pnpm test:juego
+pnpm build
+```

@@ -1,14 +1,12 @@
 # Hexagonal Game · Patagonia en miniatura
 
-Juego de navegador sobre una grilla hexagonal, ambientado en paisajes patagónicos con aspecto de maqueta fotografiada. Está hecho con Three.js, TypeScript y Vite. Los modelos y la dirección visual se producen en Blender.
+**[06 · Valle Austral](game/demos/06-valle/README.md)** es la demo jugable para celular y escritorio. Armá un paisaje patagónico con fichas hexagonales, extendé el bosque, llevá el río hasta un lago y uní pueblos. Cada encargo cumplido te da puntos y puede alargar la partida.
 
-**Estado (diciembre de 2026):** hay un motor visual en prototipo y un primer prototipo de mecánica, en el que se colocan fichas haciendo coincidir sus bordes. El género y el gameplay definitivos todavía no están decididos.
+Para probarla, [levantá el servidor de desarrollo](#el-juego-game) y abrí `/demos/06-valle/`. La [demo 05](game/demos/05-juego/README.md) conserva sus tres mapas con objetivos.
 
-### ▶ [Ver las demos en vivo](https://franpiaggio.github.io/hexagonal-game/)
+El juego usa Three.js, TypeScript y Vite. El proyecto combina estudios de arte en Blender con Terreno y Props generados en el navegador.
 
-- [Pila de fichas](https://franpiaggio.github.io/hexagonal-game/demos/03-pila-de-fichas/): prototipo de mecánica.
-- [Patagonia · generador](https://franpiaggio.github.io/hexagonal-game/demos/01-patagonia-generador/): paisajes procedurales con tilt-shift.
-- [Inspector de piezas](https://franpiaggio.github.io/hexagonal-game/demos/04-inspector/): las fichas y casas del kit, una por una.
+[Ver las demos publicadas en GitHub Pages](https://franpiaggio.github.io/hexagonal-game/)
 
 ![Atlas patagónico, demo web](docs/previews/atlas-web-refinado.jpg)
 
@@ -30,8 +28,10 @@ Requiere Node 22 y pnpm 10.
 ```bash
 cd game
 pnpm install --frozen-lockfile
-pnpm dev          # http://localhost:5173: índice con todas las demos
+pnpm dev          # http://localhost:5173/ abre el índice de demos
 pnpm build        # tsc + vite build en game/dist
+pnpm test:valle   # partida, encargos y guardado de la 06
+pnpm test:juego   # reglas compartidas con la 05
 pnpm test:atlas   # tests del generador del atlas (node --test)
 ```
 
@@ -39,8 +39,10 @@ Por ahora el juego es una serie de **demos independientes**. Cada una es una pá
 
 | Demo | Para qué sirve hoy |
 | --- | --- |
-| [03 · Pila de fichas](game/demos/03-pila-de-fichas/README.md) | **Prototipo de mecánica vigente.** Se saca una ficha, se gira y se apoya. Los bordes coincidentes suman puntos y el agua solo conecta con agua. Las reglas están en `rules.ts`, sin Three.js. |
+| [06 · Valle Austral](game/demos/06-valle/README.md) | **Juego para celular y escritorio.** Vista previa, controles táctiles, nueve etapas de encargos y guardado local. Usa WebGL 2 o dibuja las mismas mallas con la CPU en Canvas. |
+| [05 · Juego de fichas](game/demos/05-juego/README.md) | Tres mapas con objetivos, pueblos que crecen, ríos y caminos. En cada turno elegís una ficha de tres y descartás las otras dos. Incluye un modo automático. |
 | [04 · Inspector de piezas](game/demos/04-inspector/README.md) | Herramienta de debug para el kit: mallas, materiales, texturas, tipos de borde y giro. |
+| [03 · Pila de fichas](game/demos/03-pila-de-fichas/README.md) | Primer prototipo de colocación. Girás una ficha del kit de Blender y sumás puntos por los bordes que coinciden. |
 | [02 · Atlas patagónico](game/demos/02-atlas-patagonico/README.md) | **Referencia visual vigente.** Generador procedural de mundos pequeños con tilt-shift, cámara orbital, terreno en un worker y calidad adaptativa. |
 | [01 · Patagonia · generador](game/demos/01-patagonia-generador/README.md) | Primer generador de dioramas para redes, con 5 climas. Panel de debug con `?debug`. |
 | 00 · Hex grid base | Scaffold inicial. |
@@ -53,7 +55,7 @@ game/
 ├── demos/NN-nombre/      Una demo por carpeta, con su README
 ├── src/shared/           Código común: hex.ts (coordenadas), random.ts (semillas), base.css
 ├── public/assets/        GLB optimizados (fichas/, patagonia/, atlas/) generados por scripts
-├── scripts/              Exportan y optimizan assets desde models/; tests del atlas
+├── scripts/              Exportación de assets y pruebas de las demos 02, 05 y 06
 └── vite.config.ts        Multipágina automática, base relativa
 ```
 
