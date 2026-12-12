@@ -37,7 +37,7 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   margin: 0;
-  background: linear-gradient(#ffe1ab, #8cb8b1 35%, #649497 80%, #456763);
+  background: linear-gradient(#d89478, #548084 24%, #0c666b 42%, #165559 80%, #39352e);
 }
 html {
   overscroll-behavior: none;
@@ -90,6 +90,7 @@ strong {
   font-weight: 800;
 }
 #game,
+#shore,
 #topo {
   position: absolute;
   inset: 0;
@@ -104,8 +105,31 @@ strong {
 #game.drag {
   cursor: grabbing !important;
 }
-#topo {
+#topo,
+#shore {
   pointer-events: none;
+  overflow: hidden;
+}
+#andes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#shore::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 58% 44% at 50% 44%, #152e4673, transparent 93%),
+    linear-gradient(0deg, #1a192b38, transparent 21%, transparent 94%, #251e3526);
+}
+@media (orientation: landscape) {
+  #shore::after {
+    background:
+      radial-gradient(ellipse 34% 58% at 50% 40%, #0a334a9e, #163c505c 60%, transparent 98%),
+      linear-gradient(0deg, #2926383d, transparent 23%, transparent 90%, #29273b29);
+  }
 }
 header {
   position: absolute;

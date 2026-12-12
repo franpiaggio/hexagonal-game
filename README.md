@@ -1,8 +1,9 @@
 # Hexagonal Game · Patagonia en miniatura
 
-**[06 · Valle Austral](game/demos/06-valle/README.md)** es la demo jugable para celular y escritorio. Armá un paisaje patagónico con fichas hexagonales, extendé el bosque, llevá el río hasta un lago y uní pueblos. Cada encargo cumplido te da puntos y puede alargar la partida.
+Armá un paisaje patagónico con fichas hexagonales. Podés jugar desde el celular o la compu. [Levantá el servidor de desarrollo](#el-juego-game) y elegí una partida en el índice.
 
-Para probarla, [levantá el servidor de desarrollo](#el-juego-game) y abrí `/demos/06-valle/`. La [demo 05](game/demos/05-juego/README.md) conserva sus tres mapas con objetivos.
+- **[07 · Patagonia en miniatura](game/demos/07-patagonia/README.md)** · `/demos/07-patagonia/`. Elegí uno de tres Mapas y conseguí las tres estrellas. Cada turno recibís tres fichas nuevas.
+- **[06 · Valle Austral](game/demos/06-valle/README.md)** · `/demos/06-valle/`. Extendé el bosque, llevá el río hasta un lago y uní pueblos. Conservás las fichas que todavía entran en el valle.
 
 El juego usa Three.js, TypeScript y Vite. El proyecto combina estudios de arte en Blender con Terreno y Props generados en el navegador.
 
@@ -28,18 +29,21 @@ Requiere Node 22 y pnpm 10.
 ```bash
 cd game
 pnpm install --frozen-lockfile
-pnpm dev          # http://localhost:5173/ abre el índice de demos
-pnpm build        # tsc + vite build en game/dist
-pnpm test:valle   # partida, encargos y guardado de la 06
-pnpm test:juego   # reglas compartidas con la 05
-pnpm test:atlas   # tests del generador del atlas (node --test)
+pnpm dev             # http://localhost:5173/ abre el índice de demos
+pnpm build           # tsc + vite build en game/dist
+pnpm test:wfc        # construcciones, lotes, propagación y retroceso
+pnpm test:patagonia  # reparto, objetivos, deshacer y guardado de la 07
+pnpm test:valle      # partida, encargos, gestos y guardado de la 06
+pnpm test:juego      # reglas compartidas con la 05
+pnpm test:atlas      # tests del generador del atlas (node --test)
 ```
 
 Por ahora el juego es una serie de **demos independientes**. Cada una es una página de Vite: cualquier carpeta de `game/demos/` que tenga `index.html` entra sola en el build.
 
 | Demo | Para qué sirve hoy |
 | --- | --- |
-| [06 · Valle Austral](game/demos/06-valle/README.md) | **Juego para celular y escritorio.** Vista previa, controles táctiles, nueve etapas de encargos y guardado local. Usa WebGL 2 o dibuja las mismas mallas con la CPU en Canvas. |
+| [07 · Patagonia en miniatura](game/demos/07-patagonia/README.md) | Maqueta 3D con los tres Mapas y las reglas de la 05. Cámara táctil, vista previa, deshacer, guardado por Mapa y modo automático independiente. |
+| [06 · Valle Austral](game/demos/06-valle/README.md) | Nueve etapas de encargos y guardado local. El fondo ilustrado se adapta a tres proporciones de pantalla, con destellos en el lago y hojas que caen. |
 | [05 · Juego de fichas](game/demos/05-juego/README.md) | Tres mapas con objetivos, pueblos que crecen, ríos y caminos. En cada turno elegís una ficha de tres y descartás las otras dos. Incluye un modo automático. |
 | [04 · Inspector de piezas](game/demos/04-inspector/README.md) | Herramienta de debug para el kit: mallas, materiales, texturas, tipos de borde y giro. |
 | [03 · Pila de fichas](game/demos/03-pila-de-fichas/README.md) | Primer prototipo de colocación. Girás una ficha del kit de Blender y sumás puntos por los bordes que coinciden. |
@@ -55,7 +59,7 @@ game/
 ├── demos/NN-nombre/      Una demo por carpeta, con su README
 ├── src/shared/           Código común: hex.ts (coordenadas), random.ts (semillas), base.css
 ├── public/assets/        GLB optimizados (fichas/, patagonia/, atlas/) generados por scripts
-├── scripts/              Exportación de assets y pruebas de las demos 02, 05 y 06
+├── scripts/              Exportación de assets y pruebas de las demos 02, 05, 06 y 07
 └── vite.config.ts        Multipágina automática, base relativa
 ```
 

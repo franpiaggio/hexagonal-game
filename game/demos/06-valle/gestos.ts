@@ -14,6 +14,10 @@ export class Gestos {
   private previous: { center: Point; span: number; axis: Point } | null = null
   private zooming = false
 
+  get count() {
+    return this.fingers.size
+  }
+
   get active() {
     return this.fingers.size > 0
   }

@@ -1,3 +1,4 @@
+import { variante } from '../../src/shared/variante.ts'
 import {
   BufferGeometry,
   Color,
@@ -23,7 +24,7 @@ const land = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
 const blocks = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, flatShading: true })
 const objects = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
 const bank = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })
-const clock = { value: 0 }
+export const clock = { value: 0 }
 const lake = new ShaderMaterial({
   uniforms: { t: clock },
   vertexShader: `
@@ -196,13 +197,24 @@ function centreGeometry(g: BufferGeometry, f: Field) {
   return g
 }
 
-function build(p: Placed, fields: Field[], level: number) {
+// Variantes de la misma malla continua. La luz y las miniaturas también
+// se generan con la variante activa.
+export interface Art {
+  key: string
+  light: { sunDir: Vector3; sunColor: Color; sunIntensity: number; hemiSky: Color; hemiGround: Color; hemiIntensity: number }
+  flora(p: Placed, own: Field, fields: Field[], ground: BufferGeometry, town: BufferGeometry | null): BufferGeometry | null
+  town: typeof construcciones
+  ground: typeof tintGround
+  water: ShaderMaterial
+}
+function build(p: Placed, fields: Field[], level: number, art?: Art) {
   const own = fields[0]
   const { ground, soil, water } = buildTile(own, fields)
-  tintGround(ground, own)
+  const tint = art?.ground ?? tintGround
+  tint(ground, own)
   tintWall(soil)
-  const flora = vegetacion(p, own, fields, ground)
-  const town = construcciones(p, own, fields, level)
+  const town = (art?.town ?? construcciones)(p, own, fields, level)
+  const flora = art ? art.flora(p, own, fields, ground, town) : vegetacion(p, own, fields, ground)
   const group = new Group()
   if (town?.userData.chimneys) group.userData.chimneys = town.userData.chimneys
   const add = (g: BufferGeometry, m: Material, cast = false, receive = true) => {
@@ -214,7 +226,7 @@ function build(p: Placed, fields: Field[], level: number) {
   add(ground, own.shapes.peaks.length ? blocks : land, own.shapes.peaks.length > 0)
   add(soil, blocks, false, false)
   if (water) {
-    add(water, lake, false, false)
+    add(water, art?.water ?? lake, false, false)
     const wall = waterEdge(soil)
     if (wall) group.add(new Mesh(wall, bank))
   }
@@ -249,11 +261,12 @@ function field(p: Placed, board: Board) {
   )
 }
 
-export function miniature(p: Placed) {
-  return build(p, [fieldOf(p)], 1)
+export function miniature(p: Placed, art?: Art) {
+  return build(p, [fieldOf(p)], 1, art)
 }
 
 export class Landscape {
+  art?: Art
   readonly group = new Group()
   private views = new Map<string, { sig: string; mesh: Group }>()
 
@@ -269,17 +282,18 @@ export class Landscape {
       const adjacent = directions.map((k) => coord(neighbor(p.cell, k)))
       const level = board.villages.get(id)?.level ?? 1
       const sig = [
+        this.art?.key,
         level,
         ...[id, ...adjacent].map((a) => {
           const t = board.cells.get(a)
-          return t ? [t.def.id, t.def.kind, t.rot, fields.get(a)!.shapes.roads.length].join(':') : ''
+          return t ? [t.def.id, t.def.kind, variante(t.def), t.rot, fields.get(a)!.shapes.roads.length].join(':') : ''
         }),
       ].join('/')
       const previous = this.views.get(id)
       if (previous?.sig === sig) continue
       if (previous) release(previous.mesh)
       const around = adjacent.flatMap((a) => (fields.has(a) ? [fields.get(a)!] : []))
-      const mesh = build(p, [fields.get(id)!, ...around], level)
+      const mesh = build(p, [fields.get(id)!, ...around], level, this.art)
       this.group.add(mesh)
       this.views.set(id, { sig, mesh })
     }
@@ -294,7 +308,7 @@ export class Landscape {
       const n = board.get(neighbor(p.cell, k))
       return n ? [field(n, board)] : []
     })
-    return build(p, [field(p, board), ...around], 1)
+    return build(p, [field(p, board), ...around], 1, this.art)
   }
 
   bounds() {

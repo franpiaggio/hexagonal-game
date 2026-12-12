@@ -7,13 +7,16 @@ Bitácora de experimentos visuales. Cada demo vive en `game/demos/NN-nombre/`, t
 cd game
 pnpm install
 pnpm dev            # http://localhost:5173 → índice de demos
-pnpm test:valle     # reglas y guardado de Valle Austral
+pnpm test:wfc        # construcciones, lotes, propagación y retroceso
+pnpm test:patagonia # tres Mapas, reparto, objetivos y guardado de la 07
+pnpm test:valle     # encargos, gestos y guardado de la 06
 pnpm build          # dist/ con todas las demos (sitio estático)
 ```
 
 | # | Demo | Fecha | Tag | Qué prueba |
 |---|------|-------|-----|------------|
-| 06 | [Valle Austral](game/demos/06-valle/README.md) | 2026-12-12 | — | Juego para celular y escritorio. Mano de tres fichas, vista previa del puntaje, encargos por etapas, deshacer y guardado local. Paisaje con cumbres nevadas y pueblos costeros en WebGL 2 o Canvas. |
+| 07 | [Patagonia en miniatura](game/demos/07-patagonia/README.md) | 2026-12-12 | — | Maqueta 3D con los tres Mapas y las reglas de la 05. Mano nueva por turno, controles táctiles, guardado por Mapa y modo automático independiente. |
+| 06 | [Valle Austral](game/demos/06-valle/README.md) | 2026-12-12 | — | Valle con encargos por etapas. Conservás las fichas que todavía entran. Tres encuadres ilustrados de la cordillera, destellos en el lago y hojas que caen. |
 | 05 | [Juego de fichas](game/demos/05-juego/README.md) | 2026-12-09 | — | Juego: elegir 1 ficha de 3, terreno procedural continuo con la estética de la 01, ríos de la naciente al lago, pueblos que crecen, bosques que se unen, caminos y tres mapas con objetivos. |
 | 04 | [Inspector de piezas](game/demos/04-inspector/README.md) | 2026-11-25 | — | Debugger: cada ficha y casa por separado, objetos por material, aislar, wireframe, tipos de borde y giro. |
 | 03 | [Pila de fichas](game/demos/03-pila-de-fichas/README.md) | 2026-11-25 | — | Prototipo de mecánica: pila de fichas del kit, giro, bordes que coinciden, agua solo con agua, bonus de fichas y zonas. |

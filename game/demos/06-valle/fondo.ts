@@ -1,255 +1,119 @@
-import { agujas, ribera } from './cordillera.ts'
-import { createRng, fbm, valueNoise } from '../../src/shared/random.ts'
+import { encuadre } from './cordillera.ts'
+import { createRng } from '../../src/shared/random.ts'
 
-// A quiet lake below the cordillera. The horizon stays still when the board
-// pans. Draw once per layout, independently of both 3D render paths.
-export function fondo(canvas: HTMLCanvasElement) {
-  const w = innerWidth,
-    h = innerHeight,
-    d = Math.min(devicePixelRatio || 1, 1.8)
-  canvas.width = Math.round(w * d)
-  canvas.height = Math.round(h * d)
-  const ctx = canvas.getContext('2d')!
-  ctx.scale(d, d)
-  const rng = createRng(7342)
-  const tall = h >= w
-  const sky = h * (tall ? 0.232 : 0.284)
-  const u = Math.min(h * 0.00135, w * 0.0022)
-  const sun = w * (tall ? 0.7 : 0.76)
-  const sy = sky * 0.526
-  const path = (pts: number[][], color: string | CanvasGradient) => {
-    ctx.beginPath()
-    for (const [x, y] of pts) ctx.lineTo(x, y)
-    ctx.closePath()
-    ctx.fillStyle = color
-    ctx.fill()
+// The picture itself is static. Only a few ripples, sun flecks and leaves
+// are drawn on this transparent layer, below the game and its hit targets.
+export class Fondo {
+  private canvas: HTMLCanvasElement
+  private ctx: CanvasRenderingContext2D
+  private art: HTMLImageElement
+  private frame = encuadre(innerWidth, innerHeight)
+  private last = -Infinity
+  private motion = matchMedia('(prefers-reduced-motion: reduce)')
+  private lights: { x: number; y: number; size: number; phase: number; speed: number }[] = []
+  private lastRects: number[][] = []
+  constructor(art: HTMLImageElement, canvas: HTMLCanvasElement) {
+    this.art = art
+    this.canvas = canvas
+    this.ctx = canvas.getContext('2d')!
+    this.resize()
   }
-  const grad = (colors: [number, string][], a = 0, b = h) => {
-    const g = ctx.createLinearGradient(0, a, 0, b)
-    for (const [pos, color] of colors) g.addColorStop(pos, color)
-    return g
-  }
-  ctx.fillStyle = grad(
-    [
-      [0, '#83b4c2'],
-      [0.5, '#ffba96'],
-      [0.78, '#ffce82'],
-      [1, '#ffe5b6'],
-    ],
-    0,
-    sky,
-  )
-  ctx.fillRect(0, 0, w, sky + 1)
-
-  function glow(x: number, y: number, r: number, color: string) {
-    const fill = ctx.createRadialGradient(x, y, 0, x, y, r)
-    fill.addColorStop(0, color)
-    fill.addColorStop(1, 'rgba(255,202,123,0)')
-    ctx.fillStyle = fill
-    ctx.fillRect(x - r, y - r, r * 2, r * 2)
-  }
-  function oval(x: number, y: number, rx: number, ry: number, color: string) {
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
-    ctx.fill()
-  }
-
-  glow(sun, sy, sky * 0.91, '#fff6acdc')
-  oval(sun, sy, sky * 0.128, sky * 0.128, '#fff6cf')
-  for (let i = 0; i < 24; i++) {
-    const x = rng() * w,
-      y = rng() * sky * 0.64
-    const length = sky * (0.075 + rng() * 0.55)
-    for (let k = 0; k < 9; k++) {
-      const t = k / 9
-      oval(
-        x + t * length,
-        y + Math.cos(t * 5) * 1.4,
-        length * (0.08 + rng() * 0.19),
-        sky * (0.005 + rng() * 0.015),
-        'rgba(255,241,203,.16)',
-      )
-    }
-  }
-  for (let i = 0; i < 3; i++) {
-    const x = w * (0.458 + 0.04 * i),
-      y = sky * (0.44 - 0.065 * i + 0.029 * i * i),
-      s = (6 + i) * u
-    path(
-      [
-        [x - s, y - 2 * u],
-        [x - s * 0.4, y - 1.6 * u],
-        [x, y],
-        [x + s * 0.38, y - 2.8 * u],
-        [x + s, y - 3.5 * u],
-        [x + s * 0.35, y - 1.5 * u],
-        [x + 0.04 * s, y + 1.7 * u],
-        [x - 0.4 * s, y - 0.5 * u],
-      ],
-      '#5c5b58c4',
-    )
-  }
-
-  // Jagged massifs recede behind the closer, wooded foothills. Crests and
-  // facets share the same samples, keeping the snow attached at any aspect.
-  for (let layer = 0; layer < 3; layer++) {
-    if (layer === 2) agujas(ctx, w, sky)
-    const step = Math.max(1, Math.floor(w / 850))
-    const yAt = (x: number) => {
-      const t = x / w
-      const ridge = fbm(x / (sky * 0.69), layer * 2, 9341, 5)
-      const jag = 1 - Math.abs(2 * fbm(x / (sky * 0.31), 3, 114 + layer, 4) - 1)
-      const west = Math.max(0, 1 - Math.abs(t - 0.24) * 3.6)
-      const east = Math.max(0, 1 - Math.abs(t - 0.9) * 5)
-      const h0 =
-        layer === 0
-          ? 0.14 + ridge * 0.36 + jag * 0.055
-          : layer === 1
-            ? 0.07 + west * 0.245 + east * 0.195 + ridge * 0.31
-            : jag * 0.032 + ridge * 0.167 + Math.pow(Math.abs(t - 0.56) * 1.7, 1.9) * 0.207
-      return sky * (1 - h0)
-    }
-    const p: number[][] = []
-    for (let x = 0; x < w + step; x += step) p.push([x, yAt(x)])
-    const fill = layer === 0 ? '#bd9090' : layer === 1 ? '#887e89' : '#537578'
-    path(
-      [[0, sky + 2], ...p, [w, sky + 2]],
-      grad(
-        [
-          [0, fill],
-          [1, ['#ecb498', '#ac9693', '#81948e'][layer]],
-        ],
-        sky * 0.36,
-        sky,
-      ),
-    )
-    for (let i = 1; i < p.length; i++) {
-      const [x, y] = p[i],
-        [x0, y0] = p[i - 1]
-      const slope = yAt(x - 7) - yAt(x + 7)
-      if (layer < 2) {
-        const tip = sky * (0.04 + valueNoise(x / 22, layer, 8) * 0.235)
-        const k = sky * 0.707 - y
-        const snow = Math.max(0, Math.min(k, sky * 0.2) * (0.29 + valueNoise(x / 9, layer, 41) * 1.4))
-        path(
-          [
-            [x0, y0],
-            [x, y],
-            [x + tip * 0.5, y + tip],
-            [x0 + tip * 0.44, y0 + tip],
-          ],
-          slope > 0 ? '#eeb2966a' : '#49466b35',
-        )
-        if (snow > 0) {
-          path(
-            [
-              [x0 - 0.4, y0],
-              [x, y],
-              [x + snow * 0.5, y + snow],
-              [x0 + snow * 0.41 - 0.25, y0 + snow],
-            ],
-            slope > 0 ? '#ffe6c5e5' : '#edd8d3d9',
-          )
+  resize() {
+    const { scene, x, y, w, h } = (this.frame = encuadre(innerWidth, innerHeight))
+    Object.assign(this.art.style, { width: w + 'px', height: h + 'px', left: x + 'px', top: y + 'px' })
+    const d = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(1250000 / (innerWidth * innerHeight)))
+    this.canvas.width = Math.round(innerWidth * d)
+    this.canvas.height = Math.round(innerHeight * d)
+    this.ctx.setTransform(d, 0, 0, d, 0, 0)
+    this.lastRects = []
+    this.last = -Infinity
+    const rng = createRng(2845)
+    this.lights = scene.glints.flatMap(([u, v, spread, length]) =>
+      Array.from({ length: 19 }, () => {
+        const p = rng() ** 1.65
+        return {
+          x: x + w * (u + (rng() + rng() - 1) * spread * (0.55 + 0.6 * p)),
+          y: y + h * (v + p * length),
+          size: Math.max(1.2, w * spread * (0.026 + 0.078 * rng())),
+          phase: rng() * 6.28,
+          speed: 0.95 + 1.86 * rng(),
         }
-      } else {
-        ctx.fillStyle = '#537579'
-        ctx.fillRect(x, y - 3 * rng() * u, 1, 4 * u)
+      }),
+    )
+  }
+  tick(now: number) {
+    if (this.motion.matches || now - this.last < 72 || document.hidden) return
+    this.last = now
+    const t = now / 1000
+    const c = this.ctx
+    const { scene, x, y, w, h } = this.frame
+    for (const [left, top, width, height] of this.lastRects) c.clearRect(left, top, width, height)
+    this.lastRects.length = 0
+    const u = Math.min(innerWidth / 440, innerHeight / 620, 1.48)
+    const [sx, sy] = scene.sun
+    const sunX = x + sx * w,
+      sunY = y + sy * h,
+      r = 63 * u
+    const glow = c.createRadialGradient(sunX, sunY, 0, sunX, sunY, r)
+    glow.addColorStop(0, '#fff8bf')
+    glow.addColorStop(0.32, '#ffd17985')
+    glow.addColorStop(1, '#ffaa4200')
+    c.globalAlpha = 0.17 + 0.09 * Math.cos(t * 0.64)
+    c.fillStyle = glow
+    c.fillRect(sunX - r, sunY - r, 2 * r, 2 * r)
+    this.lastRects.push([sunX - r - 1, sunY - r - 1, 2 * r + 2, 2 * r + 2])
+    for (const [a, b, s, l] of scene.glints) {
+      this.lastRects.push([x + (a - 1.4 * s) * w - 12, y + b * h - 5, s * w * 2.8 + 24, l * h + 10])
+    }
+    c.fillStyle = '#ffefa5'
+    for (const light of this.lights) {
+      const a = light.speed * t + light.phase
+      const f = (0.5 + 0.5 * Math.cos(a)) ** 5
+      if (f < 0.04) continue
+      const px = light.x + Math.sin(a * 0.51) * light.size
+      const py = light.y + Math.sin(a) * u
+      c.globalAlpha = 0.62 * f
+      c.beginPath()
+      c.ellipse(px, py, light.size * (0.66 + 0.45 * f), 0.74 * u, 0, 0, Math.PI * 2)
+      c.fill()
+    }
+    // Each leaf follows a winding path towards the surface. The ring from
+    // its landing expands in perspective, then dissolves into the lake.
+    const [left, right, base] = scene.pool
+    for (let i = 0; i < 5; i++) {
+      const span = 13.4 + 1.8 * i
+      const cycle = (t / span + i * 0.384) % 1
+      if (cycle > 0.69) continue
+      const sign = i % 2 ? -1 : 1
+      const q = Math.min(1, cycle / 0.53)
+      const endX = x + w * ((sign > 0 ? left : right) + sign * (0.029 * i + 0.025))
+      const endY = y + h * (base - 0.035 * i)
+      const a = q * 11.2 + i * 7.4
+      const px = endX + sign * u * (Math.sin(a) * 19 - 74) * (1 - q)
+      const py = endY - (1 - q) * u * (131 + 11 * i) + u * 5 * Math.sin(a * 1.24) * (1 - q)
+      c.save()
+      c.translate(px, py)
+      if (q === 1) {
+        const k = (cycle - 0.53) / 0.16
+        c.strokeStyle = '#ffdfa0'
+        c.lineWidth = 0.8 * u
+        c.globalAlpha = (1 - k) * 0.54
+        c.beginPath()
+        c.ellipse(0, 0, (3 + 16 * k) * u, (0.8 + 3.4 * k) * u, 0, 0, 2 * Math.PI)
+        c.stroke()
       }
+      c.globalAlpha = Math.min(1, q * 4, (0.69 - cycle) * 7) * 0.87
+      c.rotate(0.48 + Math.sin(a) * 1.04)
+      c.scale(u, u * (0.24 + 0.76 * Math.abs(Math.cos(a * 0.77))))
+      c.fillStyle = i % 3 ? '#ffbd43' : '#ff7f32'
+      c.beginPath()
+      c.moveTo(-5, 0)
+      c.quadraticCurveTo(-0.7, -4.8, 5.4, 0)
+      c.quadraticCurveTo(0.2, 4.5, -5, 0)
+      c.fill()
+      c.restore()
+      this.lastRects.push([px - 34, py - 15, 68, 30])
     }
+    c.globalAlpha = 1
   }
-  // The body of the lake is left quiet to keep the open cells easy to see.
-  ctx.fillStyle = grad(
-    [
-      [0, '#cfbea0'],
-      [0.048, '#97b9af'],
-      [0.17, '#79b5b3'],
-      [0.39, '#508d92'],
-      [0.8, '#3f7179'],
-      [1, '#264c52'],
-    ],
-    sky,
-    h,
-  )
-  ctx.fillRect(0, sky, w, h - sky)
-  for (let i = 0; i < Math.ceil(w * 1.5); i++) {
-    const t = rng() ** 1.6,
-      y = sky + (h - sky) * t
-    const x = rng() * w
-    const width = (1 + 14 * rng()) * u * (0.55 + t * 1.9)
-    oval(x, y, width, 0.28 + rng() * 0.42, rng() < 0.45 ? '#ffeabc29' : '#175d6814')
-  }
-  for (let i = 0; i < 95; i++) {
-    const t = rng() ** 2
-    const x = sun + (rng() - 0.5) * sky * (0.15 + t * 0.42)
-    ctx.globalAlpha = (1 - t) * 0.55
-    oval(x, sky + t * h * 0.18, rng() * 13 * u, 0.32 + rng() * 0.63, '#ffecb5')
-  }
-  ctx.globalAlpha = 1
-  function conifer(x: number, y: number, height: number, color: string) {
-    const spread = height * (0.125 + 0.1 * rng())
-    ctx.fillStyle = color
-    ctx.fillRect(x - height * 0.012, y - height * 0.76, height * 0.024, height * 0.77)
-    const coords: number[][] = [[x, y - height]]
-    for (const sign of [1, -1]) {
-      const half: number[][] = []
-      for (let j = 1; j <= 9; j++) {
-        const width = ((spread * j) / 9) * (0.61 + 0.53 * rng())
-        const b = y - height + height * j * 0.098
-        half.push([x + sign * width, b], [x + sign * width * 0.44, b - 0.022 * height])
-      }
-      coords.push(...(sign === 1 ? half : half.reverse()))
-    }
-    path(coords, color)
-  }
-  for (const side of [0, 1]) {
-    ctx.save()
-    if (side) {
-      ctx.translate(w, 0)
-      ctx.scale(-1, 1)
-    }
-    for (let i = 0; i < 3; i++) {
-      const end = w * [0.345, 0.23, 0.122][i] * (side ? 0.89 : 1)
-      const level = sky + (i * 0.028 + 0.017 + side * 0.01) * h
-      const col = ['#618781', '#486f68', '#315c56'][i]
-      for (let x = 0; x < end; x += 1.1) {
-        const fade = 1 - x / end
-        const y = level - sky * fade * (0.064 + 0.15 * fbm(x / 58, i, 88))
-        ctx.fillStyle = col
-        ctx.fillRect(x, y, 1.3, level - y + 0.25)
-        if (rng() > 0.38) conifer(x, y + 2, (3 + 12 * rng()) * u * fade + 2, col)
-        ctx.globalAlpha = 0.13
-        ctx.fillRect(x, level, 1.3, (level - y) * rng() * 0.87)
-        ctx.globalAlpha = 1
-      }
-      oval(end * 0.45, level + 1, end * 0.57, 0.75, '#fde3b7a1')
-    }
-    // A wooded shore in the foreground, framing rather than covering the map.
-    const edge = tall ? w * 0.32 : w * 0.36
-    for (let k = 0; k < 3; k++) {
-      const tint = ['#416f68', '#2b5951', '#193f3a'][k]
-      const end = edge * (1.6 - k * 0.31)
-      const base = h * (0.02 + 0.037 * k)
-      for (let x = 0; x < end; x += 3.2 * u) {
-        const shape = Math.pow(1 - x / end, 1.95)
-        const y = h + base - h * (tall ? 0.21 : 0.37) * shape * (0.62 + 0.5 * valueNoise(x * 0.014, k, 7 + side))
-        ctx.fillStyle = tint
-        ctx.fillRect(x, y, 5 * u, h + 2 - y)
-        conifer(x, y + 5 * u, (20 + rng() * 51) * u * (0.35 + shape * 0.88), tint)
-      }
-    }
-    ribera(ctx, w, h, side)
-    ctx.restore()
-  }
-  // Tile a small sample of paper grain, independent of the viewport area.
-  const dots = createRng(972)
-  const grain = document.createElement('canvas')
-  const n = 172
-  grain.width = grain.height = n
-  const paper = grain.getContext('2d')!
-  for (let j = 0; j < n * n * 0.1; j++) {
-    paper.fillStyle = dots() > 0.5 ? '#ffebbd13' : '#41291c0d'
-    paper.fillRect(dots() * n, dots() * n, 0.95, 0.95)
-  }
-  for (let x = 0; x < w; x += n) for (let y = 0; y < h; y += n) ctx.drawImage(grain, x, y)
 }

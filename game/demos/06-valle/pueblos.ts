@@ -1,6 +1,7 @@
 // The whole settlement (or crossing) goes into one vertex-coloured mesh. Work in
 // each building's local frame, with its door facing +Z and the ridge along Z.
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
+import { barrio, type Casa } from '../../src/shared/barrio.ts'
 import { createRng } from '../../src/shared/random.ts'
 import type { Placed } from '../05-juego/rules.ts'
 import { type Field, APOTHEM, sampleAt, sampleOwn, toBoard, WATER_LEVEL } from '../05-juego/terrain.ts'
@@ -90,123 +91,242 @@ class Buildings {
   }
 }
 
-// A complete window takes only a few faces. The dark reveal around each
-// amber pane keeps it visible even on a light wall in a small thumbnail.
-function windowPane(b: Buildings, side: number, pos: number, y: number, pane: number, gable: boolean, size = 0.135) {
-  function square(color: number, half: number, depth: number) {
-    const pt = (u: number, v: number): Point =>
-      gable ? [pos + u, y + v, side * (0.33 + depth)] : [side * (0.285 + depth), y + v, pos + u]
-    b.face(color, pt(-half, -half), pt(half, -half), pt(half, half), pt(-half, half))
+// Un marco oscuro deja leer el vidrio a la distancia de una miniatura.
+// En las fachadas, offset mide X. Sobre el lateral mide Z.
+function ventana(b: Buildings, frente: boolean, plano: number, offset: number, y: number, vidrio: number, ancho = 0.13) {
+  const point = (u: number, v: number, d: number): Point => {
+    const pared = plano + Math.sign(plano) * d
+    return frente ? [offset + u, y + v, pared] : [pared, y + v, offset + u]
   }
-  square(beam, size / 2 + 0.023, 0.004)
-  square(pane, size / 2, 0.011)
+  for (const [tint, r, d] of [
+    [beam, ancho / 2 + 0.02, 0.004],
+    [vidrio, ancho / 2, 0.011],
+  ]) {
+    b.face(tint, point(-r, -r, d), point(r, -r, d), point(r, r, d), point(-r, r, d))
+  }
 }
 
-// Fold each roof plane into broad metal panels. At this scale two shallow
-// seams catch the sun as the camera turns without fine stripes or textures.
-function roofPitch(b: Buildings, roof: number, side: number, tip: number, gutter: number) {
-  const e = side * 0.345
-  const folds = [-0.395, -0.15, -0.13, -0.11, 0.11, 0.13, 0.15, 0.395]
+// Dos pliegues de chapa por faldón. La misma pieza sirve para una cubierta
+// de una sola caída o para una mitad de una cubierta simétrica.
+function faldon(b: Buildings, roof: number, x0: number, y0: number, x1: number, y1: number, d: number) {
+  const folds = [-d, -0.15, -0.13, -0.11, 0.11, 0.13, 0.15, d]
   const height = (i: number) => (i === 2 || i === 5 ? 0.014 : 0)
   for (let i = 1; i < folds.length; i++) {
     const u = folds[i - 1],
       v = folds[i],
       a = height(i - 1),
       c = height(i)
-    b.face(roof, [0, tip + a, u], [e, gutter + a, u], [e, gutter + c, v], [0, tip + c, v])
+    b.face(roof, [x0, y0 + a, u], [x1, y1 + a, u], [x1, y1 + c, v], [x0, y0 + c, v])
   }
-  b.box(beam, e, gutter - 0.018, 0, 0.023, 0.037, 0.79)
-  for (const z of [-0.395, 0.395]) {
-    b.face(white, [0, tip, z], [0, tip - 0.039, z], [e, gutter - 0.039, z], [e, gutter, z])
-  }
+  for (const z of [-d, d]) b.face(white, [x0, y0, z], [x0, y0 - 0.036, z], [x1, y1 - 0.036, z], [x1, y1, z])
 }
 
-function house(b: Buildings, wall: number, roof: number, h: number, chapel: boolean) {
-  const rise = chapel ? 0.33 : roof === 0x226765 ? 0.51 : 0.44
-  const tip = h + rise
-  const gutter = tip - ((rise - 0.018) * 0.345) / 0.285
-  b.box(wall, 0, h / 2 - 0.04, 0, 0.57, h + 0.08, 0.66)
-  b.box(stone, 0, 0.037, 0, 0.592, 0.106, 0.68)
+// Una cumbrera perpendicular corta el techo principal. Puede asomar como
+// buhardilla o prolongarse por encima de un ala completa de la casa.
+function transversal(b: Buildings, roof: number, x: number, z: number, base: number, tip: number) {
+  const side = Math.sign(x),
+    end = x + 0.047 * side
+  b.face(wood, [x, base, z - 0.156], [x, tip, z], [x, base, z + 0.156])
+  ventana(b, false, x, z, base + 0.079, amber, 0.069)
   for (const s of [-1, 1]) {
-    b.face(chapel ? white : wood, [-s * 0.285, h, s * 0.33], [s * 0.285, h, s * 0.33], [0, tip, s * 0.33])
-    roofPitch(b, roof, s, tip, gutter)
-    b.box(beam, 0, h - 0.015, s * 0.331, 0.577, 0.034, 0.024)
-    if (!chapel || s < 0) windowPane(b, s, 0, h + rise * 0.36, amber, true, 0.145)
-    for (const side of [-1, 1]) {
-      b.box(beam, s * 0.278, h / 2, side * 0.326, 0.025, h, 0.026)
-      windowPane(b, s, side * 0.147, h * 0.5, side > 0 ? amber : glass, false)
-      b.box(pine, s * 0.292, h * 0.5 - 0.085, side * 0.147, 0.04, 0.019, 0.19)
-      windowPane(b, side, s * 0.177, h * 0.5, side > 0 || s > 0 ? amber : glass, true, 0.111)
-    }
-  }
-  b.box(roof, 0, tip, 0, 0.041, 0.04, 0.8)
-  b.box(beam, 0, 0.127, 0.338, 0.135, 0.254, 0.03)
-  b.box(pine, 0, 0.038, 0.388, 0.205, 0.06, 0.077)
-  if (chapel) {
-    b.box(white, 0, 0.76, 0.23, 0.231, 0.66, 0.23)
-    for (const s of [-1, 1]) {
-      b.box(beam, s * 0.116, 0.943, 0.23, 0.012, 0.156, 0.092)
-      b.box(beam, 0, 0.943, 0.23 + s * 0.116, 0.092, 0.156, 0.012)
-    }
-    b.spire(0x285266, 0.23, 1.1, 0.162, 0.36)
-    b.box(0xf8bc59, 0, 1.47, 0.23, 0.023, 0.21, 0.023)
-    b.box(0xf8bc59, 0, 1.517, 0.23, 0.115, 0.022, 0.022)
-  } else {
-    // Rubble-stone stack with a projecting cap. Embed its base into the
-    // pitch so no part of the chimney hovers above a steep roof.
-    b.box(stone, 0.149, tip - 0.09, -0.208, 0.123, 0.5, 0.127)
-    b.box(0xb29f84, 0.149, tip + 0.05, -0.208, 0.13, 0.058, 0.133)
-    b.box(beam, 0.149, tip + 0.176, -0.208, 0.162, 0.043, 0.168)
-    b.chimney(0.149, tip + 0.198, -0.208)
-    b.box(roof, 0, 0.281, 0.38, 0.205, 0.035, 0.123)
+    const edge = z + s * 0.19
+    b.face(roof, [0, tip, z], [end, tip, z], [end, base - 0.025, edge], [0, base - 0.025, edge])
+    b.face(white, [end, tip, z], [end, tip - 0.029, z], [end, base - 0.054, edge], [end, base - 0.025, edge])
+    b.box(beam, end / 2, base - 0.033, edge, Math.abs(end), 0.025, 0.018)
   }
 }
 
-// Leave room for the jetty in a waterfront settlement. The other lots sit
-// between the possible street exits. Try a small turn for a winding street.
-function village(b: Buildings, p: Placed, own: Field, fields: Field[], level: number) {
-  const rng = createRng(16847 + p.def.id * 97)
-  const count = [0, 3, 4, 6][level] ?? 6
-  const lakes = p.def.edges.filter((e) => e === 'lago').length
-  const start = Math.max(0, p.def.edges.indexOf('lago')) * turn
-  const lots = lakes === 2 ? [121, 169, 216, 294] : lakes === 1 ? [56, 108, 160, 213, 264] : [30, 90, 150, 210, 270, 330]
-  const built: [number, number, number][] = []
-  // Neighbouring settlements can add streets to a coastal village. A
-  // second pass fills the narrower spaces between those lanes. Save the
-  // first lot for a cabin if there might be space for just one building.
-  const extra = lakes && own.shapes.roads.length > 1 ? [150, 210, 270] : []
-  const chapelLot = extra.length ? 1 : 0
-  for (const degrees of [...rng.shuffle(lots), ...extra]) {
-    if (built.length >= count) break
-    const radius = 1.03 + rng() * 0.175
-    for (const offset of [0, -8, 8]) {
-      const a = start + ((degrees + offset) * Math.PI) / 180
-      const r = offset === 0 ? radius : 1.225
-      const [x, z] = toBoard(own, r * Math.cos(a), -r * Math.sin(a))
-      const s = sampleOwn(own, x, z)
-      const spacing = Math.min(...built.map(([ox, oz, size]) => Math.hypot(ox - x, oz - z) / 0.49 - size))
-      const scale = Math.min(spacing, s.road * 2.16, s.water * 2.1, s.plaza * 2.2)
-      if (scale < 0.73) continue
-      const chapel = built.length === chapelLot && (p.def.kind === 'cruce' || level >= 2)
-      const size = Math.min(0.94 + rng() * 0.11, scale)
-      b.at(x, sampleAt(fields, x, z).h, z, own.rot * turn + a - Math.PI / 2 + (rng() - 0.5) * 0.3, size)
-      const wall = rng.pick(walls),
-        roof = roofs[rng.int(0, built.length === 0 || chapel ? 1 : 4)]
-      house(b, chapel ? white : wall, roof, 0.39 + rng() * 0.114, chapel)
-      if (r < 1.17 && s.water > 0.7 && s.road > 0.55) {
-        for (const post of [-0.34, 0, 0.34]) b.box(wood, post, 0.067, -0.508, 0.03, 0.212, 0.03)
-        for (const rail of [0.05, 0.127]) b.box(pine, 0, rail, -0.502, 0.714, 0.025, 0.021)
+// El balcón superior y la galería comparten la plataforma con barandas.
+// La galería se abre a la calle. El patio queda detrás, hacia el bosque.
+function galeria(b: Buildings, d: number, y: number, roof: number, balcon: boolean) {
+  const end = balcon ? d + 0.113 : 0.552
+  const width = balcon ? 0.216 : 0.292
+  b.box(pine, 0, y, (end + d) / 2, 2 * width, 0.053, end - d + 0.01)
+  for (const s of [-1, 1]) {
+    const x = s * (width - 0.019)
+    const post = balcon ? 0.17 : 0.31
+    b.box(beam, x, y + post / 2, end - 0.018, 0.031, post, 0.031)
+    b.box(wood, x, y + 0.136, (end + d) / 2, 0.025, 0.026, end - d)
+    b.box(wood, x * 0.73, y + 0.126, end - 0.018, width * 0.53, 0.025, 0.03)
+    b.box(beam, x * 0.49, y + 0.069, end - 0.018, 0.022, 0.138, 0.022)
+  }
+  if (balcon) {
+    b.box(pine, 0, y + 0.14, end - 0.018, 2 * width, 0.027, 0.031)
+    return
+  }
+  b.face(roof, [-0.308, y + 0.399, d], [0.308, y + 0.399, d], [0.308, y + 0.3, 0.571], [-0.308, y + 0.3, 0.571])
+  b.box(beam, 0, y + 0.295, 0.563, 0.616, 0.028, 0.02)
+  b.box(stone, 0, 0.016, 0.567, 0.194, 0.057, 0.082)
+}
+
+function patio(b: Buildings, d: number) {
+  b.box(stone, 0, 0.002, -(0.568 + d) / 2, 0.54, 0.069, 0.568 - d)
+  for (const x of [-0.257, 0, 0.257]) b.box(wood, x, 0.095, -0.556, 0.026, 0.195, 0.033)
+  for (const h of [0.079, 0.151]) b.box(pine, 0, h, -0.556, 0.54, 0.032, 0.029)
+  // Leñero bajo un pequeño alero y jardinera de lupinos.
+  for (const y of [0.069, 0.123, 0.177]) b.box(wood, -0.141, y, -0.423, 0.2, 0.048, 0.137)
+  b.face(beam, [-0.26, 0.26, -d], [-0.023, 0.26, -d], [-0.023, 0.212, -0.52], [-0.26, 0.212, -0.52])
+  b.box(pine, 0.143, 0.077, -0.433, 0.194, 0.081, 0.117)
+  b.box(0x428239, 0.143, 0.12, -0.433, 0.167, 0.055, 0.104)
+  for (const x of [0.104, 0.154, 0.198]) b.box(0xbf7bde, x, 0.168, -0.433, 0.036, 0.078, 0.04)
+}
+
+// Semiancho, semifondo, alto de planta baja y desnivel de la cumbrera.
+// La huella completa, incluido el alero, entra en el radio del lote.
+const volumes: Record<Casa['forma'], [number, number, number, number]> = {
+  cabana: [0.284, 0.324, 0.419, 0.397],
+  hosteria: [0.321, 0.283, 0.436, 0.336],
+  galpon: [0.336, 0.266, 0.394, 0.24],
+  refugio: [0.246, 0.332, 0.338, 0.573],
+  capilla: [0.282, 0.314, 0.434, 0.332],
+}
+
+function casa(b: Buildings, c: Casa) {
+  const [w, d, planta, rise] = volumes[c.forma]
+  const pared = c.forma === 'capilla' ? white : walls[c.paleta]
+  const roof = roofs[c.paleta],
+    h = planta + (c.pisos - 1) * 0.316
+  const single = c.techo === 'unaAgua'
+  const wing = c.anexo === 'alaIzq' ? -1 : c.anexo === 'alaDer' ? 1 : 0
+  const tip = h + (single ? 0.248 : rise)
+  const e = w + 0.047,
+    edge = d + 0.052
+  const slope = (tip - h - 0.012) / (single ? 2 * w : w)
+  const gutter = h + 0.012 - slope * (e - w)
+  b.box(pared, 0, h / 2 - 0.04, 0, 2 * w, h + 0.08, 2 * d)
+  b.box(stone, 0, 0.034, 0, 2 * w + 0.022, 0.104, 2 * d + 0.02)
+  if (single) {
+    b.box(wood, -w + 0.015, (h + tip) / 2, 0, 0.03, tip - h, 2 * d - 0.004)
+    faldon(b, roof, -e, tip + slope * (e - w), e, gutter, edge)
+  } else {
+    for (const s of [-1, 1]) faldon(b, roof, 0, tip, s * e, gutter, edge)
+    b.box(roof, 0, tip, 0, 0.041, 0.04, edge * 2 + 0.01)
+  }
+  for (const s of [-1, 1]) {
+    const x = s * w
+    b.face(c.forma === 'capilla' ? white : wood, [-w, h, s * d], [w, h, s * d], [single ? -w : 0, tip, s * d])
+    b.box(beam, s * e, (single && s < 0 ? tip : gutter) - 0.012, 0, 0.019, 0.034, edge * 2)
+    if (!single && (s < 0 || c.techo !== 'torre')) ventana(b, true, s * d, 0, h + rise * 0.355, amber, Math.min(0.14, 0.34 * rise))
+    for (const side of [-1, 1]) b.box(beam, x, h / 2, side * d, 0.022, h, 0.025)
+    for (let floor = 0; floor < c.pisos; floor++) {
+      const y = floor ? planta + (floor - 0.5) * 0.316 : planta * 0.53
+      const lintel = planta + floor * 0.316 - 0.009
+      b.box(beam, 0, lintel, s * d, 2 * w, 0.026, 0.03)
+      b.box(beam, x, lintel, 0, 0.027, 0.028, 2 * d)
+      for (const side of [-1, 1]) {
+        if (wing !== s || floor > 0) ventana(b, false, x, side * d * 0.46, y, side > 0 ? amber : glass, 0.114)
+        if (side < 0 || c.forma !== 'galpon') ventana(b, true, side * d, s * w * 0.617, y, side > 0 ? amber : glass, 0.101)
       }
-      built.push([x, z, size])
-      break
+    }
+    const extended = wing === s
+    if (c.techo === 'cruzado' || extended) {
+      const base = c.techo === 'cruzado' ? h : 0.297
+      const peak = c.techo === 'cruzado' ? tip - 0.035 : base + 0.211
+      const z = extended ? 0.072 : 0
+      const end = extended ? 0.538 : w + 0.034
+      const bottom = extended ? -0.048 : base - 0.074
+      b.box(extended ? pared : wood, (x + s * end) / 2, (base + bottom) / 2, z, end - w + 0.021, base - bottom, 0.312)
+      transversal(b, roof, s * end, z, base, peak)
+      if (extended) {
+        const floors = c.techo === 'cruzado' ? c.pisos : 1
+        const middle = (x + s * end) / 2
+        for (let i = 0; i < floors; i++) {
+          const top = base - (floors - i - 1) * 0.316
+          const y = i ? top - 0.158 : top * 0.51
+          ventana(b, false, s * (end + 0.011), z, y, amber, 0.118)
+          for (const face of [-1, 1]) {
+            ventana(b, true, z + face * 0.156, middle, y, face > 0 ? amber : glass, 0.093)
+            b.box(beam, middle, top - 0.012, z + face * 0.156, end - w + 0.029, 0.026, 0.022)
+          }
+          b.box(beam, s * (end + 0.011), top - 0.012, z, 0.023, 0.026, 0.329)
+        }
+      }
     }
   }
+
+  if (c.forma === 'galpon') {
+    for (const s of [-1, 1]) {
+      const x = s * 0.112
+      b.box(beam, x, 0.181, d + 0.014, 0.22, 0.315, 0.028)
+      b.box(wood, x, 0.175, d + 0.029, 0.189, 0.278, 0.01)
+      const z = d + 0.039
+      b.face(pine, [x - 0.093, 0.039, z], [x - 0.093, 0.069, z], [x + 0.093, 0.313, z], [x + 0.093, 0.283, z])
+    }
+  } else {
+    b.box(beam, 0, 0.135, d + 0.01, 0.13, 0.268, 0.034)
+    b.box(pine, 0, 0.039, d + 0.059, 0.196, 0.061, 0.079)
+  }
+  if (c.anexo === 'galeria') galeria(b, d, 0.066, roof, false)
+  else if (c.anexo === 'patio') patio(b, d)
+  if (c.forma === 'hosteria' && c.pisos > 1) galeria(b, d, h - 0.31, roof, true)
+
+  if (c.techo === 'torre') {
+    const z = d - 0.093
+    b.box(white, 0, tip, z, 0.231, 0.66, 0.23)
+    for (const s of [-1, 1]) {
+      b.box(beam, s * 0.116, tip + 0.191, z, 0.012, 0.156, 0.092)
+      b.box(beam, 0, tip + 0.191, z + s * 0.116, 0.092, 0.156, 0.012)
+    }
+    b.spire(0x285266, z, tip + 0.344, 0.162, 0.36)
+    b.box(0xf8bc59, 0, tip + 0.719, z, 0.023, 0.21, 0.023)
+    b.box(0xf8bc59, 0, tip + 0.761, z, 0.115, 0.022, 0.022)
+  } else if (c.forma !== 'galpon') {
+    const x = single ? -0.151 : 0.144 * (wing || 1)
+    b.box(stone, x, tip - 0.098, -0.203, 0.119, 0.511, 0.111)
+    b.box(0xb29f84, x, tip + 0.05, -0.203, 0.127, 0.058, 0.12)
+    b.box(beam, x, tip + 0.172, -0.203, 0.149, 0.042, 0.146)
+    b.chimney(x, tip + 0.193, -0.203)
+  }
+}
+
+function village(b: Buildings, p: Placed, own: Field, fields: Field[], level: number) {
+  const built: Point[] = []
+  for (const c of barrio(p, own, fields, level, 'valle')) {
+    b.at(c.x, c.y, c.z, c.angle, c.scale)
+    casa(b, c)
+    built.push([c.x, c.z, c.radius / 0.49])
+  }
+  faroles(b, p, own, fields, built)
   grove(b, p, own, fields, built)
-  if (lakes) harbor(b, p, own, fields)
+  if (p.def.edges.includes('lago')) harbor(b, p, own, fields)
   if (p.def.kind === 'cruce' && p.def.id < 0) {
     const [x, z] = toBoard(own, -0.21, -0.33)
     b.at(x, sampleAt(fields, x, z).h, z, own.rot * turn)
     flag(b)
+  }
+}
+
+// withStreets adjunta las calles del barrio al final de la lista de caminos.
+// Probamos las dos veredas y reservamos el lugar antes de plantar los árboles.
+function faroles(b: Buildings, p: Placed, own: Field, fields: Field[], lots: Point[]) {
+  const routes = p.def.edges.filter((e) => e === 'camino').length
+  const [cx, cz] = own.shapes.center
+  for (const { pts } of own.shapes.roads.slice(routes)) {
+    let placed = false
+    for (let i = 2; i <= 9 && !placed; i++) {
+      const [ax, az] = pts[i - 1],
+        [bx, bz] = pts[i + 1]
+      const length = Math.hypot(bx - ax, bz - az) || 1
+      for (const side of [1, -1]) {
+        const nx = (side * (az - bz)) / length,
+          nz = (side * (bx - ax)) / length
+        const [x, z] = toBoard(own, pts[i][0] - cx + nx * 0.245, pts[i][1] - cz + nz * 0.245)
+        if (lots.some(([ox, oz, size]) => Math.hypot(ox - x, oz - z) < size * 0.49 + 0.09)) continue
+        const s = sampleAt(fields, x, z)
+        if (s.water < 0.16 || s.road < 0.085 || s.plaza < 0.1) continue
+        b.at(x, s.h, z, own.rot * turn + Math.atan2(-nx, -nz))
+        b.box(stone, 0, 0.041, 0, 0.113, 0.147, 0.113)
+        b.box(wood, 0, 0.333, 0, 0.056, 0.617, 0.056)
+        b.box(beam, 0, 0.585, 0.094, 0.062, 0.047, 0.292)
+        b.box(glass, 0, 0.539, 0.168, 0.024, 0.126, 0.024)
+        b.spire(glass, 0.168, 0.485, 0.087, 0.054)
+        b.box(0xffdf78, 0, 0.407, 0.168, 0.114, 0.117, 0.114)
+        b.box(glass, 0, 0.346, 0.168, 0.131, 0.024, 0.131)
+        lots.push([x, z, 0.39])
+        placed = true
+        break
+      }
+    }
   }
 }
 

@@ -1,3 +1,4 @@
+import { variante } from '../../src/shared/variante.ts'
 import { opciones, type Open } from './encaje.ts'
 import { Software } from './software.ts'
 import {
@@ -19,7 +20,7 @@ import {
 import { axialToWorld, key, mod6, neighbor, type Axial } from '../../src/shared/hex.ts'
 import { type Board, type Fit, type TileDef } from '../05-juego/rules.ts'
 import { R, cornerOf } from '../05-juego/terrain.ts'
-import { Landscape, miniature, release, waterTime } from './paisaje.ts'
+import { type Art, Landscape, miniature, release, waterTime } from './paisaje.ts'
 
 export const idOf = (c: Axial) => key(c.q, c.r)
 const world = (c: Axial) => axialToWorld(c.q, c.r, R)
@@ -30,9 +31,9 @@ const sin = Math.sin(angle),
 const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
 const mats = {
-  usable: new MeshBasicMaterial({ color: 0x184657, side: DoubleSide, transparent: true, opacity: 0.25, depthWrite: false }),
+  usable: new MeshBasicMaterial({ color: 0x143a49, side: DoubleSide, transparent: true, opacity: 0.42, depthWrite: false }),
   idle: new MeshBasicMaterial({ color: 0xcfe6d1, side: DoubleSide, transparent: true, opacity: 0.028, depthWrite: false }),
-  outlines: new MeshBasicMaterial({ color: 0xfff4cf, side: DoubleSide, transparent: true, opacity: 0.38, depthWrite: false }),
+  outlines: new MeshBasicMaterial({ color: 0xfff4cf, side: DoubleSide, transparent: true, opacity: 0.45, depthWrite: false }),
   unavailable: new MeshBasicMaterial({ color: 0xfff5cb, side: DoubleSide, transparent: true, opacity: 0.09, depthWrite: false }),
   hover: new MeshBasicMaterial({ color: 0xffdb7d, side: DoubleSide, transparent: true, opacity: 0.44, depthWrite: false }),
   highlight: new MeshBasicMaterial({ color: 0xffcb6d, side: DoubleSide, transparent: true, opacity: 0.28, depthWrite: false }),
@@ -169,7 +170,7 @@ export class Vista {
   private changed = true
   private width = 1
   private height = 1
-  beforeFrame?: () => void
+  beforeFrame?: (now: number) => void
   onIdle?: (now: number) => void
   private ratio = 0
   private needsResize = false
@@ -210,6 +211,25 @@ export class Vista {
     requestAnimationFrame(this.animate)
   }
 
+  setArt(art: Art) {
+    if (this.land.art === art) return
+    this.land.art = art
+    this.cache.clear()
+    const light = art.light
+    for (const scene of [this.scene, this.album]) {
+      for (const o of scene.children) {
+        if (o instanceof DirectionalLight) {
+          o.color.copy(light.sunColor)
+          o.intensity = light.sunIntensity
+        } else if (o instanceof HemisphereLight) {
+          o.color.copy(light.hemiSky)
+          o.groundColor.copy(light.hemiGround)
+          o.intensity = light.hemiIntensity
+        }
+      }
+    }
+    this.changed = true
+  }
   setBoard(board: Board, added?: Axial) {
     if (this.drop) this.drop.g.position.y = 0
     this.drop = null
@@ -226,7 +246,7 @@ export class Vista {
     const target = min.clone().lerp(max, 0.5)
     const size = Math.max(14, min.distanceTo(max) * 0.54 + 3)
     this.sun.target.position.copy(target)
-    this.sun.position.copy(target).add(new Vector3(-0.91, 1, 0.27).multiplyScalar(size * 1.7))
+    this.sun.position.copy(target).add((this.land.art?.light.sunDir.clone() ?? new Vector3(-0.91, 1, 0.27)).multiplyScalar(size * 1.7))
     Object.assign(this.sun.shadow.camera, { top: size, bottom: -size, left: -size, right: size, far: size * 5 })
     this.sun.shadow.camera.updateProjectionMatrix()
     if (added && motion) this.drop = { g: this.land.at(added)!, start: performance.now() }
@@ -235,10 +255,10 @@ export class Vista {
   }
   // The cards use the same meshes, lighting, and camera heading as the board.
   card(def: TileDef, rot: number, dest: HTMLCanvasElement) {
-    const id = [def.id, def.kind, rot, this.yaw].join('/')
+    const id = [def.id, def.kind, variante(def), rot, this.yaw].join('/')
     let snap = this.cache.get(id)
     if (!snap) {
-      const tile = miniature({ cell: { q: 0, r: 0 }, def, rot: 0 })
+      const tile = miniature({ cell: { q: 0, r: 0 }, def, rot: 0 }, this.land.art)
       tile.rotation.y = (rot * Math.PI) / 3 - this.yaw
       this.album.add(tile)
       const high = def.edges.includes('montana')
@@ -349,7 +369,7 @@ export class Vista {
       const pointed = this.hover && idOf(c) === idOf(this.hover)
       const valid = opt.count >= 0
       const outer = R - 0.1
-      const suggested = opt.suggested && !this.cursor && !this.hover
+      const suggested = !this.land.art && opt.suggested && !this.cursor && !this.hover
       for (let k = 0; k < 6; k++) {
         if (active) {
           const e = this.fit?.edges[k]
@@ -485,8 +505,16 @@ export class Vista {
     const width = this.width - (tall ? 8 : this.height <= 600 ? Math.min(242, this.width * 0.36) : Math.min(190, this.width * 0.22))
     this.fitted = Math.max(1, Math.min(width / (r - l + 3.66), (this.height - top - bottom) / (b - t + 3.48)))
     this.minZoom = this.fitted * 0.92
-    this.maxZoom = Math.max(this.fitted * 1.8, Math.min(62, Math.min(this.width, this.height) * 0.119))
+    this.maxZoom = this.land.art
+      ? Math.max(this.fitted * 2.3, Math.min(125, Math.min(this.width, this.height) * 0.24))
+      : Math.max(this.fitted * 1.8, Math.min(62, Math.min(this.width, this.height) * 0.119))
     return new Vector3(((l + r) * ca + ((t + b) * sa) / sin) / 2, 0, (((t + b) * ca) / sin - (l + r) * sa) / 2)
+  }
+  // Rotación libre para recorrer la maqueta sin modificar la orientación de las fichas.
+  orbit(delta: number) {
+    if (this.rotating) return
+    this.az = this.yaw = (this.az + delta) % TAU
+    this.changed = true
   }
   resetHeading() {
     this.turnBy = 0
@@ -511,7 +539,7 @@ export class Vista {
     if (this.rotating) return
     this.turnFrom = this.az
     this.yaw = (mod6(Math.round(this.yaw / (TAU / 6)) + 1) * TAU) / 6
-    this.turnBy = TAU / 6
+    this.turnBy = (this.yaw - this.az + 2 * TAU) % TAU
     this.turnStart = performance.now()
     this.measure(top, bottom)
     this.fullFrame = false
@@ -551,7 +579,7 @@ export class Vista {
   private last = 0
   private animate = (now: number) => {
     requestAnimationFrame(this.animate)
-    this.beforeFrame?.()
+    this.beforeFrame?.(now)
     const active = this.drop || this.rotating
     if (!active && !this.changed && (this.renderer instanceof Software || !motion || now - this.last < 110)) {
       this.onIdle?.(now)

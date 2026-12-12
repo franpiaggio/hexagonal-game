@@ -1,4 +1,5 @@
 const paths = {
+  dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><g fill="currentColor" stroke="none"><circle cx="7.5" cy="7.5" r="1.55"/><circle cx="7.5" cy="16.5" r="1.55"/><circle cx="12" cy="12" r="1.55"/><circle cx="16.5" cy="7.5" r="1.55"/><circle cx="16.5" cy="16.5" r="1.55"/></g>',
   undo: '<path d="M9 4 3 10l6 6M4 10h10a6 6 0 1 1 0 12h-2"/>',
   turn: '<path d="M20.5 9A9 9 0 1 0 20 16M21 3v6h-6"/><path d="m12 8 3.5 2v4L12 16l-3.5-2v-4z" stroke-width="1.55"/>',
   orbit:

@@ -10,6 +10,8 @@
     "assets:patagonia": "./scripts/build-patagonia-assets.sh",
     "assets:atlas": "bash scripts/build-atlas-assets.sh",
     "test:atlas": "node --experimental-strip-types --test scripts/atlas-generator.test.ts",
+    "test:wfc": "node --experimental-strip-types --test scripts/wfc.test.ts",
+    "test:patagonia": "node --experimental-strip-types --test scripts/patagonia.test.ts",
     "test:valle": "node --experimental-strip-types --test scripts/valle.test.ts",
     "test:juego": "node --experimental-strip-types --test scripts/juego-rules.test.ts"
   },

@@ -79,6 +79,7 @@ export class Software {
     const model = mesh.matrixWorld.elements
     const lambert = mat instanceof MeshLambertMaterial
     const water = mat instanceof ShaderMaterial && depth
+    const palette = water ? (mat.userData.lake as { deep: Color; shallow: Color; sky: Color } | undefined) : undefined
     for (let i = 0; i < count; i++) {
       const p = i * 3,
         j = i * stride,
@@ -173,9 +174,17 @@ export class Software {
               Math.sin(0.14 * x + 0.36 * y + Math.sin(0.17 * y) + Math.sin(x * 0.089)) *
               Math.sin(0.044 * x - 0.68 * y + Math.sin(0.041 * x + 0.048 * y) * 4)
             const flash = ripple > 0.9 ? 0.23 : ripple * 0.031
-            red = 0.012 + 0.29 * surf + flash
-            green = 0.57 - 0.4 * k + 0.27 * surf + flash
-            blue = 0.61 - 0.31 * k + 0.18 * surf + flash
+            if (palette) {
+              const { deep, shallow, sky } = palette
+              const glint = flash + 0.27 * surf
+              red = shallow.r * (1 - k) + deep.r * k + sky.r * glint
+              green = shallow.g * (1 - k) + deep.g * k + sky.g * glint
+              blue = shallow.b * (1 - k) + deep.b * k + sky.b * glint
+            } else {
+              red = 0.012 + 0.29 * surf + flash
+              green = 0.57 - 0.4 * k + 0.27 * surf + flash
+              blue = 0.61 - 0.31 * k + 0.18 * surf + flash
+            }
           } else if (lambert) {
             let lightness = u * v[a + 6] + s * v[b + 6] + f * v[d + 6]
             if (inv && lightness > 0.001) {

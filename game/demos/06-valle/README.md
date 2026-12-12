@@ -2,6 +2,8 @@
 
 Partís de un lago entre cumbres nevadas, dos bosques y tres pueblos conectados. Tenés **30 fichas** para ampliar el valle. Con buenos encajes y encargos cumplidos podés llegar a **60 turnos**.
 
+El lago de fondo tiene tres encuadres ilustrados. El navegador elige la versión vertical, cuadrada o panorámica según la proporción de la pantalla. Mientras movés el Mapa, la cordillera queda fija y las hojas dibujan ondas al caer en el agua.
+
 ## Probar la demo
 
 Desde la raíz del repo, con Node 22 y pnpm 10, ejecutá estos comandos.
@@ -35,6 +37,14 @@ En vertical, los encargos y la mano quedan abajo. En horizontal, los encargos qu
 Cuando arrastrás una ficha, se levanta por encima del dedo y se acomoda al acercarla a una Celda disponible. Si la soltás lejos del borde o cancelás el gesto, recuperás la selección anterior. La partida solo avanza al confirmar.
 
 El zoom sigue el punto entre los dedos. Al mover el Mapa, cambiar de ficha, colocar o deshacer, conservás el nivel de zoom. Si la vista previa queda fuera de pantalla, volvé a ella antes de confirmar. El botón de encuadre se ilumina cuando la vista previa o todas las posiciones posibles quedan fuera de la vista.
+
+## Construcciones
+
+Al previsualizar una ficha de pueblo, tocá el **dado** para probar otra variante sin gastar turnos. El giro, las conexiones y el premio se mantienen. Cuando confirmás se guarda el diseño. Al crecer, el pueblo incorpora lotes de ese mismo plano.
+
+El [generador de barrios](../../src/shared/barrio.ts) busca espacio entre la plaza, el agua y las calles. Cada lote combina cinco decisiones ligadas entre sí. Son la forma del edificio, los pisos, el techo, el anexo y la paleta. Las casas vecinas comparten restricciones de altura, alas y fachadas. Solo una capilla admite campanario y solo una hostería llega a tres pisos.
+
+[Wave Function Collapse](../../src/shared/wfc.ts) propaga las restricciones en ambos sentidos, resuelve la variable de menor entropía y retrocede ante una contradicción. La Semilla depende de la ficha y de la variante elegida. La costa se vuelve a comprobar después de fundir los bordes del Terreno con los vecinos.
 
 ## Cómo se juega
 
@@ -88,7 +98,8 @@ La demo reutiliza el [tablero y las reglas de la 05](../05-juego/rules.ts) y la 
 | [mapa.ts](mapa.ts) y [partida.ts](partida.ts) | Mapa inicial, reparto, encargos, puntaje, vista previa y guardado. La lógica de la partida funciona sin Three.js. |
 | [arrastre.ts](arrastre.ts) y [encaje.ts](encaje.ts) | Arrastre desde la mano, sugerencias y próximos giros válidos. |
 | [gestos.ts](gestos.ts) | Distingue toques, arrastres y pellizcos. Calcula el desplazamiento y el zoom una vez por cuadro. |
-| [fondo.ts](fondo.ts) y [cordillera.ts](cordillera.ts) | Atardecer en la cordillera, agujas de granito, bosque y reflejos del lago en Canvas 2D. |
+| [index.html](index.html) y [orillas/](orillas/) | Tres ilustraciones WebP de la cordillera. El elemento `picture` selecciona la que corresponde a la pantalla. |
+| [cordillera.ts](cordillera.ts) y [fondo.ts](fondo.ts) | Ajustan el encuadre y ubican los destellos del lago, las hojas y sus ondas en una capa de Canvas 2D. Las animaciones se desactivan con movimiento reducido. |
 | [brisa.ts](brisa.ts) | Humo de las chimeneas, luces del bosque y destellos al colocar fichas. Respeta la preferencia de movimiento reducido. |
 | [main.ts](main.ts) y [style.css](style.css) | Teclado, mano, encargos y distribución de controles según la orientación. |
 | [vista.ts](vista.ts) y [software.ts](software.ts) | Cámara ortográfica, selección y miniaturas. Si el navegador no ofrece WebGL 2, la CPU dibuja las mismas mallas en Canvas 2D y la imagen queda estática entre interacciones. |
@@ -99,6 +110,7 @@ Desde `game/`, ejecutá las [pruebas de Valle Austral](../../scripts/valle.test.
 
 ```bash
 pnpm test:valle
+pnpm test:wfc
 pnpm test:juego
 pnpm build
 ```

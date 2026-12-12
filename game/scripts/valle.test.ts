@@ -1,3 +1,4 @@
+import { otra, variante } from '../src/shared/variante.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Board, CATALOG, compatible, edgeOf, tileOf, type Kind } from '../demos/05-juego/rules.ts'
@@ -348,4 +349,24 @@ test('al cruzar los dedos el zoom se retoma desde la nueva separación sin salto
   g.move(1, punto(90))
   g.move(2, punto(210))
   assert.deepEqual(g.sample(), { from: punto(150), to: punto(150), factor: 0.75 })
+})
+
+test('el dado varía la arquitectura sin tocar el premio ni el reparto, y persiste al colocar', () => {
+  const game = new Partida(317)
+  game.cycle(game.queue.findIndex((def) => def.center === 'pueblo'))
+  const def = game.queue[0]
+  assert.equal(def.center, 'pueblo')
+  const { cell, rot } = opciones(game.board, def).find((o) => o.count >= 0)!
+  const previous = game.preview(cell, rot)
+  const before = game.save()
+  assert(otra(def))
+  assert(otra(def))
+  assert.deepEqual(game.preview(cell, rot), previous)
+  assert.equal(game.save(), before)
+  assert(game.place(cell, rot))
+  const loaded = Partida.load(game.save())!
+  assert.equal(variante(loaded.board.get(cell)!.def), 2)
+  assert(loaded.undo())
+  assert.equal(variante(loaded.queue[0]), 2)
+  assert.equal(loaded.save(), before)
 })

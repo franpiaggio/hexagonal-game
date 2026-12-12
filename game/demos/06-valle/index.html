@@ -9,6 +9,11 @@
     <title>Valle Austral · Patagonia en miniatura</title>
   </head>
   <body>
+    <picture id="shore" aria-hidden="true">
+      <source media="(min-aspect-ratio: 34/25)" srcset="./orillas/panorama.webp" />
+      <source media="(max-aspect-ratio: 13/20)" srcset="./orillas/vertical.webp" />
+      <img id="andes" src="./orillas/valle.webp" fetchpriority="high" alt="" draggable="false" />
+    </picture>
     <canvas id="topo" aria-hidden="true"></canvas>
     <canvas
       id="game"
@@ -34,6 +39,14 @@
     <div id="toast" role="status" hidden></div>
     <footer id="dock" hidden>
       <div id="bar">
+        <button
+          class="round"
+          id="dice"
+          data-icon="dice"
+          aria-label="Otro diseño del pueblo"
+          title="Otro diseño del pueblo"
+          hidden
+        ></button>
         <button class="round" id="undo" aria-label="Deshacer jugada" data-icon="undo" disabled></button>
         <aside id="goals" aria-label="Encargos"></aside>
         <div id="actions" hidden>

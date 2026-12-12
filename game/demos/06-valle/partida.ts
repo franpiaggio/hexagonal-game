@@ -1,3 +1,4 @@
+import { elegir, variante } from '../../src/shared/variante.ts'
 // Reglas de la demo móvil. El tablero conserva las conexiones y los premios de la 05.
 import { mod6, neighbor, type Axial } from '../../src/shared/hex.ts'
 import { createRng, type Rng } from '../../src/shared/random.ts'
@@ -28,7 +29,7 @@ export type Reward = Outcome & {
 export type Preview = Fit & Reward
 
 // La ficha elegida pasa al frente. El orden de las otras dos se conserva en forma circular.
-type Move = [shift: number, q: number, r: number, rot: number]
+type Move = [shift: number, q: number, r: number, rot: number, design?: number]
 type State = {
   board: Board
   goals: Goal[]
@@ -234,6 +235,7 @@ export class Partida {
     const { board, goals, reward } = this.simulate(cell, rot)
     if (!reward.valid) return null
     const move: Move = [this.state.shift, cell.q, cell.r, mod6(rot)]
+    if (variante(this.queue[0])) move.push(variante(this.queue[0]))
     this.history.push({ move, state: this.state })
     const remaining = this.remaining - 1 + reward.tiles
     const queue = deal(board, this.queue.slice(1), this.turn, this.seed, remaining)
@@ -260,10 +262,11 @@ export class Partida {
       if (version !== SAVE_VERSION || seed !== seed >>> 0 || !Array.isArray(moves) || moves.length > MAX_TURNS) return null
       const game = new Partida(seed)
       for (const m of moves) {
-        if (!Array.isArray(m) || m.length !== 4 || !m.every(Number.isSafeInteger)) return null
-        const [slot, q, r, rot] = m
+        if (!Array.isArray(m) || (m.length !== 4 && m.length !== 5) || !m.every(Number.isSafeInteger)) return null
+        const [slot, q, r, rot, design = 0] = m
         if (slot < 0 || slot >= game.queue.length || rot < 0 || rot > 5) return null
         game.cycle(slot)
+        if (!elegir(game.queue[0], design)) return null
         if (!game.place({ q, r }, rot)) return null
       }
       if (!Number.isInteger(shift) || shift < 0 || shift >= Math.max(1, game.queue.length)) return null

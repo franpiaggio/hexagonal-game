@@ -1,3 +1,4 @@
+import { otra } from '../../src/shared/variante.ts'
 import '@fontsource/fraunces/latin-600.css'
 import '@fontsource/nunito/latin-600.css'
 import '@fontsource/nunito/latin-800.css'
@@ -5,12 +6,13 @@ import './style.css'
 import fraunces from '@fontsource/fraunces/LICENSE?raw'
 import nunito from '@fontsource/nunito/LICENSE?raw'
 import { mod6, neighbor, type Axial } from '../../src/shared/hex.ts'
-import { type Kind } from '../05-juego/rules.ts'
 import { Partida, type Goal } from './partida.ts'
-import { fondo } from './fondo.ts'
+import { Fondo } from './fondo.ts'
 import { icon, type Icon } from './iconos.ts'
 import { Vista, idOf } from './vista.ts'
 import { Gestos, type Point } from './gestos.ts'
+import { controls } from './controles.ts'
+import { names } from './nombres.ts'
 import { dragTiles } from './arrastre.ts'
 import { Brisa } from './brisa.ts'
 import { Sonido } from './sonido.ts'
@@ -20,37 +22,6 @@ const button = (id: string) => $<HTMLButtonElement>(id)
 const canvas = $<HTMLCanvasElement>('game')
 const sheet = $<HTMLDialogElement>('sheet')
 const sound = new Sonido()
-const names: Record<Kind, string> = {
-  pradera: 'Pradera',
-  bosque: 'Bosque',
-  linde: 'Arboleda',
-  soto: 'Soto',
-  monte: 'Macizo',
-  cumbre: 'Cumbre',
-  pie: 'Cerro',
-  faldeo: 'Faldeo',
-  lago: 'Lago',
-  lago5: 'Lago',
-  lago4: 'Lago',
-  lago1: 'Bahía',
-  orilla: 'Orilla',
-  costa: 'Costa',
-  ribera: 'Ribera',
-  rio: 'Río',
-  recodo: 'Recodo',
-  galeria: 'Ribera',
-  confluencia: 'Dos ríos',
-  desembocadura: 'Delta',
-  naciente: 'Naciente',
-  puente: 'Puente',
-  camino: 'Camino',
-  curva: 'Curva',
-  senda: 'Sendero',
-  pueblo: 'Pueblo',
-  cruce: 'Cruce',
-  caleta: 'Caleta',
-  mirador: 'Mirador',
-}
 const storageKey = 'valle-austral:partida-v1'
 const recordKey = 'valle-austral:mejor'
 function read(k: string) {
@@ -76,6 +47,7 @@ let flash = 0
 const fingers = new Gestos()
 let carry: ReturnType<typeof dragTiles>
 let breeze: Brisa
+let backdrop: Fondo
 let slots: number[] = []
 const isLandscapePhone = () => innerHeight <= 600 && innerWidth > innerHeight
 
@@ -194,7 +166,6 @@ function start() {
   view.setBoard(game.board)
   view.optionsFor(game.queue[0])
   hud()
-  fondo($<HTMLCanvasElement>('topo'))
   slots = []
   layout()
   view.resize(...limits)
@@ -213,6 +184,8 @@ function clearSelection() {
   cursor = null
   rot = 0
   $('bubble').hidden = true
+  $('undo').hidden = false
+  $('dice').hidden = true
   button('undo').disabled = !game.canUndo
   $('actions').hidden = true
   $('goals').hidden = false
@@ -246,6 +219,8 @@ function select(cell: Axial, r: number) {
   cursor = cell
   rot = mod6(r)
   view.aim(cell, game.queue[0], rot, preview)
+  $('dice').hidden = game.queue[0].center !== 'pueblo'
+  $('undo').hidden = !$('dice').hidden
   button('undo').disabled = true
   button('rotate').disabled = (view.option(cell)?.rotations.length ?? 0) < 2
   $('actions').hidden = false
@@ -387,6 +362,7 @@ function help() {
     `
     <p>${icon('plus')} Arrastrá una ficha o tocá un +.</p>
     <p>${icon('turn')} El dorado sugiere dónde encaja. El giro salta posiciones imposibles.</p>
+    <p>${icon('dice')} Probá otro diseño del pueblo.</p>
     <p>${icon('check')} Confirmá para colocarla.</p>
     <details><summary>Encargos y premios</summary>
     <p>Tocá un encargo para verlo en el mapa. Uní bosques y pueblos, y llevá ríos desde su naciente hasta un lago.</p>
@@ -446,15 +422,12 @@ function menu() {
       ? dialog('¿Empezar de nuevo?', '<p>Vas a perder esta partida. El récord se conserva.</p>', 'Nueva partida', restart)
       : restart()
 }
-let backdropTimer = 0
 function resize() {
   carry?.cancel()
   fingers.cancel()
   canvas.classList.remove('drag')
   layout()
-  // Let the old background stretch while mobile browser chrome settles.
-  clearTimeout(backdropTimer)
-  backdropTimer = window.setTimeout(() => fondo($<HTMLCanvasElement>('topo')), 180)
+  backdrop.resize()
   view.resize(...limits)
 }
 function tap(point: Point) {
@@ -481,7 +454,6 @@ function tap(point: Point) {
 }
 
 function gestures() {
-  const pos = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY })
   let previous: { id: number; cell: Axial | null; rot: number }
   carry = dragTiles($('hand'), $<HTMLCanvasElement>('held'), view, {
     canStart: () => !game.ended && !view.rotating && !fingers.active && !sheet.open,
@@ -502,78 +474,8 @@ function gestures() {
       select(site.cell, site.rot)
     },
   })
-  let pending = false
-  function flush() {
-    pending = false
-    const step = fingers.sample()
-    if (step) {
-      canvas.classList.add('drag')
-      view.transform(step.from, step.to, step.factor)
-    }
-  }
   view.onIdle = (now) => breeze.paint(now)
-  view.beforeFrame = () => {
-    if (pending) flush()
-    carry.flush()
-  }
-  // Capture a second finger that lands over a control as part of the pinch.
-  // Neither lifting order should trigger that control.
-  document.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.pointerType !== 'touch' || !fingers.active || e.target === canvas) return
-      e.preventDefault()
-      e.stopPropagation()
-      canvas.setPointerCapture(e.pointerId)
-      if (pending) flush()
-      fingers.down(e.pointerId, pos(e), true)
-    },
-    true,
-  )
-  canvas.onpointerdown = (e) => {
-    if (e.button !== 0 || sheet.open || view.rotating || carry.active) return
-    canvas.setPointerCapture(e.pointerId)
-    if (pending) flush()
-    fingers.down(e.pointerId, pos(e), e.pointerType !== 'mouse')
-    view.highlight()
-  }
-  canvas.onpointermove = (e) => {
-    const pt = pos(e)
-    if (fingers.move(e.pointerId, pt)) {
-      pending = true
-    } else if (e.pointerType === 'mouse' && !fingers.active) {
-      const ok = view.pick(pt)
-      canvas.style.cursor = ok && ok.count >= 0 ? 'pointer' : 'grab'
-      view.highlight(pt)
-    }
-  }
-  function end(e: PointerEvent) {
-    if (pending) flush()
-    const tapped = fingers.up(e.pointerId, pos(e), e.type !== 'pointerup')
-    if (!fingers.active) canvas.classList.remove('drag')
-    if (tapped) tap(pos(e))
-  }
-  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = end
-  canvas.onpointerleave = () => view.highlight()
-  canvas.oncontextmenu = (e) => {
-    e.preventDefault()
-    if (e.button === 2 && !fingers.active) spin()
-  }
-  canvas.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false })
-  canvas.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault()
-      if (fingers.active || carry.active || sheet.open) return
-      const delta = e.deltaY * (e.deltaMode === 1 ? 15 : e.deltaMode === 2 ? innerHeight : 1)
-      view.zoom(Math.exp(Math.min(0.18, Math.max(-0.18, -delta * 0.00135))), { x: e.clientX, y: e.clientY })
-    },
-    { passive: false },
-  )
-  addEventListener('blur', () => {
-    fingers.cancel()
-    canvas.classList.remove('drag')
-  })
+  controls(canvas, sheet, view, fingers, carry, tap, spin, (now) => backdrop.tick(now))
   addEventListener('keydown', (e) => {
     if (carry.active) {
       if (e.key === 'Escape') carry.cancel()
@@ -598,6 +500,7 @@ function boot() {
     if (e.ariaLabel) e.title = e.ariaLabel
   })
   try {
+    backdrop = new Fondo($<HTMLImageElement>('andes'), $<HTMLCanvasElement>('topo'))
     breeze = new Brisa($<HTMLCanvasElement>('air'))
     view = new Vista(canvas, updateView)
     start()
@@ -618,6 +521,11 @@ function boot() {
     sound.play('tap')
     clearSelection()
   }
+  $('dice').onclick = () => {
+    if (!cursor || fingers.active || view.rotating || !otra(game.queue[0])) return
+    sound.play('rotate')
+    select(cursor, rot)
+  }
   $('rotate').onclick = () => spin()
   $('place').onclick = commit
   $('undo').onclick = undo
@@ -637,16 +545,6 @@ function boot() {
       })
     resizing = true
   })
-  document.addEventListener(
-    'click',
-    (e) => {
-      if (fingers.active || carry.active) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-      }
-    },
-    true,
-  )
   updateAudio()
 }
 requestAnimationFrame(() => requestAnimationFrame(boot))
