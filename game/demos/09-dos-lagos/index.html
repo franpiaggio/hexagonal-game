@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#255d63" />
+    <title>Dos Lagos · Patagonia en miniatura</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="mar" aria-hidden="true"></canvas>
+    <canvas id="game" aria-label="Pueblo en 3D. Arrastrá para girar. Con dos dedos podés mover y acercar."></canvas>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <main>
+      <header>
+        <button class="round" id="menu" aria-label="Menú"></button>
+        <button id="viaje" aria-label="Cambiar de ciudad">
+          <span id="lugar"></span>
+          <span class="lago"
+            ><span id="lago"></span
+            ><svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" fill="none"><path d="m4 7 6 6 6-6" /></svg
+          ></span>
+        </button>
+        <button class="round" id="light" aria-label="Cambiar luz"></button>
+      </header>
+      <button id="tarea" aria-label="Ver objetivos" aria-live="polite"></button>
+      <section id="dock">
+        <output aria-live="polite" id="toast" hidden></output>
+        <nav aria-label="Cámara">
+          <button class="circle" id="undo" aria-label="Deshacer"></button>
+          <div id="views">
+            <button id="port" aria-label="Ver el centro histórico"></button>
+            <button id="home" aria-label="Ver desde el lago"></button>
+            <button id="map" aria-label="Ver el mapa"></button>
+          </div>
+          <button class="circle" id="hide" aria-label="Ocultar controles"></button>
+        </nav>
+        <section id="pieces" aria-label="Construcción"></section>
+        <section id="preview" hidden>
+          <button id="cancel" aria-label="Cancelar"></button>
+          <button id="remove" aria-label="Dejar un prado"></button>
+          <button id="inspect" aria-label="Ver de cerca"></button>
+          <button id="lower" aria-label="Bajar un piso" hidden></button>
+          <output id="count" aria-live="polite" hidden></output>
+          <button id="higher" aria-label="Subir un piso" hidden></button>
+          <button id="reroll" aria-label="Otro diseño"></button>
+          <button id="accept" aria-label="Confirmar"></button>
+        </section>
+      </section>
+    </main>
+    <button id="show" class="circle" hidden aria-label="Mostrar controles"></button>
+    <dialog id="settings">
+      <div class="heading">
+        <h2>Dos Lagos</h2>
+        <button class="circle" id="close" aria-label="Cerrar"></button>
+      </div>
+      <div id="guide">
+        <div class="viajes">
+          <button id="bariloche">Bariloche<span>Nahuel Huapi</span></button>
+          <button id="lacar">San Martín<span>Lácar</span></button>
+        </div>
+        <p>Elegí una ficha, tocá un <b>+</b> y confirmá con el tilde. El tacho deja un prado.</p>
+        <p>Tocá un techo para cambiar los pisos. Girá con un dedo y usá dos para mover o acercar.</p>
+        <div class="options"><button id="sound"></button><button id="redo"></button></div>
+        <button id="restart">Reiniciar este pueblo</button>
+        <small id="saved"></small>
+      </div>
+      <div id="question" hidden>
+        <p id="pregunta"></p>
+        <div class="options"><button id="back">Volver</button><button id="reset">Reiniciar</button></div>
+      </div>
+    </dialog>
+    <dialog id="metas">
+      <div class="heading">
+        <h2 id="titulo"></h2>
+        <button class="circle" id="volver" aria-label="Cerrar objetivos"></button>
+      </div>
+      <img id="postal" alt="Postal del pueblo terminado" hidden />
+      <section id="lista"></section>
+      <small id="marca"></small>
+      <a id="guardar" class="principal" hidden download>Guardar postal</a>
+      <button class="principal" id="seguir">Seguir construyendo</button>
+      <button id="otro"></button>
+    </dialog>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
