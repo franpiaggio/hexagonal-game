@@ -53,6 +53,8 @@ const retoCaminos = parametros.get('desafio') === 'caminos'
 const desafio = retoCaminos || parametros.get('desafio') === 'dos-orillas'
 const anterior = !desafio && parametros.get('partida') === 'anterior'
 const viajes = anterior || (desafio && !retoCaminos) ? viajesAnteriores : actuales
+const nombreJuego = $('nombreJuego').textContent!.trim()
+// La clave histórica permite retomar los mapas guardados antes del cambio de nombre.
 const STORE = 'dos-lagos:mano:3:'
 const sonido = new Sonido()
 let writable = true
@@ -331,10 +333,10 @@ function postal() {
   const guardar = $<HTMLAnchorElement>('guardar')
   const img = $<HTMLImageElement>('postal')
   img.src = guardar.href = escena.postal(
-    'Dos Lagos',
+    nombreJuego,
     partida.puntos + ' puntos · ' + (invierno ? 'Invierno' : zona === 'lacar' ? 'Otoño' : 'Verano'),
   )
-  guardar.download = 'Dos-Lagos-' + partida.puntos + '.jpg'
+  guardar.download = nombreJuego.replace(/\s+/g, '-') + '-' + partida.puntos + '.jpg'
   metas.classList.add('postal')
   img.hidden = guardar.hidden = false
   $('otro').hidden = $('lista').hidden = $('otra').hidden = $('repetir').hidden = true
@@ -1031,7 +1033,7 @@ btn('reset').onclick = btn('otra').onclick = () => nueva(semilla())
 btn('repetir').onclick = () => nueva(partida.seed)
 if (desafio) {
   const titulo = retoCaminos ? 'Camino al pueblo' : 'Dos orillas'
-  document.title = 'Dos Lagos · ' + titulo
+  document.title = nombreJuego + ' · ' + titulo
   $('modos').hidden = true
   $('nombreJuego').textContent = titulo
   $('reiniciarDesafio').hidden = false

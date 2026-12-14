@@ -117,5 +117,5 @@ function resumir(perfil: Perfil) {
     ...Object.fromEntries(metas.map((m) => [`≥ ${m}`, porcentaje(partidas.filter((p) => p.puntos >= m).length)])),
   }
 }
-console.log(`Dos Lagos · Semillas de 1 a ${cantidad} por perfil · percentiles de puntaje y turnos promedio`)
+console.log(`Paisajes · Semillas de 1 a ${cantidad} por perfil · percentiles de puntaje y turnos promedio`)
 console.table(perfiles.map(resumir))

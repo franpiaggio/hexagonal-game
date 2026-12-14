@@ -80,7 +80,7 @@ export function imprimir(
   c.fill()
   c.textAlign = 'center'
   c.font = '800 21px DM, sans-serif'
-  c.fillText('DOS LAGOS', 0, 38)
+  c.fillText(nombre.toUpperCase(), 0, 38, 148)
   c.font = 'bold 18px serif'
   c.fillText('★  ★  ★', 0, 63)
   return papel.toDataURL('image/jpeg', 0.96)
