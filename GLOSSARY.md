@@ -50,13 +50,13 @@ En las demos 05 y 06, una jugada en la que la ficha nueva toca al menos cuatro v
 En Valle Austral, el resultado de completar los seis bordes de una ficha que ya estaba en el Mapa con seis coincidencias.
 
 **Región**
-En Paisajes, un conjunto de Celdas conectadas por sus bordes. Para los objetivos de Travesía se sigue la región que contiene la ficha del trío que inició el objetivo.
+En Parajes, un conjunto de Celdas conectadas por sus bordes. Para los objetivos de Travesía se sigue la región que contiene la ficha del trío que inició el objetivo.
 
 **Fusión**
 Una jugada que conecta dos o más grupos separados de Bosque, Cerro o Lago del mismo tipo, o dos redes de calles con Casas.
 
 **Encaje**
-En Paisajes, la unión de dos salidas de agua o de camino en el borde común de dos fichas. También cuenta un camino que llega a Plaza, Muelle, Mercado, Hostería o Refugio.
+En Parajes, la unión de dos salidas de agua o de camino en el borde común de dos fichas. También cuenta un camino que llega a Plaza, Muelle, Mercado, Hostería o Refugio.
 
 **Trazado**
 La forma que tienen las salidas de una ficha de Travesía cuando llega a la mano. Se puede girar antes de colocarla. Una ficha libre viene sin salidas.
@@ -65,4 +65,4 @@ La forma que tienen las salidas de una ficha de Travesía cuando llega a la mano
 Un borde ocupado donde una salida de camino o de agua queda sin continuación ni destino compatible. En Travesía resta 5 puntos a la jugada.
 
 **Turbal**
-Ficha de humedal de Paisajes. Puede traer un arroyo y suma puntos extra junto a Lagos y Bosques.
+Ficha de humedal de Parajes. Puede traer un arroyo y suma puntos extra junto a Lagos y Bosques.

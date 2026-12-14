@@ -1,4 +1,4 @@
-# 09 · Paisajes
+# 09 · Parajes
 
 Armá un Mapa desde cero en la Patagonia andina. Empezás con 24 turnos y una mano de Casas, Lago y Bosque. Sobre el papel de la carta topográfica, vos elegís dónde empieza cada lago.
 
