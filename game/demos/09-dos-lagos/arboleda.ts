@@ -4,7 +4,7 @@ import { neighbor } from '../../src/shared/hex.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 import { APOTHEM, dirOf, type Field } from '../05-juego/terrain.ts'
 import type { Plantar } from '../08-bahia/plaza.ts'
-import { frenteArbolado, nivelDosel, rodales, sectorBosque, type Especie, type Pie } from './flora.ts'
+import { frenteArbolado, nivelDosel, ordenDeSiembra, rodales, sectorBosque, type Especie, type Pie } from './flora.ts'
 import type { Zona } from './partida.ts'
 import { cauces } from './mixtas.ts'
 import { distanciaArroyo } from './arroyos.ts'
@@ -13,6 +13,7 @@ type Punto = [number, number, number]
 type Tronco = ReturnType<Plantar>
 type Sitio = {
   i: number
+  local: number
   x: number
   y: number
   z: number
@@ -260,7 +261,9 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
 
   // Luz continua sobre la ladera. Un claro puede caer entre tres Celdas,
   // o no tocar ninguna de las que forman el corazón del bosque.
-  for (let i = 0; i < pos.count; i++) {
+  const orden = ordenDeSiembra(ground, p.rot)
+  for (let j = 0; j < pos.count; j++) {
+    const i = orden?.[j] ?? j
     if (ground.userData.cordillera?.camino?.[i]) continue
     const x = pos.getX(i),
       y = pos.getY(i),
@@ -268,7 +271,8 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
     const dx = x - f.cx,
       dz = z - f.cz
     const borde = APOTHEM - Math.max(Math.abs(dx), Math.abs(dx) * 0.5 + Math.abs(dz) * 0.8660254)
-    const lado = sectorBosque(dx, dz)
+    const sector = sectorBosque(pos.getX(j) - f.cx, pos.getZ(j) - f.cz)
+    const lado = sector < 6 ? (sector + p.rot) % 6 : 6
     const agua = corriente.length ? distanciaArroyo(dx, dz, corriente) : Infinity
     // La malla se ensancha apenas en el perímetro. Muestrear la arista
     // matemática evita que el color del bosque salte al cruzarla.
@@ -299,7 +303,12 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
       )
     }
     if (borde <= 0.065) continue
-    const sitio = { i, x, y, z, borde, normal: normal.getY(i), lado, agua, luz, ladera: ladera?.[i] ?? 0 }
+    // Los claros giran con los árboles. La sombra de la unión se conserva
+    // en el marco del Mapa para que ambos vecinos compartan el mismo borde.
+    const sx = pos.getX(j),
+      sz = pos.getZ(j)
+    const luzLocal = !orden || monte ? luz : valueNoise(sx * 0.44, sz * 0.44, 923) * 0.75 + valueNoise(sx * 1.06, sz * 1.06, 452) * 0.25
+    const sitio = { i, local: j, x, y, z, borde, normal: normal.getY(i), lado, agua, luz: luzLocal, ladera: ladera?.[i] ?? 0 }
     sitios.push(sitio)
     if (lado < 6) frentes[lado].push(sitio)
   }
@@ -321,22 +330,25 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
       z = s.z - f.cz
     return !pies.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < ((p.r + r) * (monte ? 1.02 : 0.93)) ** 2)
   }
-  const ocupar = (s: Sitio, r: number) => pies.push({ x: s.x - f.cx, z: s.z - f.cz, r, y: s.y, i: s.i, ladera: s.ladera, luz: s.luz })
+  const ocupar = (s: Sitio, r: number) =>
+    pies.push({ x: s.x - f.cx, z: s.z - f.cz, r, y: s.y, i: s.local, lado: s.lado, ladera: s.ladera, luz: s.luz })
 
   if (!monte || ladera) {
     // Dos copas escalonadas a uno y otro lado de la frontera. El eje, el
     // ancho y el desplazamiento tangencial se sortean una sola vez por par.
     // Cuando hay arroyo, la pareja se corre a una de sus márgenes.
-    frentes.forEach((sitios, lado) => {
+    frentes.forEach((_, local) => {
+      const lado = (local + p.rot) % 6
+      const sitios = frentes[lado]
       const otra = contorno[lado]
       const unido = frondosos[lado] && otra
       if (monte && !unido) return
       const [nx, nz] = normales[lado]
-      const signo = lado < 3 ? 1 : -1
+      const signo = (unido ? lado : local) < 3 ? 1 : -1
       const azar = createRng(
         unido
           ? Math.imul(Math.min(otra.def.id, p.def.id), 0x524163) ^ Math.imul(Math.max(otra.def.id, p.def.id), 0x6c8e9cf5)
-          : semilla ^ Math.imul(lado + 1, 0x27d4eb2d),
+          : semilla ^ Math.imul(local + 1, 0x27d4eb2d),
       )
       const orilla = corriente.includes(lado)
       const r = (monte ? 0.305 : unido ? 0.365 : 0.3) + azar() * 0.065
@@ -363,7 +375,7 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
         if (monte && (!ladera || s.ladera < 0.44 || pies.length >= 9)) continue
         if (!monte && s.luz > 0.68 + 0.054 * estrato) continue
       }
-      const azar = createRng(semilla ^ Math.imul(s.i, 0x85ebca6b))
+      const azar = createRng(semilla ^ Math.imul(s.local, 0x85ebca6b))
       const r = monte ? 0.125 + azar() * 0.099 + s.ladera * 0.074 : 0.205 + azar() * 0.14
       // Una segunda fila sólo se acerca a la costura en un lado, para que
       // dos troncos de Celdas distintas no nazcan en el mismo lugar.
@@ -372,6 +384,7 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
     }
   }
   const plan = rodales(p, pies, board)
+  const [cos, negSin] = normales[p.rot]
   for (const [i, { x, y, z, r, i: indice, ladera, luz }] of pies.entries()) {
     const { especie, porte, lado } = plan[i]
     const azar = createRng(semilla ^ Math.imul(indice, 0x9e3779b1))
@@ -387,6 +400,14 @@ export function arboleda(p: Placed, f: Field, fields: Field[], ground: BufferGeo
       : alto * escala * (0.94 + 0.045 * estrato + (0.5 - luz) * 0.23)
     const radio = especie === 'cipres' ? Math.min(r, altura * 0.235) : r
     const tronco = plantar([x + f.cx, y, z + f.cz], altura, radio, especie, azar)
+    if (orden) {
+      for (let j = tronco.inicio * 3; j < tronco.fin * 3; j += 3) {
+        const dx = vertices[j] - (x + f.cx),
+          dz = vertices[j + 2] - (z + f.cz)
+        vertices[j] = x + f.cx + dx * cos - dz * negSin
+        vertices[j + 2] = z + f.cz + dz * cos + dx * negSin
+      }
+    }
     if (!monte) {
       const brillo = 0.79 + 0.41 * luz + (porte - 1) * 0.061
       for (let j = tronco.inicio * 3; j < tronco.fin * 3; j += 3) {

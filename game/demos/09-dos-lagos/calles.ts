@@ -429,8 +429,10 @@ export function accesos(p: Placed, board: Board) {
   for (const i of lados) {
     const t = salidas[i]
     if (!t) continue
-    const v = inicio[i === 0 || i === 3 ? 0 : i < 3 ? 1 : 2]
-    const desvio = glorieta ? (i === 2 ? -0.165 : 0.167) : 0
+    // El umbral gira con la Plaza, pero la boca sigue mirando al vecino.
+    const local = (i + 6 - p.rot) % 6
+    const v = inicio[local === 0 || local === 3 ? 0 : local < 3 ? 1 : 2]
+    const desvio = glorieta ? (local === 2 ? -0.165 : 0.167) : 0
     piso.eje(i).tramo({ ...t, adorno: 'libre' }, v, desvio)
   }
   if (muelle)

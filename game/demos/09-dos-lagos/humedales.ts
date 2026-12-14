@@ -6,6 +6,7 @@ import { variante } from '../../src/shared/variante.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 import { APOTHEM, dirOf, type Field } from '../05-juego/terrain.ts'
 import { arroyo, distanciaArroyo } from './arroyos.ts'
+import { ordenDeSiembra } from './flora.ts'
 import { caminoRural } from './calles.ts'
 import { salidasDe, uneCamino } from './conexiones.ts'
 import { tipoDe, type Zona } from './partida.ts'
@@ -23,8 +24,8 @@ const flores = [0xfff8d3, 0xffce42, 0xf8f1e4, 0xd49fe2]
 
 // Las pozas son parte del mismo espejo que el cauce, incluso si desemboca
 // en otra ficha. La depresión central recibe a todos los brazos posibles.
-function lagunas(rng: Rng, estilo: number) {
-  const giro = rng() * vuelta
+function lagunas(rng: Rng, estilo: number, angulo: number) {
+  const giro = rng() * vuelta - angulo
   const dx = Math.cos(giro),
     dz = Math.sin(giro)
   const extra = rng.chance(0.55)
@@ -121,7 +122,9 @@ export function humedal(p: Placed, f: Field, board: Board, zona: Zona, g: Buffer
     turbal = tipo === 'turbal'
   const rng = createRng(Math.imul(p.def.id + 23, 0x190751) ^ Math.imul(variante(p.def), 0x15bc8b))
   const otono = zona === 'lacar'
-  const pozas = lagunas(rng, variante(p.def))
+  const orden = ordenDeSiembra(g, p.rot)
+  const angulo = (p.rot * Math.PI) / 3
+  const pozas = lagunas(rng, variante(p.def), angulo)
   const { mata, musgo, terminar } = tapiz(rng, otono)
   const lados = salidasDe(p)
   const vecinos = direcciones.map((_, i) => board.get(neighbor(p.cell, i)))
@@ -136,7 +139,8 @@ export function humedal(p: Placed, f: Field, board: Board, zona: Zona, g: Buffer
     rgb = g.getAttribute('color')
   const base = new Color(),
     tono = new Color()
-  for (let i = 0; i < pos.count; i++) {
+  for (let j = 0; j < pos.count; j++) {
+    const i = orden?.[j] ?? j
     const X = pos.getX(i),
       Z = pos.getZ(i)
     const x = X - f.cx,
@@ -197,13 +201,20 @@ export function humedal(p: Placed, f: Field, board: Board, zona: Zona, g: Buffer
     base.fromBufferAttribute(rgb, i).lerp(tono, mezcla * (turbal ? 1 : 0.79))
     rgb.setXYZ(i, base.r, base.g, base.b)
     pos.setY(i, y)
-    if (permitido && rng.chance(junco ? 0.23 : 0.025 + 0.077 * unidad((fibra - 0.44) * 4))) {
-      if (turbal && !junco && grano > 0.42) musgo(X, y, Z)
-      else mata(X, y, Z, junco, rng.chance(junco ? 0.52 : turbal ? 0.07 : 0.26))
+    if (!permitido) continue
+    // La distribución del coirón y las flores pertenece a la ficha.
+    // Se conserva la altura recién calculada en el punto de destino.
+    const sx = pos.getX(j),
+      sz = pos.getZ(j)
+    const densidad = orden ? valueNoise(1.81 * sx, 2.62 * sz, 133) : fibra
+    if (rng.chance(junco ? 0.23 : 0.025 + 0.077 * unidad((densidad - 0.44) * 4))) {
+      if (turbal && !junco && (orden ? valueNoise(6 * sx, 8 * sz, 781) : grano) > 0.42) musgo(sx, y, sz)
+      else mata(sx, y, sz, junco, rng.chance(junco ? 0.52 : turbal ? 0.07 : 0.26))
     }
   }
   g.computeVertexNormals()
   const vegetacion = terminar()
+  if (orden) vegetacion.translate(-f.cx, 0, -f.cz).rotateY(angulo).translate(f.cx, 0, f.cz)
   const trazo = turbal ? arroyo(p, board, g, pozas) : caminoRural(p, board)
   if (!trazo) return vegetacion
   const malla = mergeGeometries([vegetacion, trazo])!

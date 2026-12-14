@@ -1,18 +1,7 @@
-import {
-  salidas,
-  redDe,
-  orientable,
-  giroInicial,
-  giros,
-  nombreTraza,
-  VALOR_ENLACE,
-  VALOR_PUENTE,
-  CORTE,
-  type Patron,
-} from './conexiones.ts'
+import { salidas, redDe, orientable, giroInicial, nombreTraza, VALOR_ENLACE, VALOR_PUENTE, CORTE, type Patron } from './conexiones.ts'
 import { caminos, dosOrillas } from './desafio.ts'
 import { CRECER, ENCAJE, FUSION, META, viajes as actuales, viajesAnteriores, porRuta, destacado, contornoJugada } from './regiones.ts'
-import { girable, rasgo, siguienteRumbo } from './mixtas.ts'
+import { Giros } from './giros.ts'
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
@@ -112,7 +101,9 @@ let pieza: Pieza = partida.mano[0] ?? 'pueblo'
 // premio nulo identifica una edición de una ficha que ya está en el Mapa.
 type Obra = { cell: Axial; kind: Pieza; design: number; premio: Premio | null }
 const propuestas = new Map<Pieza, number>()
-const orientaciones = new Map<Pieza, number>()
+const orientaciones = new Giros()
+const rotacion = (tipo: Pieza) => orientaciones.leer(partida, tipo)
+const giro = btn('giro')
 type Altura = { cell: Axial; sector: number; pisos: number; inicial: number; esquina: string }
 let plan: Obra | Altura | null = null
 let oculto = false
@@ -354,7 +345,7 @@ function postal() {
 function guias() {
   const valores = new Map<string, number>()
   const celdas = partida.abiertos.filter((c) => {
-    const p = partida.calcular(c, pieza, orientaciones.get(pieza))
+    const p = partida.calcular(c, pieza, rotacion(pieza).rumbo)
     if (p) valores.set(id(c), p.puntos)
     return !!p
   })
@@ -378,15 +369,17 @@ function dibujo(patron: Patron | undefined, g: number) {
 function mostrarMano() {
   if (!partida.fin && !partida.mano.includes(pieza)) pieza = partida.mano[0]
   const mano = $('pieces')
+  mostrarGiro()
   for (const k of partida.mano) {
     const el = cartas.get(k)!
     const patron = partida.patron(k)
-    const giro = orientaciones.get(k) ?? giroInicial(patron)
-    const llave = [zona, patron, giro].join('-')
+    const { rumbo, rot } = rotacion(k)
+    const giro = rumbo ?? giroInicial(patron)
+    const llave = [zona, patron, giro, rot].join('-')
     const canvas = el.querySelector('canvas')!
     if (el.dataset.llave !== llave) {
       el.dispatchEvent(new Event('actualizar'))
-      tarjeta(canvas, k, zona, patron, giro)
+      tarjeta(canvas, k, zona, patron, giro, rot)
       el.dataset.llave = llave
       el.dataset.miniatura = canvas.toDataURL()
       const detalle = nombreTraza(k, patron)
@@ -409,6 +402,7 @@ function mostrarMano() {
   }
   for (const [k, el] of cartas) {
     el.setAttribute('aria-pressed', String(k === pieza))
+    el.title = el.getAttribute('aria-label') + (k === pieza ? ' · Tocá de nuevo para girar' : '')
     el.classList.toggle('nueva', partida.nuevas.includes(k))
   }
 }
@@ -437,7 +431,7 @@ function apuntar(t: number) {
     const cell = hit?.cell
     const tipo = cell && tipoDe(partida.board.get(cell)?.def)
     const ocupada = !!tipo
-    const disponible = cell && !ocupada && !!partida.calcular(cell, pieza, orientaciones.get(pieza))
+    const disponible = cell && !ocupada && !!partida.calcular(cell, pieza, rotacion(pieza).rumbo)
     if (!cell || (!disponible && (!ocupada || arrastre))) {
       if (arrastre) arrastre.hidden = false
       salir()
@@ -458,10 +452,10 @@ function apuntar(t: number) {
   const { cell, tipo, ocupada } = apuntada
   if (ocupada) escena.mirar(cell, tipo, undefined, undefined, apuntada.casa)
   else {
-    const premio = partida.calcular(cell, tipo, orientaciones.get(tipo))
+    const premio = partida.calcular(cell, tipo, rotacion(tipo).rumbo)
     if (!premio) return salir()
     tablero.dataset.vista = 'true'
-    escena.mirar(cell, tipo, partida.preview(cell, tipo, propuestas.get(tipo), orientaciones.get(tipo)), premio)
+    escena.mirar(cell, tipo, partida.preview(cell, tipo, propuestas.get(tipo), rotacion(tipo).rumbo, rotacion(tipo).rot), premio)
     if (arrastre) arrastre.hidden = true
   }
   apuntada.visible = true
@@ -475,11 +469,13 @@ tablero.addEventListener('pointermove', (e) => moverPuntero(e))
 for (const evento of ['pointerleave', 'pointercancel', 'wheel']) tablero.addEventListener(evento, salir)
 window.addEventListener('blur', salir)
 window.addEventListener('keydown', (e) => {
-  if (!/^[123]$/.test(e.key)) salir()
+  if (!/^[123rg]$/i.test(e.key)) salir()
 })
 document.addEventListener('visibilitychange', salir)
 function verPropuesta({ cell, kind, design, premio }: Obra) {
-  const mapa = premio ? partida.preview(cell, kind, design, orientaciones.get(kind)) : partida.previewDesign(cell, design)
+  const mapa = premio
+    ? partida.preview(cell, kind, design, rotacion(kind).rumbo, rotacion(kind).rot)
+    : partida.previewDesign(cell, design)
   const ficha = mapa.get(cell)!
   escena.sync(mapa, zona, [], cell)
   escena.propuesta = premio ?? undefined
@@ -490,17 +486,7 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
   dado.hidden = total === 1
   dado.title = 'Otro diseño de ' + labels[kind] + ' · ' + ((design % total) + 1) + ' de ' + total
   dado.setAttribute('aria-label', dado.title + ' · ' + $('perfil').textContent)
-  const giro = btn('giro')
-  giro.hidden = !premio || partida.clasico || (partida.trazado ? !orientable(premio.patron) : !girable(kind))
-  if (premio && !giro.hidden) {
-    const nombre = partida.trazado ? 'Girar' : premio.giro < 0 ? 'Girar' : rasgo[kind]!
-    $('rasgo').textContent = nombre
-    giro.classList.toggle('encaja', !!premio.encajes)
-    giro.title = partida.trazado
-      ? 'Girar ficha · ' + nombreTraza(kind, premio.patron) + ' · ' + (premio.giro + 1) + ' de ' + giros(premio.patron)
-      : 'Girar ficha · ' + (premio.giro < 0 ? 'Sin borde mixto' : nombre + ' · ' + (premio.giro + 1) + ' de 6')
-    giro.setAttribute('aria-label', giro.title)
-  }
+  dado.title += ' (D)'
   const boton = btn('cota')
   boton.hidden = !monte
   if (monte) {
@@ -598,7 +584,7 @@ function seleccionar(kind: Pieza) {
   notify('')
   if (plan && 'kind' in plan && !plan.premio) cancel()
   if (plan && 'kind' in plan) {
-    const premio = partida.calcular(plan.cell, kind, orientaciones.get(kind))
+    const premio = partida.calcular(plan.cell, kind, rotacion(kind).rumbo)
     plan = premio ? { cell: plan.cell, kind, design: propuestas.get(kind) ?? 0, premio } : null
     sync()
   } else if (!plan) {
@@ -610,7 +596,7 @@ function seleccionar(kind: Pieza) {
   if (!plan && kind === 'soto') notify('Plaza junto a las casas')
 }
 function probar(cell: Axial) {
-  const premio = partida.calcular(cell, pieza, orientaciones.get(pieza))
+  const premio = partida.calcular(cell, pieza, rotacion(pieza).rumbo)
   if (!premio) {
     sonido.play('no')
     notify(
@@ -664,7 +650,7 @@ function confirmar() {
   }
   const prev = estrellas(partida.puntos, partida.clasico)
   const antes = sellos
-  if (!partida.place(cell, kind, design, orientaciones.get(kind))) return cancel()
+  if (!partida.place(cell, kind, design, rotacion(kind).rumbo, rotacion(kind).rot)) return cancel()
   pieza = partida.mano[0] ?? 'pueblo'
   cancel()
   save()
@@ -772,7 +758,10 @@ function arrastrar(el: HTMLButtonElement, k: Pieza) {
       y = e.clientY
     if (!copia) {
       if (Math.hypot(x - inicio.x, y - inicio.y) < 10) return
-      if (plan) cancel()
+      if (plan) {
+        plan = null
+        sync()
+      }
       seleccionar(k)
       notify('')
       copia = document.createElement('img')
@@ -797,7 +786,9 @@ function arrastrar(el: HTMLButtonElement, k: Pieza) {
     true,
   )
   el.onclick = (e) => {
-    if (!bloquearClick || e.detail === 0) seleccionar(k)
+    if (bloquearClick && e.detail !== 0) return
+    if (k === pieza) girarFicha(e.shiftKey ? -1 : 1)
+    else seleccionar(k)
   }
 }
 for (const k of Object.keys(labels) as Pieza[]) {
@@ -822,7 +813,8 @@ for (const k of Object.keys(labels) as Pieza[]) {
     k,
     () => zona,
     () => partida.patron(k),
-    () => orientaciones.get(k),
+    () => rotacion(k).rumbo,
+    () => rotacion(k).rot,
   )
   arrastrar(el, k)
   cartas.set(k, el)
@@ -882,23 +874,62 @@ function cambiarDiseno(altura: boolean, paso = 1) {
   sync()
 }
 btn('reroll').onclick = (e) => cambiarDiseno(false, e.shiftKey ? -1 : 1)
-function girarFicha(paso = 1) {
-  if (
-    !plan ||
-    !('kind' in plan) ||
-    !plan.premio ||
-    partida.clasico ||
-    (partida.trazado ? !orientable(plan.premio.patron) : !girable(plan.kind))
-  )
-    return
-  const n = giros(plan.premio.patron)
-  const giro = partida.trazado ? (plan.premio.giro + paso + n) % n : siguienteRumbo(plan.premio.giro, paso)
-  orientaciones.set(plan.kind, giro)
-  plan.premio = partida.calcular(plan.cell, plan.kind, giro)
-  sonido.play('rotate')
-  sync()
+// Un solo botón, tanto en la mano como en la vista previa. Se mantiene
+// fuera de las ediciones para que no se puedan rehacer los enlaces cobrados.
+function mostrarGiro() {
+  giro.hidden = partida.fin || !!(plan && (!('kind' in plan) || !plan.premio))
+  if (giro.hidden) return
+  const destino = plan ? $('cota') : $('hide')
+  if (giro.nextElementSibling !== destino) destino.before(giro)
+  const premio = plan && 'kind' in plan ? plan.premio : null
+  const { pasos, indice } = orientaciones.leer(partida, pieza, premio?.giro)
+  const nombre = nombreTraza(pieza, partida.patron(pieza)) || labels[pieza]
+  const posicion = indice < 0 ? 'Sin borde mixto' : indice + 1 + ' de ' + pasos
+  const texto = 'Girar ficha · ' + nombre + ' · ' + posicion
+  giro.setAttribute('aria-label', texto)
+  giro.title = texto + ' (R / Shift + R)'
+  giro.classList.toggle('encaja', !!premio?.encajes)
+  $('marcaGiro').setAttribute('transform', 'rotate(' + -60 * Math.max(0, indice) + ' 12 12)')
 }
-btn('giro').onclick = (e) => girarFicha(e.shiftKey ? -1 : 1)
+function girarFicha(paso = 1) {
+  if (partida.fin || oculto || menu.open || metas.open) return
+  if (plan && (!('kind' in plan) || !plan.premio)) return
+  const mouse = puntero
+  const propuesta = plan && 'kind' in plan ? plan : null
+  orientaciones.girar(partida, pieza, paso, propuesta?.premio?.giro)
+  sonido.play('rotate')
+  notify('')
+  if (propuesta) {
+    propuesta.premio = partida.calcular(propuesta.cell, pieza, rotacion(pieza).rumbo)
+    sync()
+  } else {
+    // Actualizar también el fantasma si el mouse sigue quieto o se está
+    // arrastrando. La vista previa nunca consume la ficha.
+    salir()
+    mostrarMano()
+    guias()
+    if (mouse) {
+      if (mouse.arrastre) mouse.arrastre.src = cartas.get(pieza)!.dataset.miniatura!
+      puntero = mouse
+      revisarPuntero = true
+    }
+  }
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const options = { duration: 205, easing: 'cubic-bezier(.16,.78,.25,1)' }
+    giro.querySelector('svg')!.animate([{ rotate: 60 * paso + 'deg' }, { rotate: '0deg' }], options)
+    cartas
+      .get(pieza)!
+      .querySelector('canvas')!
+      .animate(
+        [
+          { rotate: 12 * paso + 'deg', translate: '0 -4px' },
+          { rotate: '0deg', translate: '0 0' },
+        ],
+        options,
+      )
+  }
+}
+giro.onclick = (e) => girarFicha(e.shiftKey ? -1 : 1)
 btn('cota').onclick = () => cambiarDiseno(true)
 btn('cancel').onclick = cancel
 btn('accept').onclick = confirmar
@@ -1066,7 +1097,7 @@ addEventListener('keydown', (e) => {
   }
   if (oculto) return
   if (trios.abierto && (e.key === 'Enter' || e.key === ' ')) return
-  if (trios.abierto && /^[123zf]$/i.test(e.key)) trios.cerrar()
+  if (trios.abierto && !e.ctrlKey && !e.metaKey && /^[123zfrg]$/i.test(e.key)) trios.cerrar()
   if (e.key === 'Enter' && plan && (e.target === document.body || $('pieces').contains(e.target as Node))) {
     e.preventDefault()
     btn('accept').click()
@@ -1077,10 +1108,13 @@ addEventListener('keydown', (e) => {
     else undo()
   }
   if (!e.metaKey && !e.ctrlKey) {
-    if (plan && 'kind' in plan && !e.altKey && !e.repeat && !trios.abierto) {
-      if (e.key.toLowerCase() === 'r') cambiarDiseno(false, e.shiftKey ? -1 : 1)
+    if (!e.altKey && !e.repeat && !trios.abierto) {
+      if (/^[rg]$/i.test(e.key)) {
+        e.preventDefault()
+        girarFicha(e.shiftKey ? -1 : 1)
+      }
+      if (e.key.toLowerCase() === 'd') cambiarDiseno(false, e.shiftKey ? -1 : 1)
       if (e.key.toLowerCase() === 'h') cambiarDiseno(true)
-      if (e.key.toLowerCase() === 'g') girarFicha(e.shiftKey ? -1 : 1)
     }
     const k = partida.mano[Number(e.key) - 1]
     if (k) {

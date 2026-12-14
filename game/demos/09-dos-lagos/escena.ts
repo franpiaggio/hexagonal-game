@@ -350,7 +350,7 @@ export class Escena {
       zona +
       '|' +
       [...board.cells]
-        .map(([k, p]) => [k, tipoDe(p.def), patronDe(p), rumbo(p), cauces(p, board).join(''), variante(p.def)].join(':'))
+        .map(([k, p]) => [k, tipoDe(p.def), p.rot, patronDe(p), rumbo(p), cauces(p, board).join(''), variante(p.def)].join(':'))
         .sort()
         .join(';')
     if (this.borde !== borde) {
@@ -378,7 +378,19 @@ export class Escena {
       if (!plano && tipo !== 'lago' && tipo !== 'linde' && (tipo !== 'soto' || n === 0)) continue
       const lado = barcos.get(k) ?? -1
       const vecindad = tipo === 'lago' ? firmaLago(board, p.cell) : ''
-      const clave = [k, tipo, p.def.id, n, patronDe(p), rumbo(p), lado, zona, vecindad, plano ? JSON.stringify(plano) : ''].join('/')
+      const clave = [
+        k,
+        tipo,
+        p.def.id,
+        p.rot,
+        n,
+        patronDe(p),
+        rumbo(p),
+        lado,
+        zona,
+        vecindad,
+        plano ? JSON.stringify(plano) : '',
+      ].join('/')
       let mesh = this.mallas.get(clave)
       if (!mesh) {
         const g = detalle(board, p.cell, tipo, zona, n, lado, plano)!

@@ -33,7 +33,8 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
   const [cx, cz] = axialToWorld(cell.q, cell.r, R)
   const plano = resolverLago(board, cell)
   const perfiles = riberas(cell, plano)
-  const semilla = board.get(cell)!.def.id ^ Math.imul(4127, plano.estilo)
+  const ficha = board.get(cell)!
+  const semilla = ficha.def.id ^ Math.imul(4127, plano.estilo)
   const rng = createRng(semilla ^ 0x123abc)
   const lados = Array.from({ length: 6 }, (_, k) => {
     const [nx, nz] = dirOf(k)
@@ -59,6 +60,10 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
   const islote = isla || plano.centro === 'peñasco'
   const ix = (rng() - 0.5) * 0.4,
     iz = (rng() - 0.5) * 0.32
+  const giro = (ficha.rot * Math.PI) / 3
+  const cos = Math.cos(giro), sen = Math.sin(giro)
+  // El banco de arena sigue al islote cuando gira alrededor del centro.
+  const bancoX = ix * cos + iz * sen, bancoZ = iz * cos - ix * sen
   const pigmento = new Color()
   function punto(p: Punto, c: Color, brillo = 1) {
     xyz.push(...p)
@@ -128,7 +133,7 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
     const cuenca = valueNoise((cx + x) * 0.158, (cz + z) * 0.184, 1481)
     const a = valueNoise((cx + x) * 1.35, (cz + z) * 1.62, 711)
     const b = valueNoise((cx + x) * 1.7, (cz + z) * 5, 1254)
-    if (islote) distancia = Math.min(distancia, Math.max(0, (Math.hypot(x - ix, z - iz) - (isla ? 0.41 : 0.31)) * 1.95))
+    if (islote) distancia = Math.min(distancia, Math.max(0, (Math.hypot(x - bancoX, z - bancoZ) - (isla ? 0.41 : 0.31)) * 1.95))
     const d = distancia * (0.79 + 0.42 * a + 0.23 * cuenca)
     const c = profundo
       .clone()
@@ -383,6 +388,9 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
         )
       }
   }
+  // Los canales, la espuma de sus bordes y las playas ya se resolvieron
+  // con los vecinos. Sólo gira el interior, incluida la estela del velero.
+  const interior = xyz.length
   // Una copa cónica de ciprés joven como las de la costa pedregosa.
   function cipres([x, y, z]: Punto, h: number) {
     const anillo = (i: number, radio: number, arriba: number): Punto => {
@@ -505,6 +513,13 @@ export function agua(board: Board, cell: Axial): BufferGeometry {
           cara(color, vela(u, a), vela(v, a), vela(v, b), vela(u, b))
         }
       }
+    }
+  }
+  if (giro) {
+    for (let i = interior; i < xyz.length; i += 3) {
+      const x = xyz[i], z = xyz[i + 2]
+      xyz[i] = x * cos + z * sen
+      xyz[i + 2] = z * cos - x * sen
     }
   }
   const g = new BufferGeometry()

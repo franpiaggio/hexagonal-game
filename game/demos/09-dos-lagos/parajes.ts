@@ -52,7 +52,7 @@ export function resolverParajes(board: Board) {
     const ola = new Wave()
     let seed = 0x7a11b
     const lotes = grupo.map((k) => {
-      const { cell, def } = board.cells.get(k)!
+      const { cell, def, rot } = board.cells.get(k)!
       const tipo = tipoDe(def) as Sitio
       const semilla = def.id
       seed = Math.imul(seed ^ semilla, 0x9e3779b1)
@@ -118,7 +118,7 @@ export function resolverParajes(board: Board) {
         return p
       })
       bordes.forEach((p, i) => ola.link(p, bordes[(i + 1) % 6], (a, b) => a !== 3 || b !== 3))
-      return { k, tipo, entrada, modo, color, bordes, semilla, cerca, tipos }
+      return { k, tipo, entrada, modo, color, bordes, semilla, cerca, tipos, rot }
     })
     const porClave = new Map(lotes.map((p) => [p.k, p]))
     for (const p of lotes)
@@ -130,6 +130,19 @@ export function resolverParajes(board: Board) {
       }
     const solucion = ola.solve(seed)
     if (!solucion) throw new Error('Parajes sin solución')
+    // El giro se mide desde la entrada que eligió el entorno. Los caminos
+    // existentes pasan a ser secundarios. Una entrada que daba al campo
+    // se vuelve a cerrar y el nuevo paso se abre en ambos lados de la junta.
+    for (const p of lotes) {
+      if (!p.rot) continue
+      const antes = solucion[p.entrada]
+      const frente = (antes + p.rot) % 6
+      if (!urbano(p.tipos[antes]) && !esSitio(p.tipos[antes])) solucion[p.bordes[antes]] = 0
+      solucion[p.entrada] = frente
+      solucion[p.bordes[frente]] = 1
+      const otro = porClave.get(id(p.cerca[frente]))
+      if (otro) solucion[otro.bordes[(frente + 3) % 6]] = 1
+    }
     for (const p of lotes) {
       const frente = p.tipos[solucion[p.entrada]]
       salida.set(p.k, {

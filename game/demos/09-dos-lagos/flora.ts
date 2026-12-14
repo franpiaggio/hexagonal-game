@@ -1,5 +1,6 @@
 // Rodales según docs/investigacion-vegetacion/00-contexto-sma-bariloche.md.
 // Tres escalas: el dosel regional, los contactos entre rodales y cada pie.
+import type { BufferGeometry } from 'three'
 import { axialToWorld, neighbor } from '../../src/shared/hex.ts'
 import { valueNoise } from '../../src/shared/random.ts'
 import { Wave } from '../../src/shared/wfc.ts'
@@ -14,7 +15,7 @@ const nire = especies.indexOf('nire')
 const arrayan = especies.indexOf('arrayan')
 const notro = especies.indexOf('notro')
 export type Especie = (typeof especies)[number]
-export type Pie = { x: number; y: number; z: number; r: number; ladera?: number }
+export type Pie = { x: number; y: number; z: number; r: number; ladera?: number; lado?: number }
 export type Arbol = { especie: Especie; porte: number; lado: number }
 const nombres = ['Bosque mixto', 'Coihual', 'Cipresal', 'Lengal', 'Ñirantal', 'Pehuenal']
 // Cada fila corresponde a una opción del dado. Las columnas siguen el
@@ -147,6 +148,24 @@ export function sectorBosque(x: number, z: number) {
   return Math.hypot(x, z) < 0.84 ? 6 : (Math.round((Math.atan2(-z, x) * 3) / Math.PI) + 6) % 6
 }
 
+// La grilla del Terreno está dividida en seis abanicos iguales. Recorrer
+// sus vértices en el orden local conserva la Semilla de cada planta al
+// girar la ficha, pero la altura se lee en el punto nuevo, ya empalmado.
+const ordenes = new Map<number, Uint32Array>()
+export function ordenDeSiembra(g: BufferGeometry, rot: number) {
+  if (!rot) return
+  const indices = g.index!
+  const clave = indices.count + rot
+  let orden = ordenes.get(clave)
+  if (!orden) {
+    orden = new Uint32Array(g.getAttribute('position').count)
+    const salto = (indices.count / 6) * rot
+    for (let k = 0; k < indices.count; k++) orden[indices.getX(k)] = indices.getX((k + salto) % indices.count)
+    ordenes.set(clave, orden)
+  }
+  return orden
+}
+
 // Los puntos están en el marco local. Cada sector se resuelve por separado
 // para que al agregar una costa siga intacto el extremo opuesto del bosque.
 export function rodales(p: Placed, pies: Pie[], board?: Board): Arbol[] {
@@ -156,8 +175,8 @@ export function rodales(p: Placed, pies: Pie[], board?: Board): Arbol[] {
   const { dominante, estrato } = dosel(p, board)
   const comunidad = !perfil && dominante >= 0 ? perfiles[0].map((v, i) => (i === dominante ? v + 16 : v)) : perfiles[perfil]
   const grupos = Array.from({ length: 7 }, () => [] as number[])
-  pies.forEach(({ x, z }, i) => {
-    grupos[sectorBosque(x, z)].push(i)
+  pies.forEach(({ x, z, lado }, i) => {
+    grupos[lado ?? sectorBosque(x, z)].push(i)
   })
   const bosque: Arbol[] = []
   grupos.forEach((grupo, lado) => {
@@ -204,7 +223,8 @@ export function rodales(p: Placed, pies: Pie[], board?: Board): Arbol[] {
         ola.link(a.especie, b.especie, (s, t) => s !== notro || t !== notro)
       }
     }
-    const elegidos = ola.solve(Math.imul(p.def.id + 371, 0x9e3779b1) ^ Math.imul(lado + 1, 0x85ebca6b))
+    const sector = lado === 6 ? 6 : (lado + 6 - p.rot) % 6
+    const elegidos = ola.solve(Math.imul(p.def.id + 371, 0x9e3779b1) ^ Math.imul(sector + 1, 0x85ebca6b))
     if (!elegidos) throw new Error('No hay una combinación de copas compatibles')
     for (const { idx, especie, porte } of ejes) bosque[idx] = { especie: especies[elegidos[especie]], porte: elegidos[porte], lado }
   })

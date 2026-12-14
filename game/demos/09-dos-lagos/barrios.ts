@@ -7,7 +7,7 @@ import { Wave } from '../../src/shared/wfc.ts'
 import type { Board, TileDef } from '../05-juego/rules.ts'
 import { alturas } from '../08-bahia/isla.ts'
 import { resolver as manzanas, type Edificio as Base } from '../08-bahia/manzana.ts'
-import { lotesActivos, proyectarViviendas, type Vivienda } from './viviendas.ts'
+import { sectorLocal, lotesActivos, proyectarViviendas, type Vivienda } from './viviendas.ts'
 import { rumbo } from './mixtas.ts'
 import { retiro } from './medianeras.ts'
 import { patronDe, salidasDe } from './conexiones.ts'
@@ -21,7 +21,7 @@ type Proyecto = {
   frente: number
   pintura: number
 }
-export type Edificio = Base & { barrio?: Proyecto; vivienda?: Vivienda; retiroVial?: boolean }
+export type Edificio = Base & { sectorLocal?: number; barrio?: Proyecto; vivienda?: Vivienda; retiroVial?: boolean }
 type Ficha = TileDef & { tipo?: string }
 const familias: Barrio[] = ['refugio', 'mercado', 'hosteria']
 const afinidad = {
@@ -55,7 +55,7 @@ function cubiertas(board: Board, solares: Edificio[]) {
   if (!tipos.some(Boolean)) return
   const mezclado = new Set(tipos.filter(Boolean)).size > 1
   const nodos = solares.map((e, i) => {
-    seed = Math.imul(seed ^ semilla(board.get(e.cell)!.def) ^ e.sector, 0x45d9f3b)
+    seed = Math.imul(seed ^ semilla(board.get(e.cell)!.def) ^ sectorLocal(e), 0x45d9f3b)
     const tipo = tipos[i]
     const pesos = familias.flatMap((t) => (!tipo ? [1, 1, 1] : tipo === t ? [7, 5, 4] : [0, 0, 0]))
     return ola.add([...pesos, mezclado ? 3 : 0, mezclado ? 2 : 0])
@@ -91,7 +91,7 @@ function frentes(board: Board, solares: Edificio[]) {
     })
   }
   const nodos = solares
-    .sort((a, b) => a.sector - b.sector)
+    .sort((a, b) => sectorLocal(a) - sectorLocal(b))
     .map((e, i) => {
       const modelo = ola.add(conVista.has(e) ? [0, 1, 0] : e.ala || i === 0 ? [1, 0, 0] : [4, 0, 3])
       const frente = ola.add([5, 4, 2])
@@ -141,6 +141,12 @@ export function resolver(board: Board): Edificio[] {
     const def = p.def
     const bocas = salidasDe(p)
     for (const e of plaza) {
+      // El solar local conserva su casa, cubierta y pintura al girar la
+      // ficha. Los accesos, los pisos y las medianeras siguen en el Mapa.
+      if (p.rot) {
+        e.sectorLocal = (e.sector + 6 - p.rot) % 6
+        e.clave += '/giro/' + p.rot
+      }
       // La proyección máxima de los aleros en planta baja conserva
       // al menos 0,22 unidades al eje incluso en las casas alpinas.
       if (!e.ala && (bocas.includes(e.sector) || bocas.includes((e.sector + 1) % 6))) {

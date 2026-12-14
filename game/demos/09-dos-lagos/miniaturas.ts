@@ -40,7 +40,7 @@ function encuadre(obj: Group, angulo: number) {
   return new OrthographicCamera(-radio, radio, mitad + radio, mitad - radio, 0.1, 70)
 }
 
-function miniatura(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona, patron?: Patron, rumbo = giroInicial(patron)) {
+function miniatura(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona, patron?: Patron, rumbo = giroInicial(patron), rot = 0) {
   const render = new Software(canvas)
   render.setSize(224, 224)
   // Las Semillas de los lugares especiales dejan los accesos de frente.
@@ -48,8 +48,8 @@ function miniatura(canvas: HTMLCanvasElement, kind: Pieza, zona: Zona, patron?: 
   const board = new Board(createRng(91))
   const def = ficha(kind, semilla)!
   if (patron) def.patron = patron
-  if (orientable(patron)) def.rumbo = rumbo
-  board.put(def, 0, ORIGEN)
+  if (orientable(patron) || (patron === undefined && rumbo >= 0)) def.rumbo = rumbo
+  board.put(def, rot, ORIGEN)
   if (kind === 'linde') board.put(ficha('lago', 92)!, 0, neighbor(ORIGEN, 4))
   const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })
   const obj = maqueta(board, ORIGEN, zona, material)
@@ -84,8 +84,9 @@ export function tarjeta(
   zona: Zona = 'bariloche',
   patron?: Patron,
   rumbo = giroInicial(patron),
+  rot = 0,
 ) {
-  const vista = miniatura(canvas, kind, zona, patron, rumbo)
+  const vista = miniatura(canvas, kind, zona, patron, rumbo, rot)
   vista.dibujar()
   vista.liberar()
 }
@@ -97,6 +98,7 @@ export function enlazarMiniatura(
   zona: () => Zona,
   patron: () => Patron | undefined = () => undefined,
   rumbo: () => number | undefined = () => undefined,
+  rot: () => number = () => 0,
 ) {
   const reducido = matchMedia('(prefers-reduced-motion: reduce)')
   let vista: ReturnType<typeof miniatura> | undefined
@@ -128,7 +130,7 @@ export function enlazarMiniatura(
     // Breve espera al pasar por encima de la mano. Sólo construimos el
     // modelo que se inspecciona y el rasterizador queda en reposo al salir.
     if ((!vista && t - inicio < 80) || t - ultimo < 30) return
-    vista ??= miniatura(canvas, kind, zona(), patron(), rumbo())
+    vista ??= miniatura(canvas, kind, zona(), patron(), rumbo(), rot())
     const dt = Math.min(0.05, (t - ultimo) * 0.001)
     ultimo = t
     if (salida) {

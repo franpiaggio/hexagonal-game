@@ -364,8 +364,8 @@ function paseo(b: Port, andino: boolean) {
 
 // Casilla de madera sobre basamento de piedra. La cumbrera mira al
 // lago y el alero de la entrada se apoya en dos troncos de ciprés.
-function galpon(b: Port, andino: boolean) {
-  b.at(0, 0, -0.35)
+function galpon(b: Port, andino: boolean, giro: number) {
+  b.at(-0.35 * Math.sin(giro), 0, -0.35 * Math.cos(giro), giro)
   const chapa = andino ? 0x2d6461 : 0xb8422b
   const remate = andino ? 0x163e40 : 0x793225
   const pared = andino ? 0xb1723b : 0x975536
@@ -446,8 +446,18 @@ function galpon(b: Port, andino: boolean) {
   b.box(sombra, 0.393, 1.451, -0.244, 0.203, 0.063, 0.211)
 }
 
-function jardines(b: Port, andino: boolean, abierto: boolean) {
-  b.at()
+function jardines(b: Port, andino: boolean, abierto: boolean, giro: number) {
+  b.at(0, 0, 0, giro)
+  // La rampa sigue apuntando al Lago asignado. Una pasarela de tablas
+  // va desde la escalera hasta la rampa por el lado corto del galpón.
+  const vuelta = abierto ? -giro : 0
+  const sobrePaso = (x: number, z: number, radio: number) => {
+    if (!vuelta) return false
+    const t = Math.atan2(x * Math.sign(vuelta), z)
+    const distancia = Math.abs(t - Math.abs(vuelta))
+    if (Math.min(distancia, tau - distancia) < 0.22 + radio) return true
+    return t > 0 && t < Math.abs(vuelta) && Math.abs(Math.hypot(x, z) - 1.23) < radio + 0.14
+  }
   const copa = (x: number, y: number, z: number, r: number, h: number, tinte: number, punta = false) => {
     const p = (j: number, arriba: boolean): Point => {
       const a = (tau * (j + (arriba ? 0.44 : 0))) / 7
@@ -473,6 +483,7 @@ function jardines(b: Port, andino: boolean, abierto: boolean) {
     [1.094, -0.536, 1.39],
     [0.731, -1.072, 1.06],
   ]) {
+    if (sobrePaso(x, z, 0.18)) continue
     b.bar(dark, [x, -0.075, z], [x, h * 0.59, z], 0.052, 6)
     if (andino || z < -0.9) {
       for (let i = 0; i < 3; i++)
@@ -483,6 +494,7 @@ function jardines(b: Port, andino: boolean, abierto: boolean) {
     for (let i = 0; i < 5; i++) {
       const x = s * (1.29 - i * 0.152)
       const z = -0.142 + i * 0.287
+      if (sobrePaso(x, z, 0.18)) continue
       copa(x, -0.049, z, 0.162, 0.21 + 0.133 * Math.cos(2.19 * i), i % 2 ? 0x648a32 : 0x8eaa35)
       for (let j = 0; j < 3; j++) {
         const a = x + 0.072 * j - s * 0.192
@@ -492,22 +504,32 @@ function jardines(b: Port, andino: boolean, abierto: boolean) {
         copa(a, h, t, 0.042, 0.159, [0xc99afb, 0x9773da, 0xeb97b0][j], true)
       }
     }
-    copa(s * 0.988, -0.053, 0.897, 0.194, 0.227, 0xb9a28d)
-    copa(s * 0.801, -0.018, 1.168, 0.108, 0.149, 0x877777)
+    if (!sobrePaso(s * 0.988, 0.897, 0.19)) copa(s * 0.988, -0.053, 0.897, 0.194, 0.227, 0xb9a28d)
+    if (!sobrePaso(s * 0.801, 1.168, 0.11)) copa(s * 0.801, -0.018, 1.168, 0.108, 0.149, 0x877777)
   }
   // Envases de carga a un costado del acceso.
   for (let j = 0; j < 3; j++) {
     const x = 0.74 + 0.208 * (j % 2),
       y = 0.11 + (j === 2 ? 0.202 : 0)
+    if (sobrePaso(x, 0.386, 0.14)) continue
     b.box(pine, x, y, 0.386, 0.198, 0.205, 0.22)
     b.bar(oak, [x - 0.086, y - 0.089, 0.502], [x + 0.086, y + 0.09, 0.502], 0.018)
     for (const s of [-1, 1]) b.box(dark, x, y + 0.081 * s, 0.498, 0.2, 0.019, 0.017)
   }
   for (let j = 0; j < (abierto ? 4 : 8); j++) b.box(j % 2 ? 0xc69971 : 0xb99470, 0, 0.022, 0.917 + j * 0.077, 0.421, 0.068, 0.073)
+  if (vuelta) {
+    const n = Math.round(Math.abs(vuelta) * 14)
+    const punto = (j: number, r: number): Point => [r * Math.sin((j * vuelta) / n), 0.053, r * Math.cos((j * vuelta) / n)]
+    for (let i = 0; i < n; i++) {
+      const a = vuelta > 0 ? i : i + 1
+      const d = vuelta > 0 ? i + 1 : i
+      b.face(i % 2 ? 0xc69971 : 0xb99470, punto(a, 1.1), punto(a, 1.36), punto(d, 1.36), punto(d, 1.1))
+    }
+  }
   if (!abierto) for (let i = -2; i <= 2; i++) copa(i * 0.222, -0.033, 1.55 - 0.017 * Math.abs(i), 0.141, 0.261, 0x6f973e)
 }
 
-export function muelle(zona: Zona, lado = 0): BufferGeometry {
+export function muelle(zona: Zona, lado = 0, rot = 0): BufferGeometry {
   const b = new Port()
   const andino = zona === 'bariloche'
   if (lado >= 0) {
@@ -516,12 +538,13 @@ export function muelle(zona: Zona, lado = 0): BufferGeometry {
     paseo(b, andino)
     b.ajustarAlBorde()
   }
-  galpon(b, andino)
-  jardines(b, andino, lado >= 0)
+  const giro = ((rot > 3 ? rot - 6 : rot) * Math.PI) / 3
+  galpon(b, andino, giro)
+  jardines(b, andino, lado >= 0, giro)
   const g = b.mesh()
   // En el modelo local la rampa mira hacia +Z. El primer lado del Mapa es +X.
   const angulo = Math.PI / 2 + ((lado < 0 ? 5 : lado) * Math.PI) / 3
   g.rotateY(angulo)
-  g.userData.chimneys = [new Vector3(0.393, 1.493, -0.594).applyAxisAngle(new Vector3(0, 1, 0), angulo).toArray()]
+  g.userData.chimneys = [new Vector3(0.393, 1.493, -0.594).applyAxisAngle(new Vector3(0, 1, 0), angulo + giro).toArray()]
   return g
 }

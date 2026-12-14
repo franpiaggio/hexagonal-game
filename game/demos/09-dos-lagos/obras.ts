@@ -23,7 +23,7 @@ type Cambio = {
 export function modeloCasa(e: Edificio) {
   // Las alas que comparten techo también comparten materiales. Ambos
   // estilos conviven en el Mapa y no cambian al alternar el follaje.
-  const estilo = e.ala ? e.ala.techo : e.casa.paleta + e.sector
+  const estilo = e.ala ? e.ala.techo : e.casa.paleta + (e.sectorLocal ?? e.sector)
   return edificar(e, estilo % 2 === 0 ? 'bariloche' : 'lacar')
 }
 

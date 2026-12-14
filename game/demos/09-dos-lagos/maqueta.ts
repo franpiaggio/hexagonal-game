@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rumbo, cauces } from './mixtas.ts'
 import { arroyo } from './arroyos.ts'
 import { firmaBosque } from './flora.ts'
-import { Group, Mesh, type Material } from 'three'
+import { Group, Mesh, Vector3, type Material } from 'three'
 import type { Axial } from '../../src/shared/hex.ts'
 import { variante } from '../../src/shared/variante.ts'
 import type { Board } from '../05-juego/rules.ts'
@@ -113,7 +113,22 @@ export function arteDelMapa(board: Board, zona: Zona, casas: Edificio[]): Art {
     flora(p, f, vecinas, g, town) {
       if (tipoDe(p.def) === 'turbal' || tipoDe(p.def) === 'pradera') return humedal(p, f, board, zona, g)
       if (esSitio(tipoDe(p.def)) || p.def.kind === 'linde' || (p.def.kind === 'soto' && variante(p.def))) return null
-      if (p.def.kind === 'soto') return patio(f, vecinas, jardinAndino(p, f, zona))
+      if (p.def.kind === 'soto') {
+        if (!p.rot) return patio(f, vecinas, jardinAndino(p, f, zona))
+        // La glorieta entera cabe en la zona central sin mezcla de relieve.
+        // Tomar las alturas en su marco local evita girar el suelo dos veces.
+        const base = { ...f, cx: 0, cz: 0, rot: 0 }
+        const g = patio(base, [base], jardinAndino(p, base, zona))
+        const angulo = (p.rot * Math.PI) / 3
+        g.rotateY(angulo).translate(f.cx, 0, f.cz)
+        const eje = new Vector3(0, 1, 0)
+        for (const pie of g.userData.arboles) {
+          const v = new Vector3(pie.x, pie.y, pie.z).applyAxisAngle(eje, angulo)
+          pie.x = v.x
+          pie.z = v.z
+        }
+        return g
+      }
       if (p.def.kind === 'monte' || p.def.kind === 'bosque') {
         const bosque = arboleda(p, f, vecinas, g, zona, board)
         const agua = p.def.kind === 'monte' ? caminoCerro(g) : arroyo(p, board, g)
@@ -149,8 +164,20 @@ export function pintarCorte(g: Group) {
 export function detalle(board: Board, cell: Axial, tipo: Pieza, zona: Zona, n: number, lado: number, plano?: Plano) {
   if (plano) return construirParaje(plano)
   if (tipo === 'lago') return agua(board, cell)
-  if (tipo === 'linde') return muelle(zona, lado)
-  if (tipo === 'soto' && n > 0) return n === 1 ? civico() : lanin()
+  const rot = board.get(cell)!.rot
+  if (tipo === 'linde') return muelle(zona, lado, rot)
+  if (tipo === 'soto' && n > 0) {
+    const g = n === 1 ? civico() : lanin()
+    if (rot) {
+      const angulo = (rot * Math.PI) / 3
+      g.rotateY(angulo)
+      const eje = new Vector3(0, 1, 0)
+      if (g.userData.chimneys) {
+        g.userData.chimneys = g.userData.chimneys.map((p: number[]) => new Vector3().fromArray(p).applyAxisAngle(eje, angulo).toArray())
+      }
+    }
+    return g
+  }
   return null
 }
 

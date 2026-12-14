@@ -1,3 +1,4 @@
+import { giroLibre } from './giros.ts'
 import { comparte } from './medianeras.ts'
 import { conexiones, giroInicial, orientable, repartirTrazas, type Patron } from './conexiones.ts'
 import { girable, orientar } from './mixtas.ts'
@@ -54,6 +55,7 @@ type Ficha = TileDef & { tipo?: Pieza; alturas?: readonly number[]; variante?: n
 type Accion =
   | [q: number, r: number, kind: Pieza | 'diseno', variante: number]
   | [q: number, r: number, kind: Pieza, variante: number, giro: number]
+  | [q: number, r: number, kind: Pieza, variante: number, giro: number, rot: number]
   | [q: number, r: number, kind: 'pisos', sector: number, pisos: number]
 type Estado = {
   board: Board
@@ -395,8 +397,14 @@ export class Partida {
       // La altura es estética. No altera las fichas, la mano ni el puntaje.
       return { ...this.actual, board: b }
     }
-    if (this.trazado && a.length !== 5) return null
-    if (a.length !== 4 && (a.length !== 5 || !Number.isInteger(pisos) || this.clasico)) return null
+    // Los guardados históricos omiten el giro visual. El sexto dato
+    // sólo aparece al girar una maqueta sin conexiones direccionales.
+    const rot = a[5] ?? 0
+    if (a.length === 6) {
+      if (pisos !== -1 || !giroLibre(this, kind) || !Number.isInteger(rot) || rot < 1 || rot > 5) return null
+    } else if (a.length === 5) {
+      if (!Number.isInteger(pisos) || this.clasico) return null
+    } else if (a.length !== 4 || this.trazado) return null
     const premio = this.calcular(cell, kind, pisos)
     if (!premio) return null
     // Las acciones originales de 4 datos se reproducen con el puntaje
@@ -413,7 +421,7 @@ export class Partida {
     if (!def) return null
     if (premio.patron) def.patron = premio.patron
     if (premio.giro >= 0) def.rumbo = premio.giro
-    b.put(def, 0, cell)
+    b.put(def, rot, cell)
     crecer(b)
     return avanzar(b, this.seed, this.clasico, this.trazado, this.actual, premio)
   }
@@ -425,16 +433,17 @@ export class Partida {
     this.pasos.push({ accion: a, estado })
     return true
   }
-  private jugada(cell: Axial, kind: Pieza, design: number, giro?: number): Accion {
+  private jugada(cell: Axial, kind: Pieza, design: number, giro?: number, rot = 0): Accion {
+    if (rot !== 0) return [cell.q, cell.r, kind, design, giro ?? -1, rot]
     if (this.clasico && (giro === undefined || giro === -1)) return [cell.q, cell.r, kind, design]
     const inicial = this.trazado ? giroInicial(this.patron(kind)) : orientar(this.board, cell, kind).giro
     return [cell.q, cell.r, kind, design, giro ?? inicial]
   }
-  preview(cell: Axial, kind: Pieza, design = 0, giro?: number) {
-    return this.construir(this.jugada(cell, kind, design, giro))?.board ?? this.board
+  preview(cell: Axial, kind: Pieza, design = 0, giro?: number, rot = 0) {
+    return this.construir(this.jugada(cell, kind, design, giro, rot))?.board ?? this.board
   }
-  place(cell: Axial, kind: Pieza, design = 0, giro?: number) {
-    return this.commit(this.jugada(cell, kind, design, giro))
+  place(cell: Axial, kind: Pieza, design = 0, giro?: number, rot = 0) {
+    return this.commit(this.jugada(cell, kind, design, giro, rot))
   }
   previewDesign(cell: Axial, design: number) {
     return this.construir([cell.q, cell.r, 'diseno', design])?.board ?? this.board
@@ -471,7 +480,13 @@ export class Partida {
         return null
       const p = new Partida(obj.seed, obj.version === 3, obj.version < 6)
       for (const a of obj.acciones) {
-        if (!Array.isArray(a) || (obj.version < 5 && a.length === 5 && a[2] !== 'pisos') || !p.commit(a as Accion)) return null
+        if (
+          !Array.isArray(a) ||
+          (obj.version === 4 && a.length === 6) ||
+          (obj.version < 5 && a.length === 5 && a[2] !== 'pisos') ||
+          !p.commit(a as Accion)
+        )
+          return null
       }
       p.turno = obj.turno
       return p

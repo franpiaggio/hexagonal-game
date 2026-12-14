@@ -138,7 +138,10 @@ export function cordillera(g: BufferGeometry, p: Placed, board: Board) {
   const traza = trazarPaso(p, board)
   const camino = traza ? new Uint8Array(pos.count) : undefined
   const ladera = traza || faldeo >= 0 ? new Float32Array(pos.count) : undefined
-  const angulo = traza?.eje ?? (eje === undefined ? libre - (p.rot * Math.PI) / 3 : eje + libre * (ladera ? 0.075 : 0.15))
+  // La cumbre puede girar aun dentro de una cadena. Cada collado
+  // conserva la dirección y la cota que comparte con el Cerro vecino.
+  const inicial = eje === undefined ? libre : eje + libre * (ladera ? 0.075 : 0.15)
+  const angulo = traza?.eje ?? inicial - (p.rot * Math.PI) / 3
   const cos = Math.cos(angulo),
     sin = Math.sin(angulo)
   const pasos = enlaces.map(formaPaso)

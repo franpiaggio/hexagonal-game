@@ -55,7 +55,7 @@
       </section>
       <section id="dock">
         <output aria-live="polite" id="toast" hidden></output>
-        <nav aria-label="Cámara">
+        <nav aria-label="Ficha y cámara">
           <button class="circle" id="undo" aria-label="Deshacer"></button>
           <div id="views">
             <button id="port" aria-label="Acercar al barrio"></button>
@@ -70,13 +70,14 @@
           <button id="lower" aria-label="Bajar un piso" hidden></button>
           <output id="count" aria-live="polite" hidden></output>
           <button id="higher" aria-label="Subir un piso" hidden></button>
-          <button id="reroll" aria-label="Otro diseño"></button>
-          <button id="giro" hidden aria-label="Girar ficha">
+          <button id="reroll" aria-label="Otro diseño" aria-keyshortcuts="D Shift+D"></button>
+          <button id="giro" type="button" hidden aria-label="Girar ficha" aria-keyshortcuts="R Shift+R G Shift+G">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4.2 8a8.2 8.2 0 1 1 .1 8M4 3v5h5"/>
-              <path d="m12 8 3.6 2v4L12 16l-3.6-2v-4Z" stroke-width="1.5"/>
+              <path d="m12 7.7 3.7 2.15v4.3L12 16.3l-3.7-2.15v-4.3Z" stroke-width="1.5"/>
+              <circle id="marcaGiro" cx="20" cy="12" r="2.8" stroke="none" fill="currentColor"/>
             </svg>
-            <span id="rasgo">Girar</span>
+            <span>Girar</span><kbd>R</kbd>
           </button>
           <button id="cota" aria-label="Cambiar altura" hidden>
             <svg viewBox="0 0 24 20" aria-hidden="true" fill="currentColor">
@@ -106,8 +107,8 @@
         <div class="estaciones">
           <button id="bariloche">Verano</button><button id="lacar">Otoño</button><button id="invierno">Invierno ✦</button>
         </div>
-        <p>Elegí una de las tres fichas. Tocá un hueco o arrastrala hasta ahí y confirmá con el tilde. Las otras dos se descartan.</p>
-        <p>El dado cambia el diseño. Si la ficha trae salidas, girala para conectarlas. Las barras ajustan la altura del cerro. Tocá el suelo para retocar una ficha o un techo para cambiar los pisos.</p>
+        <p>Elegí una ficha. Tocá <b>Girar</b> o volvé a tocar la elegida para rotarla. Tocá un hueco o arrastrala hasta ahí y confirmá con el tilde.</p>
+        <p>El dado cambia el diseño. En la compu, <b>R</b> gira, <b>Shift + R</b> vuelve atrás y <b>D</b> cambia el diseño. Las barras ajustan la altura del cerro. Tocá el suelo para retocar una ficha o un techo para cambiar los pisos.</p>
         <p id="pistaCaminos">Ocre para caminos, azul para agua. Uní las puntas del mismo color.</p>
         <p>Girá con un dedo. Con dos podés mover y acercar.</p>
         <button class="primary" id="rules">Objetivos y puntaje</button>

@@ -16,6 +16,8 @@ type Tipo = (typeof tipos)[number]
 type Anexo = (typeof anexos)[number]
 export type Vivienda = { tipo: Tipo; anexo: Anexo; pintura: number; vista?: number }
 
+export const sectorLocal = (e: Edificio) => e.sectorLocal ?? e.sector
+
 const nombres: Record<Tipo, string> = {
   cabana: 'Cabaña',
   chalet: 'Chalet',
@@ -70,7 +72,7 @@ export function lotesActivos(board: Board, solares: Edificio[]) {
   const p = board.get(cell)!
   const def = p.def
   const pedidos = alturas(board, cell)
-  solares.sort((a, b) => a.sector - b.sector)
+  solares.sort((a, b) => sectorLocal(a) - sectorLocal(b))
   const cantidad = 1 + ((((def.id + variante(def)) % 3) + 3) % 3)
   const unido = solares.some((e) => e.ala)
   if (patronDe(p) !== undefined) {
@@ -159,7 +161,7 @@ export function proyectarViviendas(board: Board, solares: Edificio[], seed: numb
       unido ? 0 : 2,
       0,
       unido ? 3 : 0,
-      !unido && solares.length > 1 && ((seed ^ e.sector) & 3) === 0 ? 4 : 0,
+      !unido && solares.length > 1 && ((seed ^ sectorLocal(e)) & 3) === 0 ? 4 : 0,
     ]
     const casa = ola.add(deseado ? tipos.map((v) => Number(v === deseado)) : pesos)
     const anexo = ola.add([3, 3, 3, 3, 2, 1])
