@@ -1,11 +1,44 @@
-import { salidas, redDe, orientable, giroInicial, nombreTraza, VALOR_ENLACE, VALOR_PUENTE, CORTE, type Patron } from './conexiones.ts'
-import { caminos, dosOrillas } from './desafio.ts'
-import { CRECER, ENCAJE, FUSION, META, viajes as actuales, viajesAnteriores, porRuta, destacado, contornoJugada } from './regiones.ts'
+import {
+  giros,
+  salidas,
+  redDe,
+  orientable,
+  giroInicial,
+  nombreTraza,
+  VALOR_ENLACE,
+  VALOR_PUENTE,
+  CORTE,
+  type Patron,
+} from './conexiones.ts'
+import { PUNTOS_PEDIDO, VIGENCIA_PEDIDO } from './pedidos.ts'
+import { caminos, dosOrillas, dosCalles } from './desafio.ts'
+import {
+  CRECER,
+  ENCAJE,
+  FUSION,
+  META,
+  viajes as actuales,
+  viajesAnteriores,
+  porRuta,
+  destacado,
+  contornoJugada,
+} from './regiones.ts'
 import { Giros } from './giros.ts'
 import { type Axial } from '../../src/shared/hex.ts'
 import { icon } from '../06-valle/iconos.ts'
 import { Sonido } from '../06-valle/sonido.ts'
-import { id, Partida, TURNOS, cantidadDisenos, SILUETAS, otroDiseno, otraAltura, tipoDe, type Pieza, type Zona } from './partida.ts'
+import {
+  id,
+  Partida,
+  TURNOS,
+  cantidadDisenos,
+  SILUETAS,
+  otroDiseno,
+  otraAltura,
+  tipoDe,
+  type Pieza,
+  type Zona,
+} from './partida.ts'
 import {
   labels,
   paisajes,
@@ -14,9 +47,9 @@ import {
   ESQUINA,
   PREMIO,
   ESTRENO,
-  estrellas,
-  metas as progresivas,
-  clasicas,
+  SERVICIO,
+  REPETIDO,
+  LIMITE_PUENTES,
   rutas,
   camino,
   siguiente,
@@ -49,10 +82,12 @@ const shapes = {
 }
 // El desafío se reinicia al abrir el enlace y no toca el guardado, los sellos ni los récords.
 const parametros = new URLSearchParams(location.search)
+const retoCentro = parametros.get('desafio') === 'centro'
 const retoCaminos = parametros.get('desafio') === 'caminos'
-const desafio = retoCaminos || parametros.get('desafio') === 'dos-orillas'
+const desafio = retoCentro || retoCaminos || parametros.get('desafio') === 'dos-orillas'
 const anterior = !desafio && parametros.get('partida') === 'anterior'
-const viajes = anterior || (desafio && !retoCaminos) ? viajesAnteriores : actuales
+const previa = !desafio && parametros.get('partida') === 'caminos'
+const viajes = anterior || (desafio && !retoCaminos && !retoCentro) ? viajesAnteriores : actuales
 const nombreJuego = $('nombreJuego').textContent!.trim()
 // La clave histórica permite retomar los mapas guardados antes del cambio de nombre.
 const STORE = 'dos-lagos:mano:3:'
@@ -79,27 +114,41 @@ const semilla = () => Math.floor(Math.random() * 2 ** 32)
 // Mantener separadas la partida y la marca de cada modo. La clave
 // original sigue abriendo las manos de tres fichas previas a Travesía.
 const partidas = new Map<boolean, Partida>()
-const clave = (cl: boolean) => (cl ? 'partida' : anterior ? 'travesia' : 'caminos')
-const marca = (cl: boolean) => (cl ? 'record' : anterior ? 'record4' : 'record6')
+const clave = (cl: boolean) => (cl ? 'partida' : anterior ? 'travesia' : previa ? 'caminos' : 'pedidos')
+const marca = (cl: boolean) => (cl ? 'record' : anterior ? 'record4' : previa ? 'record6' : 'record7')
 function abrir(cl: boolean) {
   let p = partidas.get(cl)
   if (!p) {
     const cargada = Partida.load(read(clave(cl)))
-    p = cargada?.clasico === cl ? cargada : new Partida(semilla(), cl, anterior)
+    p = cargada?.clasico === cl ? cargada : new Partida(semilla(), cl, anterior, !previa)
     partidas.set(cl, p)
   }
   return p
 }
-let partida = retoCaminos ? caminos() : desafio ? dosOrillas() : abrir(!anterior && read('modo') === 'clasico')
+let partida = retoCentro
+  ? dosCalles()
+  : retoCaminos
+    ? caminos()
+    : desafio
+      ? dosOrillas()
+      : abrir(!anterior && !previa && read('modo') === 'clasico')
 let record = Number(read(marca(partida.clasico))) || 0
-const objetivos = () => (partida.clasico ? clasicas : progresivas)
-let ruta = retoCaminos ? 1 : desafio ? 2 : 0
+const turnosExtra = (n: number) => '+' + n + (n === 1 ? ' turno' : ' turnos')
+const logroFinal = () =>
+  '3ª estrella · ' +
+  partida.metas[2] +
+  ' pts · ' +
+  partida.sellos +
+  '/3 sellos · ' +
+  Math.min(1, partida.puentes) +
+  '/1 enlace doble'
+let ruta = retoCentro || retoCaminos ? 1 : desafio ? 2 : 0
 let sellos = (Number(read('sellos')) || 0) & 7
 let invierno = sellos === 7 && read('estacion') === 'invierno'
 
 let zona: Zona = read('follaje') === 'lacar' ? 'lacar' : 'bariloche'
 let light: Luz = 'tarde'
-let pieza: Pieza = partida.mano[0] ?? 'pueblo'
+let pieza: Pieza = retoCentro ? 'pueblo' : (partida.mano[0] ?? 'pueblo')
 // premio nulo identifica una edición de una ficha que ya está en el Mapa.
 type Obra = { cell: Axial; kind: Pieza; design: number; premio: Premio | null }
 const propuestas = new Map<Pieza, number>()
@@ -148,10 +197,8 @@ function save() {
   if (!writable) notify('El guardado local está desactivado')
 }
 const imagen = (k: Pieza) => '<img src="' + dibujitos.get(k) + '" alt="' + labels[k] + '">'
-const puntaje = (p: number) =>
-  objetivos()
-    .map((m) => (p >= m ? icon('star') : icon('star').replace('<svg', '<svg class="sin"')))
-    .join('')
+const puntaje = () =>
+  partida.metas.map((_, i) => (partida.estrellas > i ? icon('star') : icon('star').replace('<svg', '<svg class="sin"'))).join('')
 const trios = crearObjetivos(
   imagen,
   (r) => {
@@ -172,11 +219,15 @@ function marcador() {
   $('intro').hidden = partida.moves !== 0 || !!plan || camera.currentView !== 'map'
   trios.actualizar(partida, zona, (!!partida.moves || !!plan) && !fin)
   $('score').innerHTML = '<b>' + puntos + '</b><small>puntos</small>'
-  $('stars').innerHTML = puntaje(puntos)
+  $('stars').innerHTML = puntaje()
   $('left').innerHTML =
     icon('tiles') + '<span><b>' + restantes + '</b><small>' + (restantes === 1 ? 'turno' : 'turnos') + '</small></span>'
   $('left').classList.toggle('pocos', restantes <= 3)
-  btn('tarea').setAttribute('aria-label', puntos + ' puntos · ' + restantes + ' turnos · Cómo sumar puntos')
+  btn('tarea').title = partida.actualizada ? logroFinal() : 'Objetivos y puntaje'
+  btn('tarea').setAttribute(
+    'aria-label',
+    puntos + ' puntos · ' + restantes + ' turnos · ' + partida.estrellas + ' estrellas · ' + btn('tarea').title,
+  )
 }
 function mostrarRuta() {
   const { logros, clasico } = partida
@@ -212,7 +263,11 @@ function mostrarRuta() {
         '</div><div><b>' +
         titulo +
         '</b><small>' +
-        trio.map((k) => labels[k]).join(' · ') +
+        (partida.actualizada && i === 1
+          ? 'Dos calles de Casas hacia la Plaza'
+          : partida.actualizada && i === 2
+            ? 'Una calle de Casas al Muelle junto al Lago'
+            : trio.map((k) => labels[k]).join(' · ')) +
         '</small>' +
         (premio ? '<small class="premio">' + premio + '</small>' : '') +
         '</div><strong>' +
@@ -221,6 +276,25 @@ function mostrarRuta() {
       )
     })
     .join('')
+  const pedido = partida.pedidos.find((p) => p.ruta === ruta)
+  if (pedido) {
+    const n = Math.min(partida.restantes, VIGENCIA_PEDIDO - partida.board.cells.size + pedido.desde)
+    $('pasos').insertAdjacentHTML(
+      'beforeend',
+      '<article class="ahora"><div class="trio">' +
+        pedido.trio.map(imagen).join('') +
+        '</div><div><b>' +
+        pedido.titulo +
+        '</b><small>' +
+        pedido.trio.map((t) => labels[t]).join(' · ') +
+        '</small><small class="premio">Pedido · +' +
+        PUNTOS_PEDIDO +
+        ' pts · ' +
+        n +
+        (n === 1 ? ' turno' : ' turnos') +
+        '</small></div></article>',
+    )
+  }
   const regiones = $('regiones')
   regiones.hidden = clasico
   regiones.innerHTML = clasico
@@ -275,7 +349,7 @@ function objetivosDialog() {
     ? '<p class="resumen"><b>' +
       puntos +
       ' puntos</b>' +
-      puntaje(puntos) +
+      puntaje() +
       '</p><p>' +
       partida.board.cells.size +
       ' fichas · ' +
@@ -283,24 +357,70 @@ function objetivosDialog() {
       'Récord de ' +
       record +
       ' puntos</p>'
-    : '<p><b>+' +
+    : partida.actualizada
+      ? '<p>Juntá las tres fichas en una esquina <b>sin cortar caminos ni agua</b>. Cada trío nuevo da <b>+50 y un turno</b>. Cada sello abre pedidos de <b>+' +
+        PUNTOS_PEDIDO +
+        '</b> según tu mapa.</p>'
+      : '<p><b>+' +
+        BASE +
+        '</b> por ficha y <b>+' +
+        UNION +
+        '</b> por cada lado que toque otra del mismo tipo.</p><p>Juntá estas tres fichas en <b>una esquina</b>. Cada trío suma <b>+' +
+        ESQUINA +
+        '</b>. La primera vez de cada clase ganás <b>+' +
+        ESTRENO +
+        ' más y ' +
+        PREMIO +
+        ' turnos</b>.</p>'
+  const umbrales =
+    '<div class="metas">' +
+    partida.metas
+      .map((m, i) => '<span class="' + (partida.estrellas > i ? '' : 'sin') + '">' + icon('star') + m + '</span>')
+      .join('') +
+    '</div>'
+  const travesia = partida.actualizada
+    ? '<section class="balance">' +
+      umbrales +
+      '<b>' +
+      logroFinal() +
+      '</b>' +
+      '<small>Casas conectadas · ' +
+      partida.servicios +
+      ' &nbsp; Pedidos · ' +
+      partida.entregas +
+      '</small></section>'
+    : ''
+  const reglas = partida.actualizada
+    ? '<p>Por ficha, <b>+' +
       BASE +
-      '</b> por ficha y <b>+' +
+      '</b>. Cada vecino igual suma ' +
       UNION +
-      '</b> por cada lado que toque otra del mismo tipo.</p><p>Juntá estas tres fichas en <b>una esquina</b>. Cada trío suma <b>+' +
-      ESQUINA +
-      '</b>. La primera vez de cada clase ganás <b>+' +
-      ESTRENO +
-      ' más y ' +
-      PREMIO +
-      ' turnos</b>.</p>'
+      '. Los tríos repetidos dan ' +
+      REPETIDO +
+      '. Cada Casa que llega por primera vez a un destino suma <b>+' +
+      SERVICIO +
+      '</b>.</p>' +
+      '<p>Uní dos o más salidas en una jugada sin cortes para lograr un <b>enlace doble</b>. Los primeros ' +
+      LIMITE_PUENTES +
+      ' te devuelven un turno cada uno. Llevás ' +
+      Math.min(partida.puentes, LIMITE_PUENTES) +
+      '/' +
+      LIMITE_PUENTES +
+      '.</p>' +
+      '<p>Los pedidos se renuevan al completarlos, si se cierra la última esquina posible o después de ' +
+      VIGENCIA_PEDIDO +
+      ' jugadas.</p>'
+    : ''
   $('lista').innerHTML =
     detalle +
+    travesia +
     '<section id="rutas"></section><div id="pasos"></div><div id="regiones"></div><small id="sellos"></small>' +
     (partida.clasico || fin
       ? ''
       : partida.trazado
-        ? '<details><summary>Caminos, arroyos y claros</summary><p>La marca ocre indica camino. La azul indica agua. Girá la ficha para unir dos salidas del mismo color. Las plazas, muelles, mercados, hosterías y refugios reciben caminos.</p><p><b>+' +
+        ? '<details><summary>Caminos, arroyos y puntos</summary>' +
+          reglas +
+          '<p>La marca ocre indica camino. La azul indica agua. Girá la ficha para unir dos salidas del mismo color. Las plazas, muelles, mercados, hosterías y refugios reciben caminos.</p><p><b>+' +
           VALOR_ENLACE +
           '</b> por enlace y <b>+' +
           VALOR_PUENTE +
@@ -318,11 +438,7 @@ function objetivosDialog() {
           '</b> por unir grupos separados. <b>+' +
           ENCAJE +
           '</b> por cada par de arroyos alineados o una caleta frente a cabañas o un arroyo.</p><p>La flecha gira el borde de la ficha antes de confirmar. Tocá una región en la tarjeta del objetivo para verla en el mapa.</p></details>') +
-    '<div class="metas">' +
-    objetivos()
-      .map((m) => '<span class="' + (puntos >= m ? '' : 'sin') + '">' + icon('star') + m + '</span>')
-      .join('') +
-    '</div>' +
+    (partida.actualizada ? '' : umbrales) +
     (fin ? '' : '<small>' + TURNOS + ' turnos iniciales · Récord de ' + record + ' puntos</small>')
   mostrarRuta()
   if (!metas.open) metas.showModal()
@@ -457,7 +573,14 @@ function apuntar(t: number) {
     const premio = partida.calcular(cell, tipo, rotacion(tipo).rumbo)
     if (!premio) return salir()
     tablero.dataset.vista = 'true'
-    escena.mirar(cell, tipo, partida.preview(cell, tipo, propuestas.get(tipo), rotacion(tipo).rumbo, rotacion(tipo).rot), premio)
+    escena.mirar(
+      cell,
+      tipo,
+      partida.preview(cell, tipo, propuestas.get(tipo), rotacion(tipo).rumbo, rotacion(tipo).rot),
+      premio,
+      undefined,
+      pistaDeGiro(cell, tipo, premio),
+    )
     if (arrastre) arrastre.hidden = true
   }
   apuntada.visible = true
@@ -474,6 +597,30 @@ window.addEventListener('keydown', (e) => {
   if (!/^[123rg]$/i.test(e.key)) salir()
 })
 document.addEventListener('visibilitychange', salir)
+// Indicar si hay una solución en esta misma Celda, sin girar por el jugador.
+// Sólo se exploran alternativas de la ficha que está mirando.
+function pistaDeGiro(cell: Axial, kind: Pieza, premio: Premio) {
+  if (!partida.actualizada) return ''
+  if (premio.estrenos.length) return paisajes[premio.estrenos[0]].titulo + ' ✓'
+  if (premio.pedidos.length) return premio.pedidos.length === 1 ? 'Pedido ✓' : premio.pedidos.length + ' pedidos ✓'
+  const bloqueado = premio.bloqueados.find((i) => !partida.logros[i])
+  const n = giros(premio.patron)
+  if (n > 1 && (bloqueado !== undefined || premio.cortes)) {
+    for (let g = 0; g < n; g++) {
+      if (g === premio.giro) continue
+      const otra = partida.calcular(cell, kind, g)
+      if (otra?.nuevos || otra?.pedidos.length)
+        return 'Girá para ' + (otra.nuevos ? paisajes[otra.estrenos[0]].titulo : 'el pedido')
+    }
+  }
+  if (bloqueado === 1) return 'Faltan calles a la Plaza'
+  if (bloqueado === 2) return 'Falta calle al Muelle'
+  if (bloqueado !== undefined) return 'Corte en el trío'
+  if (premio.puente) return 'Enlace doble'
+  if (premio.servicios && !premio.cortes) return premio.servicios === 1 ? 'Casa conectada' : premio.servicios + ' conectadas'
+  return ''
+}
+
 function verPropuesta({ cell, kind, design, premio }: Obra) {
   const mapa = premio
     ? partida.preview(cell, kind, design, rotacion(kind).rumbo, rotacion(kind).rot)
@@ -510,7 +657,7 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
   const i = premio.cumplidos[0] ?? premio.progreso[0]
   const territorio = i === undefined ? '' : viajes[i].titulo + ' ' + premio.regiones[i].cantidad + '/' + viajes[i].meta
   const detalle = premio.extra
-    ? '+' + premio.extra + ' turnos'
+    ? turnosExtra(premio.extra)
     : premio.cortes
       ? premio.cortes === 1
         ? '1 corte'
@@ -534,7 +681,12 @@ function verPropuesta({ cell, kind, design, premio }: Obra) {
                       : nombres ||
                         union(ficha, mapa) ||
                         (premio.iguales ? premio.iguales + (premio.iguales === 1 ? ' unión' : ' uniones') : labels[kind])
-  $('delta').innerHTML = '<b>+' + premio.puntos + ' pts</b><small>' + detalle + '</small>'
+  const pista = pistaDeGiro(cell, kind, premio)
+  giro.classList.toggle('sugerido', pista.startsWith('Girá'))
+  const texto = pista ? pista + (premio.extra ? ' · ' + turnosExtra(premio.extra) : '') : detalle
+  $('delta').innerHTML = '<b>+' + premio.puntos + ' pts</b><small>' + texto + '</small>'
+  for (const i of premio.estrenos) $('recetas').children[i % 3]?.classList.add('lista')
+  for (const p of premio.pedidos) $('recetas').children[p.ruta]?.classList.add('lista')
   if (partida.moves) guias()
 }
 
@@ -542,6 +694,8 @@ function sync() {
   escena.invierno = invierno
   mostrarMano()
   marcador()
+  for (const el of $('recetas').querySelectorAll('.lista')) el.classList.remove('lista')
+  giro.classList.remove('sugerido')
   const altura = plan && 'sector' in plan ? plan : null
   nav.hidden = !!plan
   const edicion = plan && 'kind' in plan && !plan.premio
@@ -594,8 +748,10 @@ function seleccionar(kind: Pieza) {
     guias()
   }
   if (!plan && kind === 'faro') notify('Faro junto a un lago')
-  if (!plan && kind === 'linde') notify('Muelle junto a un lago libre')
-  if (!plan && kind === 'soto') notify('Plaza junto a las casas')
+  if (!plan && kind === 'linde')
+    notify(partida.actualizada && !partida.logros[2] ? 'Puerto · Calle al Muelle junto al Lago' : 'Muelle junto a un lago libre')
+  if (!plan && kind === 'soto')
+    notify(partida.actualizada && !partida.logros[1] ? 'Centro · Dos calles hacia la Plaza' : 'Plaza junto a las casas')
 }
 function probar(cell: Axial) {
   const premio = partida.calcular(cell, pieza, rotacion(pieza).rumbo)
@@ -650,7 +806,7 @@ function confirmar() {
     cancel()
     return
   }
-  const prev = estrellas(partida.puntos, partida.clasico)
+  const prev = partida.estrellas
   const antes = sellos
   if (!partida.place(cell, kind, design, rotacion(kind).rumbo, rotacion(kind).rot)) return cancel()
   pieza = partida.mano[0] ?? 'pueblo'
@@ -658,27 +814,41 @@ function confirmar() {
   save()
   camera.ajustar()
   escena.onda(cell, kind)
-  const nueva = estrellas(partida.puntos, partida.clasico) > prev
-  sonido.play(partida.fin ? 'finish' : nueva || premio.esquinas.length ? 'reward' : 'place')
+  const nueva = partida.estrellas > prev
+  sonido.play(
+    partida.fin ? 'finish' : nueva || premio.esquinas.length || premio.pedidos.length || premio.puente ? 'reward' : 'place',
+  )
   if (partida.fin) {
     objetivosDialog()
     return
   }
-  const texto = [...new Set(premio.esquinas)].map((i) => paisajes[i].titulo).join(' + ')
-  if (!nueva && !texto && pieza === 'linde') notify('Muelle junto a un lago libre')
+  const texto =
+    [...new Set(premio.esquinas.map((i) => paisajes[i].titulo)), ...premio.pedidos.map((p) => p.titulo)].join(' + ') ||
+    (premio.puente
+      ? 'Enlace doble'
+      : premio.servicios
+        ? premio.servicios === 1
+          ? 'Casa conectada'
+          : premio.servicios + ' casas conectadas'
+        : '')
+  if (!nueva && !texto && pieza === 'linde')
+    notify(partida.actualizada && !partida.logros[2] ? 'Puerto · Calle al Muelle junto al Lago' : 'Muelle junto a un lago libre')
   if (!nueva && !texto && pieza === 'faro') notify('Faro junto a un lago')
-  if (!nueva && !texto && pieza === 'soto') notify('Plaza junto a las casas')
+  if (!nueva && !texto && pieza === 'soto')
+    notify(partida.actualizada && !partida.logros[1] ? 'Centro · Dos calles hacia la Plaza' : 'Plaza junto a las casas')
   if ((nueva || texto) && !partida.nuevas.length && antes === sellos)
-    notify((nueva ? '★ ' : '') + texto + ' +' + premio.puntos + ' pts' + (premio.extra ? ' · +' + premio.extra + ' turnos' : ''))
+    notify((nueva ? '★ ' : '') + texto + ' +' + premio.puntos + ' pts' + (premio.extra ? ' · ' + turnosExtra(premio.extra) : ''))
   if (!partida.clasico && premio.estrenos.length) ruta = premio.estrenos[0] % 3
   if (partida.nuevas.length) {
     const avance = partida.nuevas.map((k) => labels[k]).join(' y ')
-    notify((texto ? texto + ' → ' : 'Nueva ficha · ') + avance + (premio.extra ? ' · +' + premio.extra + ' turnos' : ''), 3200)
+    notify((texto ? texto + ' → ' : 'Nueva ficha · ') + avance + (premio.extra ? ' · ' + turnosExtra(premio.extra) : ''), 3200)
   }
   if (sellos !== antes) {
     const nombres = rutas.filter((_, i) => (sellos ^ antes) & (1 << i))
     notify(
-      sellos === 7 ? '✦ Tres sellos · Invierno en el menú' : '✦ Sello de ' + nombres.join(' y ') + ' · +' + premio.extra + ' turnos',
+      sellos === 7
+        ? '✦ Tres sellos · Invierno en el menú'
+        : '✦ Sello de ' + nombres.join(' y ') + ' · ' + turnosExtra(premio.extra),
       3600,
     )
   }
@@ -690,7 +860,7 @@ function confirmar() {
         ' ✓ · +' +
         premio.puntos +
         ' pts' +
-        (premio.extra ? ' · +' + premio.extra + ' turnos' : ''),
+        (premio.extra ? ' · ' + turnosExtra(premio.extra) : ''),
       2850,
     )
   } else if (!texto && !nueva && (premio.fusion || premio.progreso.length)) {
@@ -702,6 +872,9 @@ function confirmar() {
       1450,
     )
   }
+  if (partida.actualizada && premio.estrenos.some((i) => i >= 6) && partida.pedidos.length) {
+    notify('✦ Sello de ' + rutas[premio.estrenos.find((i) => i >= 6)! - 6] + ' · Nuevo pedido +' + PUNTOS_PEDIDO, 3050)
+  } else if (partida.actualizada && nueva && partida.estrellas === 3) notify('★★★ · Travesía completa', 2900)
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
     $('score').animate([{ transform: 'scale(1.22)' }, { transform: 'scale(1)' }], { duration: 370 })
 }
@@ -718,7 +891,7 @@ function undo() {
 function nueva(seed: number) {
   menu.close()
   metas.close()
-  partida = new Partida(seed, partida.clasico, anterior)
+  partida = new Partida(seed, partida.clasico, anterior, !previa)
   ruta = 0
   pieza = partida.mano[0]
   cancel()
@@ -890,7 +1063,7 @@ function mostrarGiro() {
   const texto = 'Girar ficha · ' + nombre + ' · ' + posicion
   giro.setAttribute('aria-label', texto)
   giro.title = texto + ' (R / Shift + R)'
-  giro.classList.toggle('encaja', !!premio?.encajes)
+  giro.classList.toggle('encaja', !!premio?.encajes && !premio.cortes)
   $('marcaGiro').setAttribute('transform', 'rotate(' + -60 * Math.max(0, indice) + ' 12 12)')
 }
 function girarFicha(paso = 1) {
@@ -959,24 +1132,44 @@ btn('menu').onclick = () => {
   opcionesMenu()
   soundButton()
   $('pistaCaminos').hidden = !partida.trazado
-  $('saved').textContent = anterior
-    ? 'Versión anterior · Guardado por separado'
-    : desafio
-      ? 'Partida temporal · Tu mapa sigue guardado'
-      : writable
-        ? 'Guardado en este dispositivo'
-        : 'Guardado local desactivado'
+  $('pistaCaminos').textContent = partida.actualizada
+    ? 'Centro necesita dos calles hacia la Plaza. Puerto necesita una hacia el Muelle. El agua se conecta por las puntas azules.'
+    : 'Ocre para caminos, azul para agua. Uní las puntas del mismo color.'
+  $('travesia').querySelector('small')!.textContent = anterior || previa ? '9 tríos · 5 regiones' : '9 tríos y pedidos'
+  $('saved').textContent =
+    anterior || previa
+      ? 'Versión anterior · Guardado por separado'
+      : desafio
+        ? 'Partida temporal · Tu mapa sigue guardado'
+        : writable
+          ? 'Guardado en este dispositivo'
+          : 'Guardado local desactivado'
   menu.showModal()
 }
-btn('jugarCaminos').hidden = desafio || anterior
+btn('jugarCentro').hidden = desafio || anterior || previa
+btn('jugarCentro').onclick = () => {
+  const url = new URL(location.href)
+  url.searchParams.set('desafio', 'centro')
+  location.assign(url.href)
+}
+btn('jugarCaminos').hidden = desafio || anterior || previa
 btn('jugarCaminos').onclick = () => {
   const url = new URL(location.href)
   url.searchParams.set('desafio', 'caminos')
   location.assign(url.href)
 }
+const volverSeis = btn('versionSeis')
+volverSeis.hidden = desafio || anterior || (!previa && !read('caminos'))
+volverSeis.textContent = previa ? 'Jugar con pedidos' : 'Retomar mapa sin pedidos'
+volverSeis.onclick = () => {
+  const url = new URL(location.href)
+  if (previa) url.searchParams.delete('partida')
+  else url.searchParams.set('partida', 'caminos')
+  location.assign(url.href)
+}
 const volverVersion = btn('version')
-volverVersion.hidden = desafio || (!anterior && !read('travesia'))
-volverVersion.textContent = anterior ? 'Jugar con caminos' : 'Retomar mapa anterior'
+volverVersion.hidden = desafio || previa || (!anterior && !read('travesia'))
+volverVersion.textContent = anterior ? 'Jugar con pedidos' : 'Retomar mapa anterior'
 volverVersion.onclick = () => {
   const url = new URL(location.href)
   if (anterior) url.searchParams.delete('partida')
@@ -987,7 +1180,8 @@ btn('close').onclick = () => menu.close()
 btn('restart').onclick = () => question(true)
 
 function opcionesMenu() {
-  for (const z of ['bariloche', 'lacar', 'invierno']) btn(z).setAttribute('aria-pressed', String((invierno ? 'invierno' : zona) === z))
+  for (const z of ['bariloche', 'lacar', 'invierno'])
+    btn(z).setAttribute('aria-pressed', String((invierno ? 'invierno' : zona) === z))
   btn('invierno').disabled = sellos !== 7
   btn('invierno').textContent = sellos === 7 ? 'Invierno' : 'Invierno ✦'
   for (const cl of [false, true]) btn(cl ? 'clasico' : 'travesia').setAttribute('aria-pressed', String(partida.clasico === cl))
@@ -1032,7 +1226,7 @@ btn('back').onclick = () => question(false)
 btn('reset').onclick = btn('otra').onclick = () => nueva(semilla())
 btn('repetir').onclick = () => nueva(partida.seed)
 if (desafio) {
-  const titulo = retoCaminos ? 'Camino al pueblo' : 'Dos orillas'
+  const titulo = retoCentro ? 'Dos calles' : retoCaminos ? 'Camino al pueblo' : 'Dos orillas'
   document.title = nombreJuego + ' · ' + titulo
   $('modos').hidden = true
   $('nombreJuego').textContent = titulo
@@ -1141,7 +1335,10 @@ sync()
 resize()
 main.hidden = false
 save()
-if (desafio) notify(retoCaminos ? 'Uní los caminos en el hueco central' : 'Dos orillas · Uní los dos lagos', 3900)
+if (retoCentro) {
+  probar({ q: 0, r: 1 })
+  notify('Girá las Casas para conectar la Plaza', 4500)
+} else if (desafio) notify(retoCaminos ? 'Uní los caminos en el hueco central' : 'Dos orillas · Uní los dos lagos', 3900)
 let shown: string | null | undefined
 let fuera = 0
 const verMapa = btn('map')
@@ -1153,7 +1350,8 @@ function frame(t: number) {
     fuera = escena.fueraDeVista
     if (fuera) verMapa.dataset.fuera = '+' + fuera
     else delete verMapa.dataset.fuera
-    verMapa.title = textoMapa + (fuera ? ' · ' + fuera + (fuera === 1 ? ' opción fuera de vista' : ' opciones fuera de vista') : '')
+    verMapa.title =
+      textoMapa + (fuera ? ' · ' + fuera + (fuera === 1 ? ' opción fuera de vista' : ' opciones fuera de vista') : '')
     verMapa.setAttribute('aria-label', verMapa.title)
   }
   if (shown !== camera.currentView) {

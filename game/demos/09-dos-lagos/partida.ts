@@ -2,12 +2,13 @@ import { giroLibre } from './giros.ts'
 import { comparte } from './medianeras.ts'
 import { conexiones, giroInicial, orientable, repartirTrazas, type Patron } from './conexiones.ts'
 import { girable, orientar } from './mixtas.ts'
-import { evaluarRegiones, inicioRegiones, type Avance } from './regiones.ts'
+import { casasConServicio, evaluarRegiones, inicioRegiones, type Avance } from './regiones.ts'
 import { hexDistance, key, neighbor, type Axial } from '../../src/shared/hex.ts'
 import { createRng } from '../../src/shared/random.ts'
 import { variante } from '../../src/shared/variante.ts'
 import { Board, tileOf, type TileDef } from '../05-juego/rules.ts'
-import { paisajes, puntuar, type Premio } from './encargos.ts'
+import { clasicas, metas, metasTravesia, LIMITE_PUENTES, SERVICIO, paisajes, puntuar, type Premio } from './encargos.ts'
+import { cerrarPedidos, renovarPedidos, PUNTOS_PEDIDO, type Pedido } from './pedidos.ts'
 import { alturas } from '../08-bahia/isla.ts'
 
 export type Zona = 'bariloche' | 'lacar'
@@ -65,6 +66,10 @@ type Estado = {
   restantes: number
   logros: number[]
   regiones: Avance[]
+  pedidos: Pedido[]
+  entregas: number
+  servicios: number
+  puentes: number
   abiertos: Axial[]
   puertos: Set<string>
   costas: Set<string>
@@ -213,7 +218,15 @@ function ofrecerCampo(estado: Estado, n: number) {
   const indice = mano.indexOf(candidatos.sort((a, b) => (ultimas.get(b) ?? 0) - (ultimas.get(a) ?? 0))[0])
   if (indice >= 0) mano[indice] = (ultimas.get('pradera') ?? 0) <= (ultimas.get('turbal') ?? 0) ? 'pradera' : 'turbal'
 }
-function avanzar(board: Board, seed: number, clasico: boolean, trazado: boolean, pasado?: Estado, premio?: Premio): Estado {
+function avanzar(
+  board: Board,
+  seed: number,
+  clasico: boolean,
+  trazado: boolean,
+  actualizada: boolean,
+  pasado?: Estado,
+  premio?: Premio,
+): Estado {
   const logros = pasado?.logros.slice() ?? paisajes.map(() => 0)
   for (const i of premio?.esquinas ?? []) logros[i]++
   const puntos = (pasado?.puntos ?? 0) + (premio?.puntos ?? 0)
@@ -238,6 +251,10 @@ function avanzar(board: Board, seed: number, clasico: boolean, trazado: boolean,
       if (t) pendientes.push(t)
     }
   const estado: Estado = {
+    pedidos: [],
+    entregas: (pasado?.entregas ?? 0) + (premio?.pedidos.length ?? 0),
+    servicios: (pasado?.servicios ?? 0) + (premio?.servicios ?? 0),
+    puentes: (pasado?.puentes ?? 0) + Number(!!premio?.puente),
     regiones: premio?.regiones.length ? premio.regiones : inicioRegiones(),
     board,
     mano: [],
@@ -260,6 +277,7 @@ function avanzar(board: Board, seed: number, clasico: boolean, trazado: boolean,
     if (trazado) {
       ofrecerCampo(estado, n)
       estado.trazas = repartirTrazas(seed, n, estado.mano)
+      if (actualizada) estado.pedidos = renovarPedidos(estado, pasado?.pedidos ?? [], premio?.pedidos ?? [], seed)
     }
     for (const t of estado.mano) ultimas.set(t, n)
   }
@@ -269,14 +287,16 @@ export class Partida {
   readonly seed: number
   readonly clasico: boolean
   readonly trazado: boolean
+  readonly actualizada: boolean
   private inicial: Estado
   private pasos: Paso[] = []
   private turno = 0
-  constructor(seed = 161, clasico = false, anterior = false) {
+  constructor(seed = 161, clasico = false, anterior = false, actualizada = true) {
     this.trazado = !clasico && !anterior
+    this.actualizada = this.trazado && actualizada
     this.clasico = clasico
     this.seed = seed >>> 0
-    this.inicial = avanzar(new Board(createRng(this.seed)), this.seed, clasico, this.trazado)
+    this.inicial = avanzar(new Board(createRng(this.seed)), this.seed, clasico, this.trazado, this.actualizada)
   }
   private get actual() {
     return this.turno ? this.pasos[this.turno - 1].estado : this.inicial
@@ -292,6 +312,28 @@ export class Partida {
   }
   get puntos() {
     return this.actual.puntos
+  }
+  get pedidos() {
+    return this.actual.pedidos
+  }
+  get entregas() {
+    return this.actual.entregas
+  }
+  get servicios() {
+    return this.actual.servicios
+  }
+  get puentes() {
+    return this.actual.puentes
+  }
+  get metas() {
+    return this.clasico ? clasicas : this.actualizada ? metasTravesia : metas
+  }
+  get sellos() {
+    return this.logros.slice(6).filter(Boolean).length
+  }
+  get estrellas() {
+    const n = this.metas.filter((m) => this.puntos >= m).length
+    return this.actualizada && n === 3 && (this.sellos < 3 || !this.puentes) ? 2 : n
   }
   get restantes() {
     return this.actual.restantes
@@ -330,17 +372,28 @@ export class Partida {
     if (kind === 'faro' && !this.actual.costas.has(id(cell))) return null
     const vecinos = vecinas(cell).map((c) => this.board.get(c))
     if (this.board.cells.size && !vecinos.some(Boolean)) return null
+    const lados = vecinos.map((p) => tipoDe(p?.def))
+    const union = this.trazado ? conexiones(kind, patron, giro ?? giroInicial(patron), vecinos) : undefined
     const premio = puntuar(
       kind,
-      vecinos.map((p) => tipoDe(p?.def)),
+      lados,
       this.logros,
+      this.actualizada && union ? { vecinos, caminos: union.caminos, cortes: union.cortes } : undefined,
     )
     if (this.clasico) return premio
-    if (this.trazado) {
-      Object.assign(premio, conexiones(kind, patron, giro ?? giroInicial(patron), vecinos))
+    if (union) {
+      Object.assign(premio, union)
       premio.trazado = true
     } else Object.assign(premio, orientar(this.board, cell, kind, giro))
-    return evaluarRegiones(this.board, this.regiones, cell, kind, vecinos, premio)
+    evaluarRegiones(this.board, this.regiones, cell, kind, vecinos, premio)
+    if (this.actualizada) {
+      premio.servicios = casasConServicio(this.board, kind, vecinos, premio.caminos)
+      premio.puente = !premio.cortes && premio.encajes >= 2
+      if (premio.puente && this.puentes < LIMITE_PUENTES) premio.extra++
+      premio.pedidos = cerrarPedidos(this.pedidos, kind, lados, premio.cortes)
+      premio.puntos += premio.servicios * SERVICIO + premio.pedidos.length * PUNTOS_PEDIDO
+    }
+    return premio
   }
   get canUndo() {
     return this.turno > 0
@@ -423,7 +476,7 @@ export class Partida {
     if (premio.giro >= 0) def.rumbo = premio.giro
     b.put(def, rot, cell)
     crecer(b)
-    return avanzar(b, this.seed, this.clasico, this.trazado, this.actual, premio)
+    return avanzar(b, this.seed, this.clasico, this.trazado, this.actualizada, this.actual, premio)
   }
   private commit(a: Accion) {
     const estado = this.construir(a)
@@ -459,7 +512,7 @@ export class Partida {
   }
   save() {
     return JSON.stringify({
-      version: this.clasico ? 3 : this.trazado ? 6 : 5,
+      version: this.clasico ? 3 : this.actualizada ? 7 : this.trazado ? 6 : 5,
       seed: this.seed,
       turno: this.turno,
       acciones: this.pasos.map((p) => p.accion),
@@ -470,7 +523,7 @@ export class Partida {
       const obj = JSON.parse(raw)
       if (
         !obj ||
-        (obj.version !== 3 && obj.version !== 4 && obj.version !== 5 && obj.version !== 6) ||
+        ![3, 4, 5, 6, 7].includes(obj.version) ||
         obj.seed !== obj.seed >>> 0 ||
         !Number.isInteger(obj.turno) ||
         !Array.isArray(obj.acciones) ||
@@ -478,7 +531,7 @@ export class Partida {
         obj.turno > obj.acciones.length
       )
         return null
-      const p = new Partida(obj.seed, obj.version === 3, obj.version < 6)
+      const p = new Partida(obj.seed, obj.version === 3, obj.version < 6, obj.version === 7)
       for (const a of obj.acciones) {
         if (
           !Array.isArray(a) ||

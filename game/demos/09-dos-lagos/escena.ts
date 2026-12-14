@@ -261,7 +261,16 @@ export class Escena {
   private arranque = false
   private pulso?: { p: Vector3; t: number; tipo: Pieza }
   private asiento = new Asiento()
-  private foco?: { grupo?: Axial[]; nombre?: string; cell: Axial; tipo: Pieza; obj?: Group; inicio: number; premio?: Premio }
+  private foco?: {
+    grupo?: Axial[]
+    nombre?: string
+    cell: Axial
+    tipo: Pieza
+    obj?: Group
+    inicio: number
+    premio?: Premio
+    pista?: string
+  }
   private entorno = new Group()
   private ocultas = new Set<Group | Mesh>()
   private mapa?: Board
@@ -569,7 +578,7 @@ export class Escena {
     this.ocultas.add(o)
     o.visible = false
   }
-  mirar(cell: Axial, tipo: Pieza, tablero?: Board, premio?: Premio, casa?: Edificio) {
+  mirar(cell: Axial, tipo: Pieza, tablero?: Board, premio?: Premio, casa?: Edificio, pista?: string) {
     const nombre = tablero ? undefined : casa ? nombreVivienda(casa) : this.nombre(cell, true)
     if (
       this.foco &&
@@ -632,7 +641,7 @@ export class Escena {
       if (suelo) this.asiento.brisa(suelo, performance.now())
     }
     const grupo = tablero && premio ? contornoJugada(tablero, cell, premio) : undefined
-    this.foco = { obj, cell, tipo, premio, nombre, inicio: performance.now(), grupo }
+    this.foco = { obj, cell, tipo, premio, pista, nombre, inicio: performance.now(), grupo }
     this.lastFx = -Infinity
   }
   private guias() {
@@ -805,7 +814,7 @@ export class Escena {
     g.restore()
   }
   private etiqueta() {
-    const { cell, tipo, premio } = this.foco!
+    const { cell, tipo, premio, pista } = this.foco!
     const g = this.fx,
       c = this.camera
     const p = c.project(world(cell, MAR))
@@ -815,13 +824,16 @@ export class Escena {
       ? '+' +
         premio.puntos +
         ' pts' +
+        (pista ? '  ·  ' + pista : '') +
         (extra
-          ? '  ·  +' + extra + ' turnos'
-          : premio.cortes
-            ? '  ·  ' + premio.cortes + (premio.cortes === 1 ? ' corte' : ' cortes')
-            : premio.encajes
-              ? '  ·  ' + premio.encajes + (premio.encajes === 1 ? ' enlace' : ' enlaces')
-              : '')
+          ? '  ·  +' + extra + (extra === 1 ? ' turno' : ' turnos')
+          : pista
+            ? ''
+            : premio.cortes
+              ? '  ·  ' + premio.cortes + (premio.cortes === 1 ? ' corte' : ' cortes')
+              : premio.encajes
+                ? '  ·  ' + premio.encajes + (premio.encajes === 1 ? ' enlace' : ' enlaces')
+                : '')
       : this.foco!.nombre || labels[tipo]
     g.save()
     g.font = 'bold 14px DM, sans-serif'

@@ -5,6 +5,7 @@ import { APOTHEM, dirOf } from '../demos/05-juego/terrain.ts'
 import { Landscape, release } from '../demos/06-valle/paisaje.ts'
 import { arteDelMapa, maqueta, pintarCorte, sinLagos } from '../demos/09-dos-lagos/maqueta.ts'
 import { Asiento, levantar } from '../demos/09-dos-lagos/movimiento.ts'
+import { VALOR_ENLACE } from '../demos/09-dos-lagos/conexiones.ts'
 import { objetivosActuales } from '../demos/09-dos-lagos/objetivos.ts'
 import { nevar } from '../demos/09-dos-lagos/invierno.ts'
 import { resolverParajes, construirParaje } from '../demos/09-dos-lagos/parajes.ts'
@@ -21,6 +22,9 @@ import {
   BASE,
   ESQUINA,
   ESTRENO,
+  LIMITE_PUENTES,
+  SERVICIO,
+  TURNO_ESTRENO,
   PREMIO,
   UNION,
   clasicas,
@@ -61,6 +65,11 @@ const estado = (p: Partida) => ({
   puntos: p.puntos,
   restantes: p.restantes,
   logros: p.logros,
+  pedidos: p.pedidos,
+  entregas: p.entregas,
+  servicios: p.servicios,
+  puentes: p.puentes,
+  estrellas: p.estrellas,
   celdas: p.cells,
   fin: p.fin,
 })
@@ -165,13 +174,16 @@ test('cuatro esquinas en una jugada dan cuatro premios de esquina y sólo dos es
   }
 })
 
-test('la plaza necesita casas y un muelle necesita un lago real con lugar para el barco', () => {
+function probarPuerto(actualizada: boolean) {
+  const extra = actualizada ? TURNO_ESTRENO : PREMIO
+  const conexion = actualizada ? VALOR_ENLACE + SERVICIO : 0
   for (const [semilla, tipo, cerca, lejos] of [
     [0, 'linde', neighbor(este, 0), neighbor(centro, 3)],
     [3, 'soto', neighbor(centro, 3), neighbor(este, 0)],
   ] as const) {
-    const p = new Partida(semilla)
-    assert.ok(p.place(centro, 'pueblo', 0, 2))
+    const p = new Partida(semilla, false, false, actualizada)
+    // En v7 la calle apunta al Muelle. El recorrido histórico v6 se conserva sin acceso.
+    assert.ok(p.place(centro, 'pueblo', 0, actualizada ? 1 : 2))
     assert.ok(p.place(este, 'lago'))
     assert.ok(p.mano.includes(tipo))
     assert.ok(p.calcular(cerca, tipo))
@@ -183,14 +195,14 @@ test('la plaza necesita casas y un muelle necesita un lago real con lugar para e
     } else {
       const antes = estado(p)
       const premio = p.calcular(norte, tipo)!
-      assert.equal(premio.puntos, BASE + ESQUINA + ESTRENO)
-      assert.equal(premio.extra, PREMIO)
+      assert.equal(premio.puntos, BASE + ESQUINA + ESTRENO + conexion)
+      assert.equal(premio.extra, extra)
       const previa = p.preview(norte, tipo)
       assert.deepEqual(estado(p), antes)
       assert.ok(p.place(norte, tipo))
       assert.deepEqual(p.board.cells, previa.cells)
-      assert.equal(p.puntos, 3 * BASE + ESQUINA + ESTRENO)
-      assert.equal(p.restantes, TURNOS - 3 + PREMIO)
+      assert.equal(p.puntos, 3 * BASE + ESQUINA + ESTRENO + conexion)
+      assert.equal(p.restantes, TURNOS - 3 + extra)
       assert.deepEqual(neighbor(norte, amarres(p.board).get(id(norte))!), este)
       assert.ok(!p.mano.includes('linde'))
       assert.ok([...amarres(p.board, cerca).values()].includes(-1))
@@ -201,7 +213,9 @@ test('la plaza necesita casas y un muelle necesita un lago real con lugar para e
       assert.deepEqual(estado(p), despues)
     }
   }
-})
+}
+test('la plaza necesita casas y un muelle necesita un lago real con lugar para el barco', () => probarPuerto(true))
+test('el Puerto histórico v6 conserva el premio sin calle', () => probarPuerto(false))
 
 test('WFC reacomoda las casas vecinas y los pisos se editan sin gastar otra ficha ni dar puntos', () => {
   const p = new Partida(23, true)
@@ -319,22 +333,25 @@ test('un guardado anterior conserva el reparto clásico incluso después del pri
   }
 })
 
-test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vista previa', () => {
+function probarRutas(actualizada: boolean) {
+  const extra = actualizada ? TURNO_ESTRENO : PREMIO
   // Cerrar el segundo trío en la cara opuesta de un lado del primero.
   // Reutilizar luego otro de sus lados para cerrar el tercer trío.
   const rutas = [
     [2, ['bosque', 'monte', 'lago'], 'refugio', { q: 1, r: -1 }, 'termas', { q: 2, r: -1 }],
-    [23, ['pueblo', 'pueblo', 'soto'], 'mercado', { q: -1, r: 1 }, 'chacra', { q: -1, r: 0 }],
+    [actualizada ? 32 : 23, ['pueblo', 'pueblo', 'soto'], 'mercado', { q: -1, r: 1 }, 'chacra', { q: -1, r: 0 }],
     [0, ['pueblo', 'lago', 'linde'], 'hosteria', { q: 1, r: 1 }, 'faro', { q: 2, r: 0 }],
   ] as const
   for (const [ruta, [seed, inicio, barrio, c, especial, d]] of rutas.entries()) {
-    const p = new Partida(seed)
-    assert.equal(JSON.parse(p.save()).version, 6)
+    const p = new Partida(seed, false, false, actualizada)
+    assert.equal(JSON.parse(p.save()).version, actualizada ? 7 : 6)
     assert.equal(paisajes[ruta].abre, barrio)
     assert.equal(paisajes[ruta + 3].abre, especial)
     assert.equal(paisajes[ruta + 6].abre, null)
-    assert.ok(p.place(centro, inicio[0]))
-    assert.ok(p.place(este, inicio[1]))
+    // Las dos calles de Casas miran al norte. La Plaza hará un doble enlace.
+    const doble = actualizada && ruta === 1
+    assert.ok(p.place(centro, inicio[0], 0, actualizada ? 1 : undefined))
+    assert.ok(p.place(este, inicio[1], 0, doble ? 2 : undefined))
     const jugadas = [
       [norte, inicio[2], barrio],
       [c, barrio, especial],
@@ -345,7 +362,9 @@ test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vist
       const antes = estado(p)
       const premio = p.calcular(celda, tipo)!
       assert.deepEqual(premio.esquinas, [ruta + 3 * nivel])
-      assert.equal(premio.extra, PREMIO)
+      const turnos = extra + Number(doble && nivel === 0)
+      assert.equal(premio.puente, doble && nivel === 0)
+      assert.equal(premio.extra, turnos)
       const previa = p.preview(celda, tipo)
       assert.equal(tipoDe(previa.get(celda)!.def), tipo)
       assert.deepEqual(estado(p), antes)
@@ -353,7 +372,7 @@ test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vist
       assert.deepEqual(p.board.cells, previa.cells)
       assert.equal(p.logros[ruta + 3 * nivel], 1)
       assert.equal(p.puntos, antes.puntos + premio.puntos)
-      assert.equal(p.restantes, antes.restantes - 1 + PREMIO)
+      assert.equal(p.restantes, antes.restantes - 1 + turnos)
       assert.deepEqual(p.nuevas, abre ? [abre] : [])
       if (abre) assert.ok(p.mano.includes(abre))
       const despues = estado(p)
@@ -365,7 +384,7 @@ test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vist
       assert.deepEqual(estado(Partida.load(p.save())!), despues)
       if (abre === 'faro') assert.ok(!p.place({ q: -1, r: 0 }, abre))
     }
-    assert.equal(p.restantes, TURNOS - 5 + 3 * PREMIO)
+    assert.equal(p.restantes, TURNOS - 5 + 3 * extra + Number(doble))
     const solares = resolver(p.board)
     const casa = solares.find((h) => id(h.cell) === id(c))!
     assert.equal(casa.barrio?.tipo, barrio)
@@ -383,7 +402,9 @@ test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vist
     assert.deepEqual(resolver(Partida.load(p.save())!.board), resolver(p.board))
     assert.ok(!p.setFloor(d, 0, 2))
   }
-})
+}
+test('cada ruta abre su barrio y su ficha final sin adelantar premios en la vista previa', () => probarRutas(true))
+test('las rutas históricas v6 conservan el reparto y los dos turnos por estreno', () => probarRutas(false))
 
 test('una sola Celda cierra Centro y Puerto y ofrece ambos barrios en la mano siguiente', () => {
   const p = new Partida(8, false, true)
@@ -497,9 +518,10 @@ test('cada mano tiene tres opciones distintas y jugables hasta que se consume el
     const p = new Partida(seed)
     let anterior: Pieza[] = []
     let suma = 0
+    let puentes = 0
     const logrados = paisajes.map(() => 0)
     while (!p.fin) {
-      assert.ok(p.cells.length < TURNOS + PREMIO * paisajes.length)
+      assert.ok(p.cells.length < TURNOS + TURNO_ESTRENO * paisajes.length + LIMITE_PUENTES)
       assert.equal(p.mano.length, 3)
       assert.equal(new Set(p.mano).size, 3)
       assert.notDeepEqual([...p.mano].sort(), [...anterior].sort())
@@ -522,7 +544,10 @@ test('cada mano tiene tres opciones distintas y jugables hasta que se consume el
       for (const i of premio.esquinas) logrados[i]++
       assert.equal(p.puntos, suma)
       assert.deepEqual(p.logros, logrados)
-      assert.equal(p.restantes, TURNOS - p.cells.length + PREMIO * logrados.filter(Boolean).length)
+      if (premio.encajes >= 2 && !premio.cortes) puentes++
+      assert.equal(p.puentes, puentes)
+      const extras = TURNO_ESTRENO * logrados.filter(Boolean).length + Math.min(LIMITE_PUENTES, puentes)
+      assert.equal(p.restantes, TURNOS - p.cells.length + extras)
       const destinos = new Set<string>()
       for (const [k, lado] of amarres(p.board)) {
         assert.ok(lado >= 0)
@@ -1032,9 +1057,11 @@ test('el Cerro aislado cambia de silueta con la Semilla y mantiene los bordes ba
 
 test('el dado ofrece seis Cerros sin alterar el paso, el puntaje ni el desbloqueo de Parque', () => {
   const p = new Partida(11)
-  assert.ok(p.place(neighbor(centro, 3), 'bosque'))
-  assert.ok(p.place(neighbor(centro, 4), 'lago'))
-  assert.ok(p.place(neighbor(centro, 5), 'monte'))
+  // El arroyo desemboca en el Lago y el paso deja libre el vértice de Parque.
+  assert.ok(p.place(neighbor(centro, 3), 'bosque', 0, 3))
+  assert.ok(p.place(neighbor(centro, 4), 'lago', 0, 2))
+  assert.ok(p.place(neighbor(centro, 5), 'monte', 0, 1))
+  assert.equal(p.calcular(centro, 'monte')?.cortes, 0)
   const mapa = new Landscape()
   const siluetas: number[][] = []
   let paso: ReturnType<typeof perfil> | undefined

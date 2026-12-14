@@ -1,12 +1,12 @@
 // Desde game/ se puede pasar el número de Semillas y, opcionalmente, tres metas.
 // node --experimental-strip-types scripts/lagos-balance.ts 200 400 600 800
 import assert from 'node:assert/strict'
-import { metas as metasActuales, paisajes, PREMIO } from '../demos/09-dos-lagos/encargos.ts'
+import { paisajes, metasTravesia, TURNO_ESTRENO, LIMITE_PUENTES } from '../demos/09-dos-lagos/encargos.ts'
 import { Partida, tipoDe, editable, vecinas, TURNOS, type Pieza } from '../demos/09-dos-lagos/partida.ts'
 import type { Axial } from '../src/shared/hex.ts'
 import { createRng } from '../src/shared/random.ts'
 
-const maxTurnos = TURNOS + paisajes.length * PREMIO
+const maxTurnos = TURNOS + paisajes.length * TURNO_ESTRENO + LIMITE_PUENTES
 const perfiles = ['azar', 'casual', 'inmediato', 'estrategia'] as const
 type Perfil = (typeof perfiles)[number]
 type Opcion = { cell: Axial; kind: Pieza; puntos: number; extra: number }
@@ -89,11 +89,18 @@ function jugar(seed: number, perfil: Perfil) {
     assert.ok(turnos <= maxTurnos, contexto)
   }
   assert.equal(p.restantes, 0)
-  return { puntos: p.puntos, turnos, lagos, rutas: p.logros.filter(Boolean).length, tramos: p.logros.slice(6).filter(Boolean).length }
+  return {
+    puntos: p.puntos,
+    estrellas: p.estrellas,
+    turnos,
+    lagos,
+    rutas: p.logros.filter(Boolean).length,
+    tramos: p.logros.slice(6).filter(Boolean).length,
+  }
 }
 
 const cantidad = Number(process.argv[2] ?? 100)
-const metas = process.argv.length > 3 ? process.argv.slice(3).map(Number) : metasActuales
+const metas = process.argv.length > 3 ? process.argv.slice(3).map(Number) : metasTravesia
 assert.ok(Number.isSafeInteger(cantidad) && cantidad > 0, 'Indicá cuántas Semillas querés probar.')
 assert.ok(metas.length === 3 && metas.every(Number.isFinite), 'Indicá tres puntajes para las estrellas.')
 function resumir(perfil: Perfil) {
@@ -113,9 +120,10 @@ function resumir(perfil: Perfil) {
     [`${maxTurnos} turnos`]: porcentaje(partidas.filter((p) => p.turnos === maxTurnos).length),
     tríos: media(partidas.reduce((a, p) => a + p.rutas, 0)),
     unaRuta: porcentaje(partidas.filter((p) => p.tramos).length),
+    'tres estrellas del juego': porcentaje(partidas.filter((p) => p.estrellas === 3).length),
     'con lago': porcentaje(partidas.filter((p) => p.lagos > 0).length),
     ...Object.fromEntries(metas.map((m) => [`≥ ${m}`, porcentaje(partidas.filter((p) => p.puntos >= m).length)])),
   }
 }
-console.log(`Parajes · Semillas de 1 a ${cantidad} por perfil · percentiles de puntaje y turnos promedio`)
+console.log(`Parajes · Semillas de 1 a ${cantidad} por perfil sin girar · percentiles de puntaje y turnos promedio`)
 console.table(perfiles.map(resumir))

@@ -92,6 +92,30 @@ test('La fusión se paga una vez por grupos separados, aunque se toquen varios b
   assert.equal(proponer('pueblo', 3, 'chacra').fusion, false)
 })
 
+test('Gran lago sigue el Puerto con camino, aunque el otro lago sea mayor', () => {
+  for (let k = 0; k < 6; k++) {
+    const p = new Partida(1)
+    const lado = (d: number) => neighbor(ORIGEN, d + k)
+    // Cada Muelle limita con una masa de agua distinta. Al girar Casas,
+    // sólo una de las dos esquinas tiene salida directa hacia el Muelle.
+    p.board.put(ficha('linde', 1)!, 0, lado(0))
+    p.board.put(ficha('lago', 2)!, 0, lado(1))
+    p.board.put(ficha('linde', 3)!, 0, lado(5))
+    p.board.put(ficha('lago', 4)!, 0, lado(4))
+    p.board.put(ficha('lago', 5)!, 0, neighbor(lado(4), 4 + k))
+    for (const [giro, lago, cantidad] of [
+      [0, 1, 1],
+      [2, 4, 2],
+    ]) {
+      const premio = p.calcular(ORIGEN, 'pueblo', (k + giro) % 3)!
+      assert.equal(premio.cortes, 0)
+      assert.deepEqual(premio.esquinas, [2])
+      assert.deepEqual(premio.bloqueados, [2])
+      assert.deepEqual(premio.regiones[3], { inicio: id(lado(lago)), cantidad })
+    }
+  }
+})
+
 test('Dos Parques simultáneos siguen el mayor bosque, incluso al rotar el tablero', () => {
   const pasos = [
     [1, 0, 'bosque'],

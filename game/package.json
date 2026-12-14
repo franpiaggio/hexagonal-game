@@ -11,7 +11,7 @@
     "assets:atlas": "bash scripts/build-atlas-assets.sh",
     "test:atlas": "node --experimental-strip-types --test scripts/atlas-generator.test.ts",
     "test:wfc": "node --experimental-strip-types --test scripts/wfc.test.ts",
-    "test:lagos": "node --experimental-strip-types --test scripts/lagos.test.ts scripts/alturas.test.ts scripts/calles.test.ts scripts/cuenca.test.ts scripts/entorno.test.ts scripts/flora.test.ts scripts/viviendas.test.ts scripts/arroyos.test.ts scripts/regiones.test.ts scripts/humedales.test.ts scripts/conexiones.test.ts scripts/giros.test.ts scripts/giro-barrio.test.ts scripts/giro-costa.test.ts scripts/giro-naturaleza.test.ts",
+    "test:lagos": "node --experimental-strip-types --test scripts/lagos.test.ts scripts/alturas.test.ts scripts/calles.test.ts scripts/cuenca.test.ts scripts/entorno.test.ts scripts/flora.test.ts scripts/viviendas.test.ts scripts/arroyos.test.ts scripts/regiones.test.ts scripts/humedales.test.ts scripts/conexiones.test.ts scripts/giros.test.ts scripts/giro-barrio.test.ts scripts/giro-costa.test.ts scripts/giro-naturaleza.test.ts scripts/pedidos.test.ts scripts/servicio.test.ts scripts/travesia.test.ts",
     "test:bahia": "node --experimental-strip-types --test scripts/bahia.test.ts",
     "test:patagonia": "node --experimental-strip-types --test scripts/patagonia.test.ts",
     "test:valle": "node --experimental-strip-types --test scripts/valle.test.ts",

@@ -1,26 +1,62 @@
 import { viajes as actuales, viajesAnteriores, porRuta, META } from './regiones.ts'
 import { icon } from '../06-valle/iconos.ts'
-import { camino, labels, paisajes, PREMIO, rutas, siguiente } from './encargos.ts'
-import type { Partida, Pieza, Zona } from './partida.ts'
+import { camino, labels, paisajes, PREMIO, rutas, siguiente, TURNO_ESTRENO } from './encargos.ts'
+import { tipoDe, vecinas, type Partida, type Pieza, type Zona } from './partida.ts'
+import { giros } from './conexiones.ts'
+import { formaTrio, PUNTOS_PEDIDO, VIGENCIA_PEDIDO } from './pedidos.ts'
 
 // Un trío está al alcance si existe una jugada legal que lo completa en
 // esta mano. Dos fichas iguales cuentan por separado (Casas, Casas, Plaza).
 export function objetivosActuales(partida: Partida) {
   const { clasico, logros, mano, abiertos } = partida
+  // Sólo probar giros en los huecos que ya tienen el par de vecinos
+  // necesario. Las tres tarjetas comparten una sola lectura del borde.
+  const borde = abiertos.map((c) => ({
+    c,
+    lados: vecinas(c).map((v) => tipoDe(partida.board.get(v)?.def)),
+  }))
   return rutas.map((nombre, r) => {
     const indice = clasico ? r : siguiente(logros, r)
-    const { trio, titulo, abre } = paisajes[indice]
     const pasos = clasico ? [r] : camino(r)
     const progreso = pasos.filter((i) => logros[i]).length
     const completo = progreso === pasos.length
-    const posibles = completo
-      ? []
-      : mano.filter((k) => trio.some((t) => t === k) && abiertos.some((c) => partida.calcular(c, k)?.esquinas.includes(indice)))
-    return { nombre, r, titulo, trio, abre, pasos, progreso, completo, posibles }
+    const pedido = partida.pedidos.find((p) => p.ruta === r)
+    const { trio, titulo } = pedido ?? paisajes[indice]
+    const abre = pedido ? null : paisajes[indice].abre
+    const posibles = mano.filter((k) => {
+      if (completo && !pedido) return false
+      if (!trio.some((t) => t === k)) return false
+      const n = giros(partida.patron(k))
+      return borde.some(({ c, lados }) => {
+        if (!formaTrio(trio, k, lados)) return false
+        for (let g = 0; g < n; g++) {
+          const premio = partida.calcular(c, k, n === 1 ? undefined : g)
+          if (pedido ? premio?.pedidos.includes(pedido) : premio?.esquinas.includes(indice)) return true
+        }
+        return false
+      })
+    })
+    return { nombre, r, indice, titulo, trio, abre, pasos, progreso, completo, posibles, pedido }
   })
 }
 
 type Objetivo = ReturnType<typeof objetivosActuales>[number]
+
+function pista(meta: Objetivo, actualizada: boolean) {
+  const { completo, posibles, pasos, pedido, indice } = meta
+  if (completo && !pedido) return pasos.length === 1 ? 'Trío completado' : 'Ruta completa'
+  const accion = posibles.length
+    ? 'Podés completarlo con ' + posibles.map((k) => labels[k]).join(' o ')
+    : 'Juntá las tres fichas en una esquina'
+  if (!actualizada) return accion
+  const regla =
+    !pedido && indice === 1
+      ? 'Las dos calles de Casas deben llegar a la Plaza. Cerrá sin cortes.'
+      : !pedido && indice === 2
+        ? 'La calle de Casas debe llegar al Muelle. Cerrá sin cortes.'
+        : 'Cerrá sin cortar caminos ni arroyos.'
+  return accion + '. ' + regla
+}
 
 export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number) => void, localizar: (i: number) => void) {
   const el = (id: string) => document.getElementById(id)!
@@ -51,7 +87,7 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
     actual?.setAttribute('aria-expanded', 'false')
     actual = b
     fijo = fijar
-    const { nombre, titulo, trio, abre, completo, posibles, progreso, pasos, r } = meta
+    const { nombre, titulo, trio, abre, completo, posibles, progreso, pasos, r, pedido } = meta
     const clasico = pasos.length === 1
     b.setAttribute('aria-expanded', 'true')
     const ids = clasico ? [] : porRuta(r).filter((i) => anterior!.regiones[i].inicio)
@@ -85,25 +121,32 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
       }),
     )
     panel.classList.toggle('conRegiones', ids.length > 0)
-    const ampliar = completo && ids.length > 0
+    const ampliar = completo && !pedido && ids.length > 0
     el('fichasTrio').hidden = ampliar
     el('pistaTrio').hidden = ampliar
     el('nombreTrio').textContent = ampliar ? nombre : titulo
-    el('progresoTrio').textContent = ampliar ? '✓ 3 tríos' : clasico ? 'Clásico' : nombre + ' · ' + progreso + ' de ' + pasos.length
     el('fichasTrio').innerHTML = trio.map((k) => '<div>' + imagen(k) + '<b>' + labels[k] + '</b></div>').join(icon('plus'))
-    el('pistaTrio').textContent = completo
-      ? clasico
-        ? 'Trío completado'
-        : 'Ruta completa'
-      : posibles.length
-        ? 'Podés completarlo con ' + posibles.map((k) => labels[k]).join(' o ')
-        : 'Juntá las tres fichas en una esquina'
+    el('pistaTrio').textContent = pista(meta, anterior!.actualizada)
     el('pistaTrio').classList.toggle('posible', posibles.length > 0)
-    el('premioTrio').textContent = ampliar
-      ? '+' + META + ' por región'
-      : completo
-        ? '✓ ' + (clasico ? titulo : 'Sello de ' + nombre)
-        : (clasico ? '' : (abre ? 'Abre ' + labels[abre] : 'Sello de ' + nombre) + ' · ') + '+' + PREMIO + ' turnos'
+    if (pedido) {
+      const p = anterior!
+      const quedan = Math.min(p.restantes, VIGENCIA_PEDIDO - p.board.cells.size + pedido.desde)
+      el('progresoTrio').textContent = 'Pedido · ' + (quedan === 1 ? 'Último turno' : quedan + ' turnos')
+      el('premioTrio').textContent = '+' + PUNTOS_PEDIDO + ' pts · ✓ Sello de ' + nombre
+    } else {
+      el('progresoTrio').textContent = ampliar
+        ? '✓ 3 tríos'
+        : clasico
+          ? 'Clásico'
+          : nombre + ' · ' + progreso + ' de ' + pasos.length
+      const turnos = anterior!.actualizada ? TURNO_ESTRENO : PREMIO
+      const extra = '+' + turnos + (turnos === 1 ? ' turno' : ' turnos')
+      el('premioTrio').textContent = ampliar
+        ? '+' + META + ' por región'
+        : completo
+          ? '✓ ' + (clasico ? titulo : 'Sello de ' + nombre)
+          : (clasico ? '' : (abre ? 'Abre ' + labels[abre] : 'Sello de ' + nombre) + ' · ') + extra
+    }
     el('verRuta').textContent = clasico ? 'Ver tríos' : 'Ver ruta'
     el('verRuta').onclick = () => {
       cerrar(true)
@@ -122,13 +165,22 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
     previo = partida.board
     paleta = zona
     const botones = objetivosActuales(partida).map((meta) => {
-      const { nombre, titulo, trio, completo, posibles, progreso, pasos, r } = meta
+      const { nombre, titulo, trio, posibles, progreso, pasos, r, pedido } = meta
+      const completo = meta.completo && !pedido
       const b = document.createElement('button')
       b.classList.toggle('hecho', completo)
       b.classList.toggle('posible', posibles.length > 0)
+      const quedan = pedido ? Math.min(partida.restantes, VIGENCIA_PEDIDO - partida.board.cells.size + pedido.desde) : 0
+      if (pedido) {
+        b.classList.add('pedido')
+        if (quedan <= 2) b.classList.add('ultimo')
+      }
       const estado = completo ? 'Completado' : posibles.length ? 'Disponible este turno' : 'Ampliar'
       const piezas = trio.map((k) => labels[k]).join(' + ')
-      b.setAttribute('aria-label', [titulo, piezas, nombre, progreso + ' de ' + pasos.length, estado].join(' · '))
+      const ruta = pedido
+        ? 'Sello de ' + nombre + ' ganado · ' + quedan + (quedan === 1 ? ' turno' : ' turnos')
+        : nombre + ' · ' + progreso + ' de ' + pasos.length
+      b.setAttribute('aria-label', [(pedido ? 'Pedido · ' : '') + titulo, piezas, ruta, estado].join(' · '))
       b.setAttribute('aria-expanded', 'false')
       b.setAttribute('aria-controls', panel.id)
       const avance = partida.clasico
@@ -162,7 +214,13 @@ export function crearObjetivos(imagen: (k: Pieza) => string, detalle: (r: number
           nombre + ' · ' + v.titulo + ' · ' + partida.regiones[pendiente].cantidad + ' de ' + v.meta + ' · Ver regiones',
         )
       } else {
-        b.innerHTML = '<b>' + titulo + insignia + '</b><span>' + trio.map(imagen).join('') + '</span>' + avance
+        const texto = pedido ? '<span class="nombrePedido">' + titulo + '</span>' : titulo
+        const marca = pedido
+          ? '<em aria-hidden="true">' +
+            Array.from({ length: VIGENCIA_PEDIDO }, (_, i) => '<i class="' + (i < quedan ? 'ganado' : '') + '"></i>').join('') +
+            '</em>'
+          : avance
+        b.innerHTML = '<b>' + texto + insignia + '</b><span>' + trio.map(imagen).join('') + '</span>' + marca
       }
       b.onpointerenter = (e) => {
         if (e.pointerType !== 'mouse' || e.buttons || fijo) return

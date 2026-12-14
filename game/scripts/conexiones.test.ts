@@ -185,7 +185,8 @@ test('Semilla 57 · la mano de Travesía permite completar los nueve tríos y la
     [-6, 2, 'termas'],
     [-5, 6, 'linde'],
   ] as const
-  const p = new Partida(57)
+  // Recorrido histórico v6 de 42 turnos.
+  const p = new Partida(57, false, false, false)
   for (const [q, r, tipo] of recorrido) {
     assert.equal(new Set(p.mano).size, 3)
     assert.ok(p.place({ q, r }, tipo))

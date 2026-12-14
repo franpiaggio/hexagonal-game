@@ -1,4 +1,4 @@
-import { uneAgua, uneCamino, patronDe, orientable, redDe, VALOR_ENLACE, VALOR_PUENTE, CORTE } from './conexiones.ts'
+import { uneAgua, uneCamino, patronDe, orientable, redDe, terminal, VALOR_ENLACE, VALOR_PUENTE, CORTE } from './conexiones.ts'
 import { hexDistance, key, neighbor, type Axial } from '../../src/shared/hex.ts'
 import type { Board, Placed } from '../05-juego/rules.ts'
 import { paisajes, type Premio } from './encargos.ts'
@@ -34,7 +34,7 @@ type Red = { grupos: Map<string, Region>; top: Partial<Record<Pieza, number>>; n
 const redes = new WeakMap<Board, Red>()
 const id = (a: Axial) => key(a.q, a.r)
 const clase = (p: Placed) => (p.def as { tipo?: Pieza }).tipo ?? (p.def.kind as Pieza)
-const familia = (t: Pieza) => (t === 'mercado' || t === 'hosteria' || t === 'refugio' || t === 'soto' || t === 'linde' ? 'pueblo' : t)
+const familia = (t: Pieza) => (terminal(t) ? 'pueblo' : t)
 const natural = (t: Pieza) => t === 'bosque' || t === 'monte' || t === 'lago'
 function extremos(costas: Axial[]) {
   for (let i = 1; i < costas.length; i++) for (let j = 0; j < i; j++) if (hexDistance(costas[i], costas[j]) >= 3) return 2
@@ -76,19 +76,22 @@ function red(board: Board) {
 
 // Una ficha de Cerro puede continuar una cordillera Y una calle.
 // Mantener dos índices impide que un lado sin camino conecte los barrios.
-const redesViales = new WeakMap<Board, Map<string, Region>>()
+type Barrio = Region & { destino: boolean }
+const redesViales = new WeakMap<Board, { n: number; zonas: Map<string, Barrio> }>()
 function viaria(b: Board) {
   const cache = redesViales.get(b)
-  if (cache) return cache
-  const zonas = new Map<string, Region>()
+  if (cache && cache.n === b.cells.size) return cache.zonas
+  const zonas = new Map<string, Barrio>()
   for (const [k, p] of b.cells) {
     const t = clase(p)
     if (zonas.has(k) || (familia(t) !== 'pueblo' && !(redDe(t) === 'camino' && orientable(patronDe(p))))) continue
-    const g: Region = { tipo: 'pueblo', orden: zonas.size, celdas: [p.cell], tam: 0, costas: [], orillas: 0 }
+    const g: Barrio = { tipo: 'pueblo', orden: zonas.size, celdas: [p.cell], tam: 0, costas: [], orillas: 0, destino: false }
     zonas.set(k, g)
     for (const c of g.celdas) {
       const u = b.get(c)!
-      if (clase(u) === 'pueblo') g.tam++
+      const tipo = clase(u)
+      if (tipo === 'pueblo') g.tam++
+      else if (terminal(tipo)) g.destino = true
       for (let k = 0; k < 6; k++) {
         const v = b.get(neighbor(c, k))
         if (!v || zonas.has(id(v.cell)) || !uneCamino(u, v, k)) continue
@@ -97,9 +100,34 @@ function viaria(b: Board) {
       }
     }
   }
-  redesViales.set(b, zonas)
+  redesViales.set(b, { n: b.cells.size, zonas })
   return zonas
 }
+
+function barriosConectados(calles: Map<string, Barrio>, vecinos: (Placed | undefined)[], caminos: number) {
+  const grupos: Barrio[] = []
+  for (let k = 0; k < 6; k++) {
+    if (!(caminos & (1 << k))) continue
+    const r = calles.get(id(vecinos[k]!.cell))
+    if (r && !grupos.includes(r)) grupos.push(r)
+  }
+  return grupos
+}
+
+// Una conexión sirve a cada ficha de Casas una sola vez. La máscara
+// contiene sólo salidas alineadas, aun en una esquina con varios barrios.
+export function casasConServicio(board: Board, t: Pieza, vecinos: (Placed | undefined)[], caminos: number): number {
+  if (!caminos) return 0
+  const grupos = barriosConectados(viaria(board), vecinos, caminos)
+  let destino = terminal(t)
+  let nuevas = Number(t === 'pueblo')
+  for (const g of grupos) {
+    if (g.destino) destino = true
+    else nuevas += g.tam
+  }
+  return destino ? nuevas : 0
+}
+
 export function contornoRegion(board: Board, cell: Axial) {
   const p = board.get(cell)
   if (p && (familia(clase(p)) === 'pueblo' || (clase(p) === 'pradera' && orientable(patronDe(p)))))
@@ -147,13 +175,7 @@ export function evaluarRegiones(
   const { grupos, top } = red(board)
   const metas = premio.trazado ? viajes : viajesAnteriores
   const calles = premio.trazado ? viaria(board) : undefined
-  const callesVecinas: Region[] = []
-  if (calles && premio.caminos)
-    for (let k = 0; k < 6; k++) {
-      if (!(premio.caminos & (1 << k))) continue
-      const r = calles.get(id(vecinos[k]!.cell))
-      if (r && !callesVecinas.includes(r)) callesVecinas.push(r)
-    }
+  const callesVecinas = calles && premio.caminos ? barriosConectados(calles, vecinos, premio.caminos) : []
   const casas = callesVecinas.reduce((s, r) => s + r.tam, Number(t === 'pueblo'))
 
   const cerca: Region[] = []
@@ -206,6 +228,8 @@ export function evaluarRegiones(
         mayor = -1,
         orden = Infinity
       for (let d = 0; d < 6; d++) {
+        // Sólo puede anclar la región una esquina que efectivamente dio el trío.
+        if (!(premio.vertices & (1 << d))) continue
         const a = vecinos[d],
           b = vecinos[(d + 1) % 6]
         if (!a || !b || [t, clase(a), clase(b)].sort().join('/') !== objetivo) continue

@@ -7,9 +7,10 @@ Armá un Mapa desde cero en la Patagonia andina. Empezás con 24 turnos y una ma
 1. Elegí una de las tres fichas. Tocá un hueco o arrastrala hasta él. Podés empezar en cualquier Celda del área jugable. Después, cada ficha debe compartir al menos un borde con el Mapa.
 2. Compará otras fichas en el mismo hueco. Los números indican cuánto sumarías y el signo más indica una jugada básica de 10 puntos. Antes de confirmar, usá el dado para probar variantes del barrio, la Plaza, el Bosque, el Lago, el Turbal o el Cerro. Los vecinos se adaptan en la vista previa.
 3. Confirmá con el tilde o volvé a tocar la ficha en el Mapa. Se descartan las otras dos y recibís tres opciones nuevas, todas con lugar para jugar.
-4. Buscá que las tres fichas de un objetivo se toquen en **una misma esquina**. El orden y la orientación son libres. Pasá el mouse por el objetivo o tocalo para ver las fichas en grande, sus nombres y el premio. En dorado aparecen los tríos que podés completar este turno. Si terminaste la ruta, la tarjeta muestra el progreso de la región pendiente. Cuando terminás todo aparece un tilde. Tocá **Ver ruta** para ver todos sus pasos.
+4. Buscá que las tres fichas de un objetivo se toquen en **una misma esquina**. En Travesía, la ficha que cierra el trío debe entrar sin cortes. Para **Centro**, ambas Casas tienen que conectar sus calles directamente con la Plaza. En **Puerto**, la calle de Casas debe llegar al Muelle. Podés poner primero el destino o las Casas.
+5. En dorado aparecen los tríos que podés hacer este turno con alguna orientación. La tarjeta se vuelve verde al probar una jugada que lo logra. Tocala para ver las tres fichas, el premio y el progreso de la región. **Ver ruta** muestra los pasos completos.
 
-**Mirá las salidas antes de elegir.** En Travesía, el símbolo ocre de la mano muestra un camino y el azul muestra agua. Si una ficha viene sin marca, tiene sus bordes libres. El dado cambia el diseño. El botón **Girar** mueve todas las salidas juntas. Buscá el tilde verde en los bordes que coinciden y la cruz roja donde se corta un recorrido. Los cortes están permitidos.
+**Mirá las salidas antes de elegir.** En Travesía, el símbolo ocre de la mano muestra un camino y el azul muestra agua. Si una ficha viene sin marca, tiene sus bordes libres. El dado cambia el diseño. El botón **Girar** mueve todas las salidas juntas. Buscá el tilde verde en los bordes que coinciden y la cruz roja donde se corta un recorrido. Podés jugar con cortes, pero esa ficha no completa tríos ni pedidos.
 
 - Dejá un claro con una Pradera libre o aprovechá la que trae camino para llegar desde las Casas a la Plaza. También podés cruzar la cordillera por un Cerro que tenga paso.
 - Un arroyo puede atravesar Bosques y Turbales y llegar a la caleta de un Lago. Dos Lagos vecinos forman una sola superficie de agua aunque no tengan caletas.
@@ -21,17 +22,21 @@ La Plaza necesita un barrio vecino (Casas, Refugio, Mercado u Hostería). El Mue
 
 ## Travesía y Clásico
 
-**Travesía** es el modo inicial. Podés avanzar por Cordillera, Pueblo y Costa en paralelo. En cada ruta, los dos primeros tríos desbloquean fichas para esa partida. El tercero te da un sello permanente.
+**Travesía** es el modo inicial. Podés avanzar por Cordillera, Pueblo y Costa en paralelo. En cada ruta, los dos primeros tríos desbloquean fichas para esa partida. El tercero te da un sello permanente. Para ganar las tres estrellas cuentan los sellos que lograste en la partida actual.
+
+**Después de cada sello**, su tarjeta propone un pedido. El juego busca dos fichas vecinas con una esquina libre y una tercera pieza habilitada que pueda entrar sin cortar ninguna conexión. Hay 33 combinaciones con nombre y otras alternativas si falta espacio. Podés formar el trío en cualquier esquina. Las seis marcas verdes indican cuántas jugadas te quedan. El pedido cambia al completarlo, al perder su última esquina disponible o al agotar el plazo. En el último turno solo ofrece combinaciones que se pueden cerrar con un giro de la mano actual. Deshacer recupera el pedido y su plazo.
+
+[Probá Dos calles](https://dos-lagos-patagonia.fpiaggio.chatgpt.site/?desafio=centro). La curva de Casas está apoyada al lado de una Plaza. Girala una vez para pasar de 10 a 105 puntos y desbloquear el Mercado. Si seguís con el Mercado al sur de la Plaza y la Chacra junto a las primeras Casas, el sello de Pueblo abre el pedido Caserío. Probá orientar el arroyo del Bosque entre las dos Casas. La partida temporal queda separada de tu Mapa.
 
 | Ruta | Paisaje | Fichas en una esquina | Desbloqueo |
 | --- | --- | --- | --- |
 | Cordillera | Parque | Bosque, Cerro y Lago | Refugio |
 | Cordillera | Sendero | Bosque, Cerro y Refugio | Termas |
 | Cordillera | Manantial | Refugio, Cerro y Termas | Sello de Cordillera |
-| Pueblo | Centro | Casas, Casas y Plaza | Mercado |
+| Pueblo | Centro | Dos calles de Casas hacia la Plaza | Mercado |
 | Pueblo | Feria | Casas, Plaza y Mercado | Chacra |
 | Pueblo | Cosecha | Casas, Mercado y Chacra | Sello de Pueblo |
-| Costa | Puerto | Casas, Muelle y Lago | Hostería |
+| Costa | Puerto | Casas con calle al Muelle junto al Lago | Hostería |
 | Costa | Costanera | Hostería, Muelle y Lago | Faro |
 | Costa | Bahía | Hostería, Faro y Lago | Sello de Costa |
 
@@ -41,7 +46,7 @@ Las fichas recién desbloqueadas tienen prioridad en la próxima mano. Pueden ap
 
 **Reuní los tres sellos para habilitar Invierno** en el menú. Podés ganarlos en partidas distintas. El navegador los conserva en este dispositivo aunque deshagas una jugada o empieces de nuevo. Cambiar de estación solo modifica el paisaje.
 
-En **Clásico** jugás con las seis fichas originales y tres objetivos, Parque, Centro y Puerto. Los tríos otorgan puntos y turnos sin abrir fichas ni sellos. Podés cambiar de modo en el menú. Cada uno guarda su partida y su récord por separado. Las partidas anteriores de tres fichas siguen en Clásico. Los Mapas de Travesía con caminos se guardan en v6. Si hay uno de la versión anterior (v4 o v5), elegí **Retomar mapa anterior** en el menú. Conserva su reparto, su récord, los giros sugeridos y el objetivo de 8 Casas. Las estrellas se calculan con los umbrales actuales.
+En **Clásico** jugás con las seis fichas originales y tres objetivos, Parque, Centro y Puerto. Los tríos otorgan puntos y turnos sin abrir fichas ni sellos. Podés cambiar de modo en el menú. Cada uno guarda su partida y su récord por separado. Las partidas anteriores de tres fichas siguen en Clásico. Travesía guarda el Mapa y el récord de v7 por separado. En el menú, **Retomar mapa sin pedidos** abre v6 y **Retomar mapa anterior** abre v4 o v5, si existen. Conservan el reparto, las reglas y los objetivos de su versión. **Jugar con pedidos** vuelve a v7.
 
 ## Regiones de Travesía
 
@@ -62,24 +67,27 @@ Al completar uno de estos tríos, las fichas que ya pusiste cuentan. Abrí la ta
 ## Puntos y turnos
 
 - Cada ficha suma **10 puntos** y cada borde con otra del mismo tipo suma **5**.
-- Cada esquina que completa un trío suma **20 puntos**, incluso si ya hiciste ese paisaje.
-- La primera vez que completás cada paisaje en la partida ganás **30 puntos más y 2 turnos**. Si cerrás dos Parques de una vez, cobrás las dos esquinas y un solo premio de estreno.
+- En Travesía, la primera esquina válida de cada uno de los nueve tríos suma **50 puntos y un turno**. Cada repetición da 5 puntos. Dos Parques nuevos a la vez dan 55 puntos y un turno.
+- Cada pedido cumplido suma **45 puntos** una vez, incluso si cerrás el mismo pedido en varias esquinas a la vez.
+- En Clásico cada esquina da 20 puntos, y cada estreno suma otros 30 puntos y dos turnos.
 
 En Travesía también sumás por las conexiones.
 
 - **+20** cuando crece tu mayor grupo de Bosques, Cerros o Lagos hasta alcanzar 5, 4 o 6 fichas, respectivamente. También cuando avanzás hacia una región activa sin completarla. Se cobra una vez por jugada.
 - **+25** si unís dos o más grupos antes separados del mismo paisaje o dos redes con Casas. Tocar dos bordes de un mismo grupo cuenta como una sola conexión para este premio.
 - **+15** por cada encaje de camino o de agua y **+20** adicionales si lográs al menos dos en la misma jugada. Un camino puede terminar en una Plaza, Muelle, Mercado, Hostería o Refugio. Dos de estos destinos juntos no dan puntos de encaje.
+- **+25** por cada ficha de Casas que llegue por primera vez a un destino por la red vial. Si conectás tres Casas de un barrio aislado a la red de la Plaza, sumás 75. Agregar otro destino al barrio no vuelve a pagar por las mismas Casas.
+- **Un turno** por cada uno de los tres primeros enlaces dobles. Necesitás dos o más encajes en una jugada sin cortes. Podés hacerlo con agua o con caminos. Es acumulable con el turno por estrenar un trío.
 - **−5** por borde cortado. Dos salidas incompatibles que se enfrentan cuentan como un solo corte. Un extremo hacia una Celda vacía queda abierto. Siempre sumás al menos 5 puntos por jugada.
 - **Pradera libre** suma 10 extra si la rodean dos tipos de ficha y 30 si hay tres o más.
 - **Turbal** suma 10 extra por tener un Bosque vecino y 10 por tener un Lago vecino. Si es libre y tiene ambos, el bono total es de 30.
-- **+50** por cada región completada. Los tríos siguen siendo la única fuente de turnos adicionales.
+- **+50** por cada región completada.
 
-Un primer Parque sin bordes iguales, cortes ni encajes vale 10 + 20 + 30 = 60 puntos y da 2 turnos adicionales. La partida termina cuando agotás los turnos. Para llegar al máximo, completá todos los paisajes del modo al menos una vez.
+Un primer Parque sin bordes iguales, cortes ni encajes vale 60 puntos y da un turno en Travesía. La partida termina cuando agotás los turnos. La tercera estrella de Travesía exige **1.950 puntos, tres sellos en la misma partida y al menos un enlace doble**. Tocá el puntaje para ver tu progreso.
 
 | Modo | Paisajes | Turnos | 1 estrella | 2 estrellas | 3 estrellas |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Travesía | 9 | 24 a 42 | 450 | 1.000 | 1.750 |
+| Travesía | 9 + pedidos | 24 a 36 | 700 | 1.300 | 1.950 + sellos y enlace doble |
 | Clásico | 3 | 24 a 30 | 450 | 750 | 1.000 |
 
 ## Controles y guardado
@@ -124,31 +132,11 @@ Las plazas y las casas de piedra y madera se inspiran en Bariloche y San Martín
 
 Desde `game/` ejecutá `pnpm test:lagos`, `pnpm test:wfc` y `pnpm build`. Para jugar en desarrollo usá `pnpm dev` y abrí `/demos/09-dos-lagos/`.
 
-### Jugabilidad
+### Jugabilidad y balance
 
-Con `pnpm test:jugabilidad 500` se simularon 3.000 partidas. Se probaron las mismas 500 Semillas para tres perfiles en cada modo. Cada partida se repitió con cambios de diseño y sin ellos. En 100.744 turnos y 30.711 ediciones, ninguna mano quedó bloqueada y las ediciones conservaron los premios, el reparto y la progresión. Se comprobaron también las pistas de los objetivos, deshacer y rehacer.
+[Comparación de Travesía v6 y v7](BALANCE.md) con 7.000 partidas, comandos reproducibles y resultados por estrategia. El simulador usa el mismo motor de las partidas reales. [Pedidos](pedidos.ts) selecciona y renueva los objetivos de cada ruta. Los nuevos turnos, premios y conexiones se reconstruyen al cargar el historial.
 
-| Perfil en Travesía | Mediana de puntos | Tríos distintos sobre 9 | Completó los 9 | Regiones sobre 5 | Completó las 5 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Casual | 1.145 | 5,44 | 4,8 % | 1,32 | 0 % |
-| Constructor | 1.665 | 6,29 | 17,6 % | 3,08 | 11,6 % |
-| Objetivos | 2.005 | 8,77 | 93 % | 2,59 | 1,4 % |
-
-El casual elige la jugada que más suma la mitad de las veces. El constructor busca formar al menos una pareja contigua de cada tipo básico. El perfil de objetivos prioriza estrenar tríos y prepara esquinas. Los tres conservan la orientación de reparto.
-
-Para aislar el efecto de girar, ejecutá `node scripts/lagos-conexiones.ts 500`. Un jugador automático busca conexiones. Otro repite sus fichas y Celdas con el giro de reparto. Un tercero elige libremente las Celdas sin girar. En las 500 Semillas, estos fueron los promedios por partida.
-
-| Estrategia | Encajes | Cortes |
-| --- | ---: | ---: |
-| Elige el giro | 19,82 | 1,04 |
-| Mismas jugadas sin girar | 9,16 | 12,29 |
-| Elige otras Celdas sin girar | 15,28 | 2,48 |
-
-En el primer grupo, 62,6 % de los Mapas incluyeron una Pradera y 56,2 % un Turbal. Estas pruebas miden estrategias programadas. La dificultad percibida por personas queda por medir.
-
-En [las pruebas de conexiones](../../scripts/conexiones.test.ts) se puede reproducir una partida de 42 turnos con los nueve tríos y las cinco regiones en la Semilla 57.
-
-En [las pruebas de regiones](../../scripts/regiones.test.ts) hay dos recorridos reproducibles con las reglas de v5. Con la Semilla 146 se pueden completar los nueve tríos y las cinco regiones en 31 jugadas. En Dos orillas, el Lago central suma 175 puntos al fusionar dos grupos, recibir el arroyo y completar dos regiones a la vez.
+En [las pruebas de Travesía](../../scripts/travesia.test.ts), el perfil de tríos consigue 2.280 puntos y tres estrellas en 36 turnos con la Semilla 392. En la Semilla 326 termina con 2.050 puntos y tres sellos, pero le falta el enlace doble para la tercera estrella. Los recorridos de v6 y v5 siguen cubiertos por [conexiones](../../scripts/conexiones.test.ts) y [regiones](../../scripts/regiones.test.ts).
 
 ### Continuidad del paisaje
 

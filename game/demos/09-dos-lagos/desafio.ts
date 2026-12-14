@@ -67,9 +67,18 @@ export function caminos() {
     [-3, 1, 'bosque', 1, 0],
     [-3, 2, 'monte', 13, -1],
   ] as const
-  const p = new Partida(573)
+  const p = new Partida(573, false, false, false)
   for (const [q, r, tipo, d, g] of recorrido) {
     if (!p.place({ q, r }, tipo, d, g)) throw new Error('Jugada inválida en Camino al pueblo')
   }
+  return p
+}
+
+// La curva de Casas entra en la esquina, pero necesita girar para
+// que ambas calles lleguen a la Plaza. El resto de la mano queda libre.
+export function dosCalles() {
+  const p = new Partida(9)
+  if (!p.place({ q: 0, r: 0 }, 'pueblo', 0, 0) || !p.place({ q: 1, r: 0 }, 'soto'))
+    throw new Error('Inicio inválido en Dos calles')
   return p
 }

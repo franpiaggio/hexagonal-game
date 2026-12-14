@@ -1,3 +1,5 @@
+// Comparación histórica v6. En v7 girar también cambia los desbloqueos,
+// las manos y la duración. Para medir ese efecto usá parajes-sim.ts.
 // Node 24 · node scripts/lagos-conexiones.ts 100
 // Agregá --especiales para elegir una especial siempre que aparezca.
 // El control repite exactamente las fichas, las Celdas y las manos de la
@@ -166,9 +168,9 @@ function terminar(p: Partida, datos: Datos) {
 
 const filas = estrategias.map(estadisticas)
 for (let seed = 1; seed <= cantidad; seed++) {
-  const giro = new Partida(seed),
-    control = new Partida(seed),
-    fijo = new Partida(seed)
+  const giro = new Partida(seed, false, false, false),
+    control = new Partida(seed, false, false, false),
+    fijo = new Partida(seed, false, false, false)
   while (!giro.fin) {
     const ctx = 'Semilla ' + seed + ', turno ' + (giro.moves + 1)
     assert.deepEqual(control.mano, giro.mano, ctx)
@@ -195,6 +197,7 @@ const porcentaje = (x: number, n: number) => ((100 * x) / n).toFixed(1) + '%'
 for (const [i, d] of filas.entries()) {
   console.log(
     JSON.stringify({
+      version: 6,
       estrategia: estrategias[i],
       priorizaEspeciales: especiales,
       especiales: media(d.especiales),

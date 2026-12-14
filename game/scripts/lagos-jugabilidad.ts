@@ -7,17 +7,19 @@ import type { Axial } from '../src/shared/hex.ts'
 import { createRng } from '../src/shared/random.ts'
 import { variante } from '../src/shared/variante.ts'
 import { Partida, TURNOS, cantidadDisenos, editable, tipoDe, vecinas, type Pieza } from '../demos/09-dos-lagos/partida.ts'
-import { estrellas, paisajes, PREMIO, type Premio } from '../demos/09-dos-lagos/encargos.ts'
+import { paisajes, PREMIO, LIMITE_PUENTES, TURNO_ESTRENO, type Premio } from '../demos/09-dos-lagos/encargos.ts'
+import { giros } from '../demos/09-dos-lagos/conexiones.ts'
 import { objetivosActuales } from '../demos/09-dos-lagos/objetivos.ts'
 
 const perfiles = ['casual', 'constructor', 'objetivos'] as const
 type Perfil = (typeof perfiles)[number]
-type Opcion = { c: Axial; tipo: Pieza; premio: Premio }
+type Opcion = { c: Axial; tipo: Pieza; giro?: number; premio: Premio }
+type Objetivo = ReturnType<typeof objetivosActuales>[number]
 const basicas: Pieza[] = ['pueblo', 'lago', 'monte', 'bosque']
 
 // Preparar esquinas para un trío activo, sin adelantar la mano siguiente.
 // Las parejas se arman sobre dos bordes consecutivos de una Celda libre.
-function preparar(p: Partida, o: Opcion, activos: number[]) {
+function preparar(p: Partida, o: Opcion, activos: Objetivo[]) {
   const corona = vecinas(o.c)
   const lados = corona.map((c) => tipoDe(p.board.get(c)?.def))
   let valor = 0
@@ -26,8 +28,7 @@ function preparar(p: Partida, o: Opcion, activos: number[]) {
     for (const otro of [lados[(i + 1) % 6], lados[(i + 5) % 6]]) {
       if (!otro) continue
       if (
-        activos.some((n) => {
-          const t = paisajes[n].trio
+        activos.some(({ trio: t }) => {
           const j = t.findIndex((k) => k === o.tipo)
           return j >= 0 && t.some((k, index) => index !== j && k === otro)
         })
@@ -39,7 +40,21 @@ function preparar(p: Partida, o: Opcion, activos: number[]) {
 }
 
 function estado(p: Partida) {
-  return [p.puntos, p.restantes, p.logros, p.mano, p.nuevas, p.abiertos, p.regiones]
+  return [
+    p.puntos,
+    p.restantes,
+    p.logros,
+    p.mano,
+    p.nuevas,
+    p.abiertos,
+    p.regiones,
+    p.pedidos,
+    p.entregas,
+    p.servicios,
+    p.puentes,
+    p.estrellas,
+    p.mano.map((t) => p.patron(t)),
+  ]
 }
 function jugar(seed: number, clasico: boolean, perfil: Perfil) {
   const p = new Partida(seed, clasico)
@@ -47,6 +62,8 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
   const rng = createRng(seed ^ 0xacf1)
   const visual = createRng(seed ^ 0x9e3779b1)
   const meta = clasico ? 3 : paisajes.length
+  const porEstreno = clasico ? PREMIO : TURNO_ESTRENO
+  const limite = TURNOS + porEstreno * meta + (clasico ? 0 : LIMITE_PUENTES)
   const ausencias = basicas.map(() => 0)
   const pares = new Set<Pieza>()
   const colocadas = new Set<Pieza>()
@@ -69,26 +86,32 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
       sequia = Math.max(sequia, ausencias[i])
     })
     const opciones: Opcion[] = []
-    const activos = objetivosActuales(p).filter((o) => !o.completo)
+    const activos = objetivosActuales(p).filter((o) => !o.completo || o.pedido)
     for (const tipo of p.mano) {
       const antes = opciones.length
+      const total = giros(p.patron(tipo))
       for (const c of p.abiertos) {
-        const premio = p.calcular(c, tipo)
-        assert.deepEqual(dado.calcular(c, tipo), premio, ctx)
-        pruebas++
-        if (premio) opciones.push({ c, tipo, premio })
+        for (let g = 0; g < total; g++) {
+          const giro = total === 1 ? undefined : g
+          const premio = p.calcular(c, tipo, giro)
+          assert.deepEqual(dado.calcular(c, tipo, giro), premio, ctx)
+          pruebas++
+          if (premio) opciones.push({ c, tipo, giro, premio })
+        }
       }
       assert.ok(opciones.length > antes, ctx + ' ' + tipo + ' sin lugar')
     }
     // Una pista dorada debe enumerar exactamente las fichas que sirven
     // para ese objetivo aunque haya varios disponibles a la vez.
-    for (const meta of activos) {
-      const indice = meta.pasos[meta.progreso]
-      const posibles = p.mano.filter((k) => opciones.some((o) => o.tipo === k && o.premio.estrenos.includes(indice)))
-      assert.deepEqual(meta.posibles, posibles, ctx)
+    for (const { pedido, indice, posibles } of activos) {
+      const fichas = p.mano.filter((k) =>
+        opciones.some(
+          ({ tipo, premio }) => tipo === k && (pedido ? premio.pedidos.includes(pedido) : premio.estrenos.includes(indice)),
+        ),
+      )
+      assert.deepEqual(posibles, fichas, ctx)
     }
     if (activos.some((o) => o.posibles.length)) manosConTrio++
-    const trios = activos.map((o) => o.pasos[o.progreso])
     // Casual maximiza puntos la mitad de los turnos. Constructor prioriza
     // conectar pares de los cuatro Terrenos básicos antes de densificar.
     // Objetivos prioriza estrenar tríos y preparar esquinas aún abiertas.
@@ -101,7 +124,8 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
         const unir = premio.iguales ? (nuevo ? 80 : 14) : nuevo && !colocadas.has(tipo) ? 32 : 0
         return premio.puntos + unir
       }
-      if (perfil === 'objetivos') return premio.puntos + 100 * premio.nuevos + (p.restantes > 1 ? 18 * preparar(p, o, trios) : 0)
+      if (perfil === 'objetivos')
+        return premio.puntos + 100 * premio.nuevos + (p.restantes > 1 ? 18 * preparar(p, o, activos) : 0)
       return premio.puntos
     }
     let max = -Infinity
@@ -113,16 +137,22 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
         opcion = o
       }
     }
-    const { c, tipo, premio } = opcion
+    const { c, tipo, giro, premio } = opcion
     const n = visual.int(0, cantidadDisenos(tipo) - 1)
     if (n > 0) variantes++
     const antes = estado(p)
     const puntos = p.puntos
-    assert.ok(p.place(c, tipo), ctx)
+    const restantes = p.restantes
+    const entregas = p.entregas
+    const servicios = p.servicios
+    assert.ok(p.place(c, tipo, 0, giro), ctx)
     if (!clasico) assert.deepEqual(p.regiones, premio.regiones, ctx)
-    assert.ok(dado.place(c, tipo, n), ctx)
+    assert.ok(dado.place(c, tipo, n, giro), ctx)
     assert.equal(variante(dado.board.get(c)!.def), n, ctx)
     assert.equal(p.puntos, puntos + premio.puntos, ctx)
+    assert.equal(p.restantes, restantes - 1 + premio.extra, ctx)
+    assert.equal(p.entregas, entregas + premio.pedidos.length, ctx)
+    assert.equal(p.servicios, servicios + premio.servicios, ctx)
     assert.ok(dado.undo(), ctx)
     assert.deepEqual(estado(dado), antes, ctx)
     assert.ok(dado.redo(), ctx)
@@ -144,14 +174,14 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
     }
     colocadas.add(tipo)
     if (premio.iguales) pares.add(tipo)
-    assert.ok(p.moves <= TURNOS + PREMIO * meta, ctx)
+    assert.ok(p.moves <= limite, ctx)
   }
   const cargada = Partida.load(dado.save())
   assert.ok(cargada)
   assert.deepEqual(cargada.board.cells, dado.board.cells)
   assert.deepEqual(estado(cargada), estado(p))
   const trios = p.logros.filter(Boolean).length
-  assert.equal(p.moves, TURNOS + PREMIO * trios)
+  assert.equal(p.moves, TURNOS + porEstreno * trios + Math.min(p.puentes, LIMITE_PUENTES))
   const metas = p.regiones.map((v, i) => v.cantidad >= viajes[i].meta)
   const macizos = basicas.map((tipo) =>
     p.cells.some((c) => tipoDe(p.board.get(c)?.def) === tipo && contornoRegion(p.board, c).length >= 3),
@@ -163,7 +193,10 @@ function jugar(seed: number, clasico: boolean, perfil: Perfil) {
     turnos: p.moves,
     trios,
     completa: trios === meta,
-    estrellas: estrellas(p.puntos, clasico),
+    estrellas: p.estrellas,
+    entregas: p.entregas,
+    servicios: p.servicios,
+    puentes: p.puentes,
     pares,
     manosConTrio,
     sequia,
@@ -193,7 +226,7 @@ function resumir(perfil: Perfil, clasico: boolean) {
     ediciones: suma((p) => p.ediciones),
     manosRepetidas: suma((p) => p.repetidas),
     peorSequiaBasica: Math.max(...partidas.map((p) => p.sequia)),
-    manosConEstreno: porcentaje(
+    manosConObjetivoPosible: porcentaje(
       suma((p) => p.manosConTrio),
       manos,
     ),
@@ -202,12 +235,22 @@ function resumir(perfil: Perfil, clasico: boolean) {
     trios: media((p) => p.trios),
     todos: porcentaje(suma((p) => p.completa)),
     tresEstrellas: porcentaje(suma((p) => p.estrellas === 3)),
+    ...(clasico
+      ? {}
+      : {
+          pedidosCumplidos: media((p) => p.entregas),
+          casasConServicio: media((p) => p.servicios),
+          puentes: media((p) => p.puentes),
+        }),
     ...Object.fromEntries(basicas.map((k) => ['par_' + k, porcentaje(suma((p) => p.pares.has(k)))])),
     ...Object.fromEntries(basicas.slice(1).map((k, i) => ['grupo3_' + k, porcentaje(suma((p) => p.macizos[i + 1]))])),
     ...(clasico ? {} : Object.fromEntries(viajes.map((v, i) => [v.titulo, porcentaje(suma((p) => p.metas[i]))]))),
     ...(clasico
       ? {}
-      : { todasRegiones: porcentaje(suma((p) => p.metas.every(Boolean))), regiones: media((p) => p.metas.filter(Boolean).length) }),
+      : {
+          todasRegiones: porcentaje(suma((p) => p.metas.every(Boolean))),
+          regiones: media((p) => p.metas.filter(Boolean).length),
+        }),
     cuatroPares: porcentaje(suma((p) => basicas.every((k) => p.pares.has(k)))),
   }
 }

@@ -680,6 +680,9 @@ dialog p {
 .estaciones,
 .primary,
 #otro,
+#jugarCentro,
+#jugarCaminos,
+#versionSeis,
 #version,
 #reiniciarDesafio,
 #restart,
@@ -690,6 +693,9 @@ dialog p {
 .estaciones button,
 .primary,
 #otro,
+#jugarCentro,
+#jugarCaminos,
+#versionSeis,
 #version,
 #reiniciarDesafio,
 #restart,
@@ -1339,6 +1345,7 @@ article small {
   width: 92%;
   height: 92%;
 }
+#versionSeis,
 #version {
   color: var(--pine);
   background: #dce6d0;
@@ -1415,4 +1422,76 @@ nav #giro {
     width: 20px;
     height: 20px;
   }
+}
+
+#metas .balance {
+  padding: 8px 11px;
+  border-radius: 15px;
+  background: #26594610;
+  text-align: center;
+  font-size: 13px;
+}
+.balance .metas {
+  margin: 0 0 5px;
+}
+.balance small {
+  display: block;
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+
+/* Los pedidos cuentan los turnos que quedan con seis marcas.
+   El aro confirma el trío que se llevaría la jugada en prueba. */
+#recetas .pedido b {
+  max-width: 95%;
+  min-width: 0;
+}
+#recetas .pedido b svg {
+  flex: none;
+}
+#recetas .pedido .nombrePedido {
+  font-size: clamp(11px, 3.1vw, 15px);
+  height: auto;
+  width: auto;
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#recetas .pedido em {
+  width: 68%;
+  gap: 2px;
+}
+#recetas .pedido i.ganado {
+  background: #287361;
+}
+#recetas .pedido.ultimo i.ganado {
+  background: #b84515;
+}
+#recetas button.lista {
+  background: linear-gradient(#347263, #16483e);
+  box-shadow:
+    inset 0 0 0 2px #fae39e,
+    0 2px 0 #916338,
+    0 3px 13px #805c3547;
+}
+#recetas button.lista b {
+  color: #fff4d1;
+}
+#recetas button.lista i.ganado,
+#preview #giro.sugerido {
+  background: #ffd16d;
+}
+#recetas button.lista svg path {
+  fill: #ffd16d;
+  stroke: #fff0bf;
+}
+#preview #giro.sugerido {
+  box-shadow: inset 0 0 0 2px #bd642f;
+  color: #552f14;
+}
+#jugarCentro,
+#jugarCaminos {
+  color: var(--ink);
+  background: #f7dfae;
 }

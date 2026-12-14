@@ -66,3 +66,9 @@ Un borde ocupado donde una salida de camino o de agua queda sin continuación ni
 
 **Turbal**
 Ficha de humedal de Parajes. Puede traer un arroyo y suma puntos extra junto a Lagos y Bosques.
+
+**Enlace doble**
+Una jugada de Travesía con dos o más encajes de camino o de agua y ningún corte. Los tres primeros dan un turno cada uno.
+
+**Pedido**
+En Travesía, un trío adicional de una ruta que ya ganó su sello. Se elige a partir de una pareja del Mapa en una esquina libre. Se renueva al completarlo, si pierde su última oportunidad o al pasar seis jugadas.
