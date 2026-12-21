@@ -1,5 +1,7 @@
 # Demos
 
+[Jugar a Parajes](https://franpiaggio.github.io/hexagonal-game/parajes/) · Travesía, Infinito y Clásico. Las partidas se guardan en el navegador. Esta versión se publica desde `game/public/parajes/` con los archivos compilados del juego.
+
 Bitácora de experimentos visuales. Cada demo vive en `game/demos/NN-nombre/`, tiene su propio
 `README.md`, y queda marcada en git con el tag `demo-NN` para volver a ese estado exacto.
 
