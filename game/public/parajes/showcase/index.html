@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#101e1b">
+    <title>Parajes</title>
+    <style>
+      html,body,video { margin:0; width:100%; height:100%; display:block; background:#101e1b }
+      video { object-fit:contain; touch-action:manipulation }
+    </style>
+  </head>
+  <body>
+    <video poster="./mapa.jpg" muted loop autoplay playsinline
+      aria-label="Parajes. Tocar para activar el sonido y los controles." tabindex="0"></video>
+    <script>
+      const video = document.querySelector('video')
+      function iniciar() {
+        video.muted = false
+        video.controls = true
+        video.play().catch(() => {})
+        video.removeEventListener('click', iniciar)
+        video.removeEventListener('keydown', tecla)
+      }
+      function tecla(e) {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault()
+          iniciar()
+        }
+      }
+      video.addEventListener('click', iniciar)
+      video.addEventListener('keydown', tecla)
+      // Safari reproduce la lista directamente. Los demás navegadores
+      // reciben los mismos fragmentos y pueden empezar con el primero.
+      const lista = './Parajes.m3u8'
+      const formato = 'video/mp4; codecs="avc1.64001f, mp4a.40.2"'
+      const reproducir = () => video.play().catch(() => { video.controls = true })
+      async function leer(url) {
+        const respuesta = await fetch(url)
+        if (!respuesta.ok) throw new Error(url)
+        return respuesta
+      }
+      async function cargar() {
+        const texto = await (await leer(lista)).text()
+        const tomas = ['init.mp4', ...texto.split(/\r?\n/).filter(f => f.endsWith('.m4s'))]
+        if (!window.MediaSource?.isTypeSupported(formato)) {
+          const archivos = await Promise.all(tomas.map(async f => (await leer(f)).blob()))
+          video.src = URL.createObjectURL(new Blob(archivos, {type:'video/mp4'}))
+          return reproducir()
+        }
+        const fuente = new MediaSource()
+        const abierta = new Promise(resolve => fuente.addEventListener('sourceopen', resolve, {once:true}))
+        video.src = URL.createObjectURL(fuente)
+        await abierta
+        const buffer = fuente.addSourceBuffer(formato)
+        for (const [i, archivo] of tomas.entries()) {
+          const bytes = await (await leer(archivo)).arrayBuffer()
+          await new Promise((resolve, reject) => {
+            buffer.onerror = reject
+            buffer.onupdateend = resolve
+            buffer.appendBuffer(bytes)
+          })
+          if (i === 1) reproducir()
+        }
+        fuente.endOfStream()
+      }
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = lista
+        reproducir()
+      } else cargar().catch(() => { video.controls = true })
+    </script>
+  </body>
+</html>
