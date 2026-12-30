@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#d0d2ae" />
     <title>Parajes</title>
-    <script type="module" crossorigin src="./assets/index-DA61wVQf.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/partida-CwHB_71a.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-DGmK4sf7.css">
+    <script type="module" crossorigin src="./assets/index-7Qvu3pV9.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/partida-BBW86i0i.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-Dd8Cl_Hn.css">
   </head>
   <body class="enInicio">
     <section id="portada" aria-label="Menú principal">
@@ -62,10 +62,10 @@
     <main hidden>
       <header>
         <button class="round" id="menu" aria-label="Menú"></button>
-        <button id="tarea" aria-live="polite">
-          <span id="score"></span>
-          <span id="left"></span>
-        </button>
+        <div id="tarea">
+          <button id="score" aria-live="polite" aria-haspopup="dialog"></button>
+          <button id="left" aria-haspopup="dialog" aria-controls="settings" title="Mi mapa · Modo libre"><span><b>∞</b><small>Mi mapa</small></span></button>
+        </div>
         <button class="round" id="light" aria-label="Cambiar luz"></button>
         <button class="soloMovil" id="bandera" aria-controls="metas" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
@@ -174,6 +174,7 @@
         <div class="renglones">
           <button id="irInicio">Menú principal</button>
           <button id="reinicio">Reiniciar partida</button>
+          <button id="abrirPaseos">Mi mapa<span id="tamMapa"></span></button>
           <button id="rules">Objetivos<span id="metaMenu"></span></button>
           <button id="verPuntos"><b id="puntosTitulo">Puntaje</b><span id="puntosMenu"></span></button>
           <button id="ajustar">Ajustes</button>
@@ -181,7 +182,12 @@
         </div>
         <small id="saved" hidden></small>
       </section>
+      <section id="visitas" hidden>
+        <div id="listaVisitas"></div>
+        <button id="vistaGeneral" class="primary">Ver mapa completo</button>
+      </section>
       <section id="ajustes" hidden>
+        <button id="avisosMetas" role="switch" aria-checked="false">Sugerir nuevos objetivos<span aria-hidden="true"></span></button>
         <div id="paisaje" role="group" aria-label="Vistas y luz" hidden></div>
         <div class="estaciones" aria-label="Estación" role="group">
           <button id="bariloche">Verano</button><button id="lacar">Otoño</button><button id="invierno">Invierno</button>
