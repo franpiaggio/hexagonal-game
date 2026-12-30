@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#d0d2ae" />
     <title>Parajes</title>
-    <script type="module" crossorigin src="./assets/index-Bb-jFhkr.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/partida-Agp7jmJz.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-B55nz53Z.css">
+    <script type="module" crossorigin src="./assets/index-Cuoj_h-L.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/partida-T0aTFn3F.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-DP2Omobc.css">
   </head>
   <body class="enInicio">
     <section id="portada" aria-label="Menú principal">
@@ -94,6 +94,12 @@
       <section id="objetivos" aria-label="Objetivos" hidden>
         <div id="recetas" role="group" aria-label="Tríos de la partida"></div>
       </section>
+      <button id="consigna" aria-live="polite" hidden>
+        <span id="insignia" aria-hidden="true"></span>
+        <span id="tareaActual"></span>
+        <strong id="progresoActual"></strong>
+        <span id="tramos" aria-hidden="true"></span>
+      </button>
       <div id="logro" aria-live="polite" aria-atomic="true"></div>
       <section id="dock">
         <output aria-live="polite" id="toast" hidden></output>
@@ -137,7 +143,12 @@
           <output id="delta" aria-live="polite"></output>
           <button id="accept" aria-label="Confirmar"></button>
         </section>
-        <section id="pieces" aria-label="Elegí una de las tres fichas"></section>
+        <div id="bandeja">
+          <section id="pieces" aria-label="Elegí una ficha"></section>
+          <button id="reserva" hidden>
+            <i aria-hidden="true"></i><canvas aria-hidden="true" hidden></canvas><span></span>
+          </button>
+        </div>
         <button class="primary" id="result" hidden>Ver resultado</button>
       </section>
     </main>
