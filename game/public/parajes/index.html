@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#d0d2ae" />
     <title>Parajes</title>
-    <script type="module" crossorigin src="./assets/index-B7FAVFby.js"></script>
+    <script type="module" crossorigin src="./assets/index-CmNYngvD.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/partida-BBW86i0i.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-BAxeFiKG.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-DO65FjK5.css">
   </head>
   <body class="enInicio">
     <section id="portada" aria-label="Menú principal">
@@ -157,24 +157,23 @@
       <div class="heading">
         <button id="menuAtras" aria-label="Volver al menú" hidden></button>
         <h2 id="nombreJuego" tabindex="-1">Parajes</h2>
-        <button class="circle" id="close" aria-label="Cerrar menú"></button>
+        <button class="circle" id="close" aria-label="Volver al juego"></button>
       </div>
       <section id="principal" aria-label="Partida">
-        <button id="continuar" class="primary">Reanudar</button>
         <div class="renglones">
-          <button id="irInicio">Menú principal</button>
-          <button id="reinicio">Reiniciar partida</button>
-          <button id="abrirPaseos">Mi mapa<span id="tamMapa"></span></button>
-          <button id="rules">Objetivos<span id="metaMenu"></span></button>
-          <button id="verPuntos"><b id="puntosTitulo">Puntaje</b><span id="puntosMenu"></span></button>
+          <button id="rules">Objetivos</button>
           <button id="ajustar">Ajustes</button>
           <button id="como">Cómo jugar</button>
+        </div>
+        <div class="salidas">
+          <button id="irInicio">Menú principal</button>
+          <button id="reinicio" hidden>Reiniciar</button>
         </div>
         <small id="saved" hidden></small>
       </section>
       <section id="visitas" hidden>
         <div id="listaVisitas"></div>
-        <button id="vistaGeneral" class="primary">Mapa completo</button>
+        <button id="vistaGeneral" class="primary">Centrar mapa</button>
       </section>
       <section id="ajustes" hidden>
         <button id="avisosMetas" role="switch" aria-checked="false">Sugerir objetivos<span aria-hidden="true"></span></button>
@@ -189,18 +188,17 @@
         <button id="practicaMenu" class="primary">Practicar</button>
       </section>
       <section id="question" hidden>
-        <p id="avisoReinicio"></p>
-        <small id="conserva"></small>
-        <div class="options"><button id="back">Cancelar</button><button id="reset">Empezar</button></div>
+        <p>Se borra este mapa y empezás con el mismo reparto.</p>
+        <div class="options"><button id="back">Cancelar</button><button id="reset">Reiniciar</button></div>
       </section>
     </dialog>
     <dialog id="metas" aria-labelledby="titulo">
       <div class="heading">
-        <button id="atras" hidden aria-label="Volver"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l-7 7 7 7"/></svg></button>
+        <button id="atras" hidden aria-label="Volver"></button>
         <div id="selectorRuta" role="group" aria-label="Elegir objetivo" hidden></div>
         <h2 id="titulo" tabindex="-1"></h2>
         <button id="misDatos" hidden>Mi partida</button>
-        <button class="circle" id="volver" aria-label="Cerrar"></button>
+        <button class="circle" id="volver" aria-label="Volver al juego"></button>
       </div>
       <img id="postal" alt="Postal de tu mapa" hidden />
       <section id="lista"></section>
@@ -208,7 +206,6 @@
       <a id="guardar" class="primary" hidden download>Guardar postal</a>
       <button class="primary" id="otra" hidden>Otra partida</button>
       <button id="repetir" hidden>Repetir con la misma semilla</button>
-      <button class="primary" id="seguir">Seguir jugando</button>
       <button id="inicioFinal" hidden>Menú principal</button>
     </dialog>
   </body>
