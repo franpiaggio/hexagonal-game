@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#d0d2ae" />
     <title>Parajes</title>
-    <script type="module" crossorigin src="./assets/index-CX5dtFEo.js"></script>
+    <script type="module" crossorigin src="./assets/index-Cbincyui.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/partida-HjkJdDJs.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-DK3SDKgJ.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-DT9wDEmX.css">
   </head>
   <body class="enInicio">
     <section id="portada" aria-label="Menú principal">
@@ -113,6 +113,9 @@
             <button id="home" aria-label="Ver la cordillera"></button>
             <button id="map" aria-label="Centrar mapa"></button>
           </div>
+          <button id="reserva" hidden>
+            <i aria-hidden="true"></i><canvas aria-hidden="true" hidden></canvas><span></span>
+          </button>
           <button class="circle" id="hide" aria-label="Ocultar controles"></button>
         </nav>
         <section id="opcionesPlaza" aria-label="Diseños de Plaza" hidden>
@@ -146,12 +149,7 @@
           <output id="delta" aria-live="polite"></output>
           <button id="accept" aria-label="Confirmar"></button>
         </section>
-        <div id="bandeja">
-          <section id="pieces" aria-label="Elegí una ficha"></section>
-          <button id="reserva" hidden>
-            <i aria-hidden="true"></i><canvas aria-hidden="true" hidden></canvas><span></span>
-          </button>
-        </div>
+        <section id="pieces" aria-label="Elegí una ficha"></section>
         <button class="primary" id="result" hidden>Ver resultado</button>
       </section>
     </main>
